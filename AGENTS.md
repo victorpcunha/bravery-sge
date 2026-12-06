@@ -346,6 +346,31 @@ Sistema de Gestão Escolar completo: turmas, quadro de aulas, indicadores de ava
   - **Integração futura**: colunas `asaas_*` NULL e invisíveis (FR-024); sem provedor no MVP
   - **Verificado**: `tsc` limpo + `next build` verde (59 rotas); lint só com achados do padrão pré-existente (`any`, set-state-in-effect); migrations `faturamento.sql` + `patch_recursos_faturamento.sql` **pendentes de aplicação via SQL Editor** (T003); QA do quickstart §1–§7 pendente de ambiente
   - Notas: 2 migrations (a aplicar); 0 novas deps npm
+- **Matrículas em AEE e Atividades Complementares (spec 044, implementada 2026-10-26)**:
+  - Spec + plan + data-model + contracts + quickstart + tasks em `specs/044-matriculas-aee-complementares/`
+  - **Domínio**: `etapa_ensino_id` passa a ser opcional na matrícula (AEE/complementar sem etapa); múltiplos vínculos ativos por aluno/ano permitidos, bloqueando apenas conflito de turno × dia (Integral conflita com qualquer turno) e impedindo matrícula curricular duplicada no mesmo ano; vínculo de referência por aluno/ano prioriza curricular, depois AEE/complementar, ativo e mais recente
+  - **Plano por matrícula**: card `PlanoCobrancaCard` no cadastro da matrícula (visível para turmas AEE/complementar/curricular com permissão de Faturamento) cria/edita plano individual; `salvarMatriculaComPlano` grava matrícula + plano de forma coordenada (rollback do vínculo novo se o plano falhar); `atualizarPlano` preserva mensalidades pagas/isentas/canceladas e sincroniza apenas pendentes no intervalo; exclusão de vínculo/plano bloqueada com mensalidades pagas
+  - **Referência única**: `src/lib/actions/matricula-referencia.ts` (`buscarMatriculaReferencia`/`buscarMatriculasReferencia`) usado por Declaração, Ficha, Boletim, Histórico Escolar, Portal e listagens, evitando que um vínculo AEE novo esconda o curricular; etapa nula renderizada como "Não Aplicável" nos PDFs e telas
+  - **Censo**: `validarVinculosAluno` classifica escolarização por código de tipo (exclui 4/5) em vez de exigir etapa preenchida, mantendo limites 4/2/4
+  - **Verificado**: `npx tsc --noEmit` limpo + `npx next build` verde (56 rotas); migration `supabase-migrations/patch_matriculas_aee_complementares.sql` **pendente de aplicação via SQL Editor** e QA do quickstart §1–§6 pendente de ambiente
+  - Notas: 1 migration (a aplicar); 0 novas deps npm
+
+- **Campos de Experiência em Matrizes de Educação Infantil (spec 045, implementada 2026-10-26)**:
+  - Spec + plan + data-model + contracts + quickstart + tasks em `specs/045-matriz-campos-experiencia/`
+  - **Catálogo por escola/ano**: tabela `academico_campos_experiencia_catalogo` (FK escola, ano letivo e campo oficial da BNCC; unique triplo; `ativo`); dialog `catalogo-campos-experiencia-dialog.tsx` (adicionar individual/todos, ativar/inativar, excluir; exclusão bloqueada em uso); acesso pela listagem de Matrizes e pelo modal do item. Campos ativos são os únicos oferecidos para novos itens; campo inativo legado permanece editável.
+  - **Matriz polimórfica**: `academico_matriz_disciplinas.disciplina_id` nullable + `campo_experiencia_catalogo_id`; check XOR e unique parcial por período. Matrizes Infantis exibem “Campo de Experiência” (nome/sigla/cargas/objetivos); etapas não Infantis mantêm “Disciplina”, bloco Tipo/reprovação e BNCC por disciplina.
+  - **Objetivos**: `getObjetivosAprendizagemInfantil` filtra `bncc_objetivos` por etapa (`creche`/`pre-escola`/Infantil unificada) e campo normalizado; objetivos validados ao salvar; manuais preservados.
+  - **Validações**: `create/update/deleteDisciplinaMatriz`, `substituirHabilidades` e `replicarDisciplinas` com `validarPermissaoEstrita`, escopo de escola e período, carga por turno configurado (campo exige ≥1), duplicidade por item/período e bloqueio de troca disciplina↔campo; auditoria com `tipo_item`, nome e diff. `pessoaId` propagado em `getMatrizes/getMatriz/getPeriodos/getResumoMatrizes/getDisciplinasPorPeriodo`.
+  - **Notas**: 1 migration `supabase-migrations/patch_matriz_campos_experiencia.sql` (**aplicar via SQL Editor**); 0 novas deps npm; `tsc` + `next build` verdes (56 rotas); QA manual do quickstart pendente de ambiente.
+
+- **Quadro de Aulas — Refinamento (spec 046, implementada 2026-12-06)**:
+  - Spec + plan + data-model + contracts + quickstart + tasks em `specs/046-quadro-aulas-refinamento/`
+  - **UI**: formulário de criação inicia limpo (reset por aba/rota), popover compacto de célula (disciplina + professor automático quando único, lixeira), grade sem rolagem em 1366×768 com truncamento/tooltip, `TimePicker` digitável e datas limitadas ao calendário da etapa
+  - **Atividades complementares**: turmas puramente complementares usam `atividade_complementar_1..6` + catálogo INEP; `atividade_complementar_codigo` persiste em grade/extras (migration `patch_quadro_aulas_atividades_complementares.sql` **pendente de aplicação**)
+  - **Sábado fixo**: coluna de sábado vale apenas para sábados `dia_letivo` da etapa dentro da vigência; aviso no card da grade + tooltip no cabeçalho; quando a turma tem sábado mas a grade salva não tem a coluna, um aviso explica como regenerar ou usar extras
+  - **Aulas Extras como exceção**: data com ao menos uma aula extra ativa substitui a grade daquele sábado; data extra vazia segue a grade; card mostra badges “Substitui a grade”/“Segue a grade” (sem `ConfirmDialog` de duplicidade)
+  - **Frequência**: `quadro-aulas-consulta.ts` resolve disciplina grade/extra, valida a turma e fornece horários ativos (grade + extras) para Boletim/Rendimento; `getEstatisticasFrequencia` inclui extras e sábados letivos; `saveExtrasDoQuadro` preserva IDs e bloqueia alteração/remoção com frequência; badge “Extra” na Frequência por Aula
+  - **Verificado**: `npx tsc --noEmit` limpo + `npx next build` verde (56 rotas); auditoria de dados: 0 frequências órfãs e 0 datas com grade+extra; 0 migrations nesta correção
 
 ## Known Issues
 - All server actions use `'use server'` + `getSupabaseAdmin()` (service_role, bypass RLS)
@@ -531,9 +556,10 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/043-gestao-faturamento/plan.md
-Feature: Gestão de Faturamento (Matrícula → Plano → Mensalidades, geração em massa, baixa manual)
-Spec: specs/043-gestao-faturamento/spec.md
-Data model: specs/043-gestao-faturamento/data-model.md
-Quickstart: specs/043-gestao-faturamento/quickstart.md
+Current plan: specs/046-quadro-aulas-refinamento/plan.md
+Feature: Quadro de Aulas — Refinamento
+Spec: specs/046-quadro-aulas-refinamento/spec.md
+Data model: specs/046-quadro-aulas-refinamento/data-model.md
+Quickstart: specs/046-quadro-aulas-refinamento/quickstart.md
+Contracts: specs/046-quadro-aulas-refinamento/contracts/quadro-aulas-actions.md
 <!-- SPECKIT END -->

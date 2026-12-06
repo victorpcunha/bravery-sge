@@ -693,27 +693,42 @@ export async function getAnosLetivosAdmin(schoolId: string | null) {
 }
 
 export async function getProfissionaisAtivos(schoolId: string | null) {
-  let query = supabase
-    .from('people')
-    .select('id, nome_completo, codigo_pessoa, perfil')
-    .eq('ativo', true)
-    .order('nome_completo')
+  if (!schoolId) return []
 
-  if (schoolId) query = query.eq('school_id', schoolId)
-
-  const { data, error } = await query
+  const { data, error } = await supabase
+    .from('vinculos_profissionais')
+    .select('person_id, pessoa:person_id(id, nome_completo, codigo_pessoa, ativo)')
+    .eq('school_id', schoolId)
+    .eq('situacao', '1')
 
   if (error) throw error
-  return ((data ?? []) as any[]).filter((p: any) => Array.isArray(p.perfil) && p.perfil.includes('profissional'))
-    .map((p: any) => ({ id: p.id, nome_completo: p.nome_completo, codigo_pessoa: p.codigo_pessoa }))
+
+  const mapa = new Map<string, { id: string; nome_completo: string; codigo_pessoa: string | null }>()
+  for (const row of (data ?? []) as any[]) {
+    const pessoa = Array.isArray(row.pessoa) ? row.pessoa[0] : row.pessoa
+    if (!pessoa || pessoa.ativo === false) continue
+    if (!mapa.has(pessoa.id)) {
+      mapa.set(pessoa.id, {
+        id: pessoa.id,
+        nome_completo: pessoa.nome_completo,
+        codigo_pessoa: pessoa.codigo_pessoa,
+      })
+    }
+  }
+
+  return [...mapa.values()].sort((a, b) => a.nome_completo.localeCompare(b.nome_completo, 'pt-BR'))
 }
 
-export async function getVinculosAtivosProfissional(personId: string) {
-  const { data, error } = await supabase
+export async function getVinculosAtivosProfissional(personId: string, schoolId?: string | null) {
+  let query = supabase
     .from('vinculos_profissionais')
     .select('*, funcao:funcao_id(id, nome, tipo_censo)')
     .eq('person_id', personId)
     .eq('situacao', '1')
+
+  if (schoolId) query = query.eq('school_id', schoolId)
+
+  const { data, error } = await query
 
   if (error) throw error
   return (data ?? []) as any[]

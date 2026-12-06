@@ -5,6 +5,7 @@ import { registrarAuditoria } from '@/lib/auditoria'
 import { exigirDocumentoLiberado, exigirModuloVisivel, getModulosVisiveis } from './portal-escola'
 import { getDocumentosLiberados } from './portal-documentos'
 import { DOCUMENTOS_PORTAL } from '@/lib/portal-documentos'
+import { buscarMatriculaReferencia } from './matricula-referencia'
 import {
   getDadosDeclaracaoMatricula,
   getDadosFichaIndividual,
@@ -95,27 +96,9 @@ export async function validarVinculoPortal(
 
   if (!vinculo) throw new Error('Acesso negado')
 
-  const { data: matricula } = await supabase
-    .from('academico_matriculas')
-    .select('id, school_id, turma_id, ano_letivo_id, ativo, data_matricula, data_saida, turma:turma_id(id, nome)')
-    .eq('aluno_id', alunoId)
-    .order('ativo', { ascending: false })
-    .order('data_matricula', { ascending: false })
-    .limit(1)
-    .maybeSingle()
+  const m = await buscarMatriculaReferencia({ alunoId, schoolId, apenasAtivas: true })
 
-  const m = matricula as unknown as {
-    id: string
-    school_id: string
-    turma_id: string
-    ano_letivo_id: string
-    ativo: boolean
-    data_matricula: string | null
-    data_saida: string | null
-    turma: { id: string; nome: string } | null
-  } | null
-
-  if (!m || !m.ativo || !m.turma) throw new Error('Acesso negado')
+  if (!m) throw new Error('Acesso negado')
   // Escopo da escola do slug (spec 024): cross-escola nega mesmo com vínculo
   if (schoolId && m.school_id !== schoolId) throw new Error('Acesso negado')
 
@@ -123,37 +106,11 @@ export async function validarVinculoPortal(
     schoolId: m.school_id,
     matriculaId: m.id,
     turmaId: m.turma_id,
-    turmaNome: m.turma.nome || '—',
+    turmaNome: m.turma_nome || '—',
     anoLetivoId: m.ano_letivo_id,
     dataMatricula: m.data_matricula || null,
     dataSaida: m.data_saida || null,
   }
-}
-
-function turnosTexto(turnos: unknown): string[] {
-  if (!Array.isArray(turnos)) return []
-  return turnos
-    .map(t => (typeof t === 'string' ? t : (t as { turno?: string } | null)?.turno || ''))
-    .filter(Boolean)
-}
-
-async function buscarMatriculaVigente(alunoId: string) {
-  const { data } = await supabase
-    .from('academico_matriculas')
-    .select('id, ativo, school_id, ano_letivo_id, turma:turma_id(id, nome, turnos), etapa:etapa_ensino_id(etapa_nome)')
-    .eq('aluno_id', alunoId)
-    .order('ativo', { ascending: false })
-    .order('data_matricula', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-  return data as unknown as {
-    id: string
-    ativo: boolean
-    school_id: string
-    ano_letivo_id: string
-    turma: { id: string; nome: string; turnos: unknown } | null
-    etapa: { etapa_nome: string } | null
-  } | null
 }
 
 export async function getSessaoPortal(responsavelId: string, schoolId?: string): Promise<SessaoPortal> {
@@ -203,16 +160,18 @@ export async function getSessaoPortal(responsavelId: string, schoolId?: string):
     aluno: { id: string; nome_completo: string } | null
   }>) {
     if (!v.aluno) continue
-    const mat = await buscarMatriculaVigente(v.aluno_id)
-    if (!mat || !mat.ativo || !mat.turma) continue
-    // Escopo da escola do slug (spec 024): só alunos daquela escola
-    if (schoolId && mat.school_id !== schoolId) continue
+    const mat = await buscarMatriculaReferencia({
+      alunoId: v.aluno_id,
+      schoolId,
+      apenasAtivas: true,
+    })
+    if (!mat) continue
     alunos.push({
       alunoId: v.aluno_id,
       nome: v.aluno.nome_completo,
-      turmaNome: mat.turma.nome || '—',
-      etapaNome: mat.etapa?.etapa_nome || null,
-      turnos: turnosTexto(mat.turma.turnos),
+      turmaNome: mat.turma_nome || '—',
+      etapaNome: mat.etapa_nome,
+      turnos: mat.turnos,
       principal: v.principal || false,
       anoLetivoId: mat.ano_letivo_id,
     })

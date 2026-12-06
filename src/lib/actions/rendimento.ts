@@ -20,6 +20,7 @@ import {
   type MotivoSituacao,
 } from './rendimento-calculo'
 import { labelSituacaoMatricula, isSituacaoFinal } from '@/lib/situacoes-matricula'
+import { carregarHorariosAtivosPorQuadro } from './quadro-aulas-consulta'
 
 const supabase = getSupabaseAdmin()
 
@@ -481,31 +482,19 @@ async function carregarBulk(turmas: TurmaCtx[]): Promise<BulkData> {
     }
   }
 
-  // Horários ativos por turma por_aula (regra do Boletim)
+  // Horários ativos por turma por_aula (regra do Boletim, incluindo extras)
   for (const grupo of chunk([...porAulaIds])) {
     const { data: quadros } = await supabase
       .from('quadro_aulas')
       .select('id, turma_id')
       .in('turma_id', grupo)
       .eq('ativo', true)
-    const quadroIds = (quadros || []).map(q => q.id)
-    const quadroPorTurma = new Map<string, string>()
-    for (const q of quadros || []) quadroPorTurma.set(q.turma_id as string, q.id as string)
-    if (quadroIds.length > 0) {
-      const { data: horarios } = await supabase
-        .from('quadro_aulas_horarios')
-        .select('id, quadro_aula_id')
-        .in('quadro_aula_id', quadroIds)
-        .eq('ativo', true)
-      const porQuadro = new Map<string, Set<string>>()
-      for (const h of horarios || []) {
-        const set = porQuadro.get(h.quadro_aula_id as string) || new Set<string>()
-        set.add(h.id as string)
-        porQuadro.set(h.quadro_aula_id as string, set)
-      }
-      for (const [turmaId, quadroId] of quadroPorTurma) {
-        bulk.horariosAtivos.set(turmaId, porQuadro.get(quadroId) || new Set())
-      }
+
+    const quadroIds = (quadros || []).map(q => String(q.id))
+    const mapa = await carregarHorariosAtivosPorQuadro(quadroIds)
+
+    for (const q of quadros || []) {
+      bulk.horariosAtivos.set(String(q.turma_id), mapa.get(String(q.id)) || new Set())
     }
   }
 

@@ -14,11 +14,13 @@ import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { StatusBadge } from '@/components/feedback/status-badge'
 import { toast } from 'sonner'
-import { Plus, Pencil, Trash2, ShieldAlert, GraduationCap, ChevronDown, ChevronRight } from 'lucide-react'
+import { BookOpen, Plus, Pencil, Trash2, ShieldAlert, GraduationCap, ChevronDown, ChevronRight } from 'lucide-react'
 import { usePermissoes } from '@/hooks/use-permissoes'
 import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
 import { getEtapasEnsino } from '@/lib/actions/etapas-ensino'
 import { getMatrizes, deleteMatriz, getResumoMatrizes } from '@/lib/actions/matrizes'
+import { CatalogoCamposExperienciaDialog } from '@/components/matrizes/catalogo-campos-experiencia-dialog'
+import { ehEtapaInfantil } from '@/lib/campos-experiencia'
 
 function formatDate(d: string) {
   if (!d) return ''
@@ -56,11 +58,12 @@ export function TabMatrizes({ schoolId }: TabMatrizesProps) {
   const [loading, setLoading] = useState(false)
 
   const [deleteTarget, setDeleteTarget] = useState<any>(null)
+  const [catalogoAberto, setCatalogoAberto] = useState(false)
   const [periodosExpandidos, setPeriodosExpandidos] = useState<Set<string>>(new Set())
   const [periodosPorMatriz, setPeriodosPorMatriz] = useState<Record<string, { id: string; nome: string }[]>>({})
-  const [disciplinasPorPeriodo, setDisciplinasPorPeriodo] = useState<Record<string, { id: string; nome: string }[]>>({})
-  const [contagemPorMatriz, setContagemPorMatriz] = useState<Record<string, number>>({})
-
+  const [disciplinasPorPeriodo, setDisciplinasPorPeriodo] = useState<
+    Record<string, { id: string; nome: string; tipo_item?: 'disciplina' | 'campo_experiencia' }[]>
+  >({})
   const effectiveSchoolId = selectedSchoolId || schoolId
   const lastKey = useRef('')
   const tabActive = useTabActive()
@@ -68,18 +71,22 @@ export function TabMatrizes({ schoolId }: TabMatrizesProps) {
 
   const loadMatrizes = useCallback(async () => {
     try {
-      const data = await getMatrizes(effectiveSchoolId!, anoLetivoId || undefined, etapaFiltro === '__all__' ? undefined : etapaFiltro)
+      const data = await getMatrizes(
+        effectiveSchoolId!,
+        anoLetivoId || undefined,
+        etapaFiltro === '__all__' ? undefined : etapaFiltro,
+        pessoaId
+      )
       setMatrizes(data)
       // Resumo batch (2 queries): períodos + disciplinas por matriz, sem N+1
-      const resumo = await getResumoMatrizes(data.map((m: any) => m.id))
+      const resumo = await getResumoMatrizes(data.map((m: any) => m.id), pessoaId)
       setPeriodosPorMatriz(resumo.periodosPorMatriz)
       setDisciplinasPorPeriodo(resumo.disciplinasPorPeriodo)
-      setContagemPorMatriz(resumo.contagemPorMatriz)
     } catch (error) {
       console.error('Erro ao carregar matrizes:', error)
       toast.error('Erro ao carregar matrizes')
     }
-  }, [effectiveSchoolId, anoLetivoId, etapaFiltro])
+  }, [effectiveSchoolId, anoLetivoId, etapaFiltro, pessoaId])
 
   const etapasAgrupadas = useMemo(() => {
     const grupos: Record<string, any[]> = {}
@@ -242,9 +249,19 @@ export function TabMatrizes({ schoolId }: TabMatrizesProps) {
             <CardTitle className="font-display text-[20px] font-semibold text-foreground">
               Matrizes Curriculares {matrizes.length > 0 && <span className="text-muted-foreground font-normal text-[16px]">({matrizes.length})</span>}
             </CardTitle>
-            <Button size="lg" onClick={handleOpenNew}>
-              <Plus className="h-4 w-4 mr-2" />Nova Matriz
-            </Button>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button
+                variant="outline"
+                size="lg"
+                onClick={() => setCatalogoAberto(true)}
+                disabled={!effectiveSchoolId || !anoLetivoId}
+              >
+                <BookOpen className="mr-2 h-4 w-4" />Campos de Experiência
+              </Button>
+              <Button size="lg" onClick={handleOpenNew}>
+                <Plus className="h-4 w-4 mr-2" />Nova Matriz
+              </Button>
+            </div>
           </CardHeader>
           <CardContent>
             {matrizes.length === 0 ? (
@@ -256,7 +273,12 @@ export function TabMatrizes({ schoolId }: TabMatrizesProps) {
                   const statusAno = anosLetivos.find((a: any) => a.id === m.ano_letivo_id)
                   const isEncerrado = statusAno?.status === 'encerrado'
                   const periodos = periodosPorMatriz[m.id] || []
-                  const qtd = contagemPorMatriz[m.id] ?? 0
+                  const infantil = ehEtapaInfantil(m.academico_etapas_ensino)
+                  const itensDaMatriz = periodos.flatMap(p => disciplinasPorPeriodo[p.id] || [])
+                  const qtdCampos = itensDaMatriz.filter(item => item.tipo_item === 'campo_experiencia').length
+                  const qtdDisciplinas = itensDaMatriz.filter(item => item.tipo_item !== 'campo_experiencia').length
+                  const qtd = infantil ? qtdCampos : qtdDisciplinas
+                  const legados = infantil ? qtdDisciplinas : 0
                   const turnos = Array.isArray(m.turnos) ? m.turnos.join(', ') : ''
                   const tipos = Array.isArray(m.tipo_turma) ? m.tipo_turma.join(', ') : ''
                   return (
@@ -282,7 +304,17 @@ export function TabMatrizes({ schoolId }: TabMatrizesProps) {
                               {m.academico_etapas_ensino?.etapa_nome && <span>· {m.academico_etapas_ensino.etapa_nome}</span>}
                               {turnos && <span>· Turnos: {turnos}</span>}
                               {tipos && <span>· Tipo: {tipos}</span>}
-                              <span>· {qtd} disciplina{qtd === 1 ? '' : 's'}</span>
+                              <span>
+                                · {qtd}{' '}
+                                {infantil
+                                  ? `campo${qtd === 1 ? '' : 's'} de experiência`
+                                  : `disciplina${qtd === 1 ? '' : 's'}`}
+                              </span>
+                              {legados > 0 && (
+                                <span className="text-warning">
+                                  · {legados} disciplina{legados === 1 ? '' : 's'} legada{legados === 1 ? '' : 's'}
+                                </span>
+                              )}
                             </div>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
@@ -303,15 +335,33 @@ export function TabMatrizes({ schoolId }: TabMatrizesProps) {
                             )}
                             {periodos.map(p => {
                               const discs = disciplinasPorPeriodo[p.id] || []
+                              const itensVisiveis = infantil
+                                ? discs.filter(item => item.tipo_item === 'campo_experiencia')
+                                : discs
                               return (
                                 <div key={p.id}>
                                   <div className="text-[13px] font-medium text-muted-foreground mb-1.5">{p.nome}</div>
-                                  {discs.length === 0 ? (
-                                    <p className="text-[13px] text-muted-foreground">Nenhuma disciplina neste período</p>
+                                  {itensVisiveis.length === 0 ? (
+                                    <p className="text-[13px] text-muted-foreground">
+                                      {infantil ? 'Nenhum campo de experiência neste período' : 'Nenhuma disciplina neste período'}
+                                    </p>
                                   ) : (
                                     <div className="flex flex-wrap gap-1.5">
-                                      {discs.map((d) => (
-                                        <span key={d.id} className="text-[13px] bg-muted border border-border rounded px-2 py-0.5 text-foreground">{d.nome}</span>
+                                      {itensVisiveis.map(item => (
+                                        <span
+                                          key={item.id}
+                                          className={
+                                            item.tipo_item === 'campo_experiencia'
+                                              ? 'inline-flex items-center gap-1 rounded border border-primary/20 bg-primary/5 px-2 py-0.5 text-[13px] text-primary'
+                                              : 'rounded border border-border bg-muted px-2 py-0.5 text-[13px] text-foreground'
+                                          }
+                                          title={item.tipo_item === 'campo_experiencia' ? 'Campo de experiência' : 'Disciplina'}
+                                        >
+                                          {item.tipo_item === 'campo_experiencia' && (
+                                            <BookOpen className="h-3 w-3" aria-hidden="true" />
+                                          )}
+                                          {item.nome}
+                                        </span>
                                       ))}
                                     </div>
                                   )}
@@ -330,11 +380,25 @@ export function TabMatrizes({ schoolId }: TabMatrizesProps) {
         </Card>
       )}
 
+      {effectiveSchoolId && anoLetivoId && (
+        <CatalogoCamposExperienciaDialog
+          aberto={catalogoAberto}
+          onOpenChange={setCatalogoAberto}
+          schoolId={effectiveSchoolId}
+          anoLetivoId={anoLetivoId}
+          pessoaId={pessoaId}
+          podeCriar={pode.criar(RECURSO)}
+          podeEditar={pode.editar(RECURSO)}
+          podeExcluir={pode.excluir(RECURSO)}
+          onChanged={loadMatrizes}
+        />
+      )}
+
       <ConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(open) => { if (!open) setDeleteTarget(null) }}
         title="Excluir Matriz Curricular"
-        description={`Tem certeza que deseja excluir "${deleteTarget?.descricao}"? Todos os períodos e disciplinas vinculados serão excluídos.`}
+        description={`Tem certeza que deseja excluir "${deleteTarget?.descricao}"? Todos os períodos e ${deleteTarget && ehEtapaInfantil(deleteTarget.academico_etapas_ensino) ? 'campos de experiência' : 'disciplinas'} vinculados serão excluídos.`}
         confirmLabel="Sim, Excluir"
         variant="destructive"
         onConfirm={handleDelete}

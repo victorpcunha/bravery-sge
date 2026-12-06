@@ -16,6 +16,7 @@ import { FilterBar, FilterField } from '@/components/layout/filter-bar'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { StatusBadge } from '@/components/feedback/status-badge'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Plus, GraduationCap, Calendar, Trash2, Pencil } from 'lucide-react'
 import { getQuadrosAulas, getAnosLetivosAtivos, deleteQuadroAula } from '@/lib/actions/quadro-aulas'
 import { resolverStatusQuadro } from '@/lib/quadro-status'
@@ -149,7 +150,7 @@ export default function QuadrosAulasPage() {
                   value={selectedSchoolId ?? '__all__'}
                   onValueChange={(v) => setSelectedSchoolId(v === '__all__' ? null : v)}
                 >
-                  <SelectTrigger className="w-auto min-w-[180px] h-9">
+                  <SelectTrigger className="w-auto min-w-44 h-9">
                     <SelectValue placeholder="Todas as escolas" />
                   </SelectTrigger>
                   <SelectContent>
@@ -235,7 +236,21 @@ export default function QuadrosAulasPage() {
                           </div>
                         </TableCell>
                         <TableCell>
-                          <StatusBadge status={st.status}>{st.label}</StatusBadge>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <StatusBadge status={st.status}>{st.label}</StatusBadge>
+                            {q.calendario_inconsistente && (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="inline-flex">
+                                    <StatusBadge status="warning">Fora do calendário</StatusBadge>
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent className="max-w-[280px] whitespace-normal">
+                                  As datas deste quadro não estão dentro do calendário aplicável à etapa.
+                                </TooltipContent>
+                              </Tooltip>
+                            )}
+                          </div>
                         </TableCell>
                         <TableCell className="text-muted-foreground">
                           {q.updated_at ? new Date(q.updated_at).toLocaleString('pt-BR') : '-'}

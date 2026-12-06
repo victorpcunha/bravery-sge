@@ -9,6 +9,7 @@ import {
   mesDeDataISO,
   resolverConfiguracao,
 } from '@/lib/faturamento-calculo'
+import { classificarTurma, validarPlanoMatricula } from '@/lib/matriculas-regras'
 import type {
   Abrangencia,
   ConfigInput,
@@ -225,7 +226,7 @@ async function carregarMatriculasElegiveis(
 ): Promise<MatriculaElegivel[]> {
   let query = supabase
     .from('academico_matriculas')
-    .select('id, aluno_id, turma_id, etapa_ensino_id, data_matricula, aluno:aluno_id(nome_completo)')
+    .select('id, aluno_id, turma_id, etapa_ensino_id, data_matricula, aluno:aluno_id(nome_completo), turma:turma_id(tipos_turma)')
     .eq('school_id', schoolId)
     .eq('ano_letivo_id', abrangencia.anoLetivoId)
     .eq('ativo', true)
@@ -239,14 +240,19 @@ async function carregarMatriculasElegiveis(
 
   const { data, error } = await query
   if (error) throw new Error('Não foi possível carregar as matrículas elegíveis')
-  return ((data || []) as any[]).map(m => ({
-    id: m.id,
-    aluno_id: m.aluno_id,
-    turma_id: m.turma_id,
-    etapa_ensino_id: m.etapa_ensino_id,
-    data_matricula: (m.data_matricula || '').slice(0, 10),
-    aluno_nome: m.aluno?.nome_completo || 'Aluno',
-  }))
+  return ((data || []) as any[])
+    .filter((m) => {
+      const categoria = classificarTurma(m.turma?.tipos_turma)
+      return categoria !== 'aee' && categoria !== 'complementar'
+    })
+    .map(m => ({
+      id: m.id,
+      aluno_id: m.aluno_id,
+      turma_id: m.turma_id,
+      etapa_ensino_id: m.etapa_ensino_id,
+      data_matricula: (m.data_matricula || '').slice(0, 10),
+      aluno_nome: m.aluno?.nome_completo || 'Aluno',
+    }))
 }
 
 async function carregarResponsaveisPrincipais(alunoIds: string[]): Promise<Record<string, string>> {
@@ -1006,12 +1012,16 @@ export type PlanoIndividualInput = {
   config_origem_id?: string | null
 }
 
-function validarPlanoInput(input: Omit<PlanoIndividualInput, 'matricula_id'>) {
-  if (!(input.valor_mensalidade >= 0)) throw new Error('Informe um valor válido')
-  if (!Number.isInteger(input.dia_vencimento) || input.dia_vencimento < 1 || input.dia_vencimento > 31) {
-    throw new Error('Dia de vencimento deve estar entre 1 e 31')
-  }
-  if (input.mes_final < input.mes_inicial) throw new Error('Mês final deve ser maior ou igual ao mês inicial')
+function validarPlanoInput(input: Omit<PlanoIndividualInput, 'matricula_id'>, dataInicio?: string | null) {
+  const erros = validarPlanoMatricula(input, dataInicio)
+  const mensagem = [
+    erros.valor_mensalidade,
+    erros.dia_vencimento,
+    erros.mes_inicial,
+    erros.mes_final,
+    erros.responsavel_id,
+  ].find(Boolean)
+  if (mensagem) throw new Error(mensagem)
 }
 
 function hojeCorte(): string {
@@ -1022,31 +1032,25 @@ function hojeCorte(): string {
   return `${ano}-${mes}-${dia}`
 }
 
-async function anoRefDaMatricula(matriculaId: string): Promise<number> {
-  const { data } = await supabase
-    .from('academico_matriculas')
-    .select('ano:ano_letivo_id(data_inicio)')
-    .eq('id', matriculaId)
-    .maybeSingle()
-  const inicio = (data as any)?.ano?.data_inicio
-  return inicio ? anoDeDataISO(String(inicio).slice(0, 10)) : new Date().getFullYear()
-}
-
 export async function criarPlanoIndividual(
   schoolId: string,
   input: PlanoIndividualInput,
   pessoaId?: string | null
 ) {
   await exigirPermissao(pessoaId, FAT_RECURSO_COBRANCAS, 'criar')
-  validarPlanoInput(input)
 
   const { data: mat } = await supabase
     .from('academico_matriculas')
-    .select('id, school_id, ano_letivo_id, aluno_id')
+    .select('id, school_id, ano_letivo_id, aluno_id, ano:ano_letivo_id(data_inicio)')
     .eq('id', input.matricula_id)
     .eq('school_id', schoolId)
     .maybeSingle()
   if (!mat) throw new Error('Matrícula não encontrada')
+
+  const dataInicio = (mat as any)?.ano?.data_inicio
+    ? String((mat as any).ano.data_inicio).slice(0, 10)
+    : null
+  validarPlanoInput(input, dataInicio)
 
   const { data: existente } = await supabase
     .from('faturamento_planos')
@@ -1055,7 +1059,7 @@ export async function criarPlanoIndividual(
     .maybeSingle()
   if (existente) throw new Error('Esta matrícula já possui plano — edite o plano existente')
 
-  const anoRef = await anoRefDaMatricula(input.matricula_id)
+  const anoRef = dataInicio ? anoDeDataISO(dataInicio) : new Date().getFullYear()
   const qtd = input.mes_final - input.mes_inicial + 1
   const { data: plano, error: erroPlano } = await supabase
     .from('faturamento_planos')
@@ -1114,6 +1118,16 @@ export async function atualizarPlano(
     .maybeSingle()
   if (!anterior) throw new Error('Plano não encontrado')
 
+  const { data: matInfo } = await supabase
+    .from('academico_matriculas')
+    .select('ano:ano_letivo_id(data_inicio)')
+    .eq('id', anterior.matricula_id)
+    .maybeSingle()
+  const dataInicio = (matInfo as any)?.ano?.data_inicio
+    ? String((matInfo as any).ano.data_inicio).slice(0, 10)
+    : null
+  const anoRef = dataInicio ? anoDeDataISO(dataInicio) : new Date().getFullYear()
+
   const novo = {
     valor_mensalidade: patch.valor_mensalidade ?? Number(anterior.valor_mensalidade),
     dia_vencimento: patch.dia_vencimento ?? anterior.dia_vencimento,
@@ -1121,7 +1135,7 @@ export async function atualizarPlano(
     mes_final: patch.mes_final ?? anterior.mes_final,
     responsavel_id: patch.responsavel_id !== undefined ? patch.responsavel_id : anterior.responsavel_id,
   }
-  validarPlanoInput(novo)
+  validarPlanoInput(novo, dataInicio)
 
   const mudouFinanceiro =
     novo.valor_mensalidade !== Number(anterior.valor_mensalidade) ||
@@ -1140,44 +1154,73 @@ export async function atualizarPlano(
   if (erroUpdate) throw new Error('Não foi possível atualizar o plano')
 
   if (mudouFinanceiro) {
-    // Regenera apenas mensalidades ainda pendentes; pagas/isentas/canceladas são preservadas
-    await supabase
+    const competenciasDesejadas = gerarCompetencias(anoRef, novo.mes_inicial, novo.mes_final)
+    const desejadas = new Set(competenciasDesejadas)
+
+    const { data: mensalidades } = await supabase
       .from('faturamento_mensalidades')
-      .delete()
+      .select('id, competencia, numero_parcela, situacao')
       .eq('plano_id', planoId)
-      .eq('situacao', 'pendente')
-    const anoRef = await anoRefDaMatricula(anterior.matricula_id)
-    const { data: mantidas } = await supabase
-      .from('faturamento_mensalidades')
-      .select('competencia')
-      .eq('plano_id', planoId)
-    const mantidasSet = new Set(((mantidas || []) as any[]).map(m => String(m.competencia).slice(0, 10)))
-    const novas = gerarCompetencias(anoRef, novo.mes_inicial, novo.mes_final)
-      .filter(c => !mantidasSet.has(c))
-      .map((comp, idx) => {
-        const [a, m] = comp.split('-').map(Number)
+      .order('numero_parcela', { ascending: true })
+
+    const todas = ((mensalidades || []) as any[]).map((m) => ({
+      ...m,
+      competencia: String(m.competencia).slice(0, 10),
+    }))
+
+    let maiorNumero = todas.reduce(
+      (maior, m) => Math.max(maior, Number(m.numero_parcela) || 0),
+      0
+    )
+
+    const competenciasExistentes = new Set(todas.map((m) => m.competencia))
+
+    for (const m of todas) {
+      // Pagas são imutáveis: valor, vencimento, número e situação.
+      if (m.situacao === 'pago') continue
+
+      // Isentas e canceladas são preservadas como estão (não reativa).
+      if (m.situacao === 'isento' || m.situacao === 'cancelado') continue
+
+      if (desejadas.has(m.competencia)) {
+        const [ano, mes] = m.competencia.split('-').map(Number)
+        const { error } = await supabase
+          .from('faturamento_mensalidades')
+          .update({
+            valor: novo.valor_mensalidade,
+            vencimento: calcularVencimento(ano, mes, novo.dia_vencimento),
+          })
+          .eq('id', m.id)
+          .eq('situacao', 'pendente')
+        if (error) throw new Error('Plano atualizado, mas houve falha ao ajustar as mensalidades')
+      } else {
+        const { error } = await supabase
+          .from('faturamento_mensalidades')
+          .update({ situacao: 'cancelado' })
+          .eq('id', m.id)
+          .eq('situacao', 'pendente')
+        if (error) throw new Error('Plano atualizado, mas houve falha ao cancelar mensalidades')
+      }
+    }
+
+    const novas = competenciasDesejadas
+      .filter((competencia) => !competenciasExistentes.has(competencia))
+      .map((competencia) => {
+        const [ano, mes] = competencia.split('-').map(Number)
+        maiorNumero += 1
         return {
           plano_id: planoId,
-          competencia: comp,
-          numero_parcela: idx + 1,
+          competencia,
+          numero_parcela: maiorNumero,
           valor: novo.valor_mensalidade,
-          vencimento: calcularVencimento(a, m, novo.dia_vencimento),
+          vencimento: calcularVencimento(ano, mes, novo.dia_vencimento),
           situacao: 'pendente',
         }
       })
+
     if (novas.length > 0) {
-      const { error: erroNovas } = await supabase.from('faturamento_mensalidades').insert(novas)
-      if (erroNovas) throw new Error('Plano atualizado, mas houve falha ao regenerar mensalidades')
-    }
-    // Renumera todas as parcelas do plano pela ordem de competência
-    const { data: todas } = await supabase
-      .from('faturamento_mensalidades')
-      .select('id, competencia')
-      .eq('plano_id', planoId)
-      .order('competencia', { ascending: true })
-    let n = 1
-    for (const t of (todas || []) as any[]) {
-      await supabase.from('faturamento_mensalidades').update({ numero_parcela: n++ }).eq('id', t.id)
+      const { error } = await supabase.from('faturamento_mensalidades').insert(novas)
+      if (error) throw new Error('Plano atualizado, mas houve falha ao gerar as novas mensalidades')
     }
   }
 
@@ -1189,6 +1232,28 @@ export async function atualizarPlano(
   const mat = await nomeMatricula(anterior.matricula_id)
   await auditarFaturamento('editar', 'faturamento_planos', planoId, pessoaId, anterior.school_id, mat.aluno_nome, anterior, atualizado)
   return getPlanoPorMatricula(anterior.matricula_id)
+}
+
+export async function excluirPlano(planoId: string, pessoaId?: string | null) {
+  await exigirPermissao(pessoaId, FAT_RECURSO_COBRANCAS, 'excluir')
+
+  const { data: plano } = await supabase
+    .from('faturamento_planos')
+    .select('*, mensalidades:faturamento_mensalidades(*)')
+    .eq('id', planoId)
+    .maybeSingle()
+  if (!plano) throw new Error('Plano não encontrado')
+
+  const mensalidades = ((plano as any).mensalidades || []) as any[]
+  if (mensalidades.some((m) => m.situacao === 'pago')) {
+    throw new Error('Não é possível remover: o plano possui mensalidades pagas.')
+  }
+
+  const { error } = await supabase.from('faturamento_planos').delete().eq('id', planoId)
+  if (error) throw new Error('Não foi possível excluir o plano')
+
+  const mat = await nomeMatricula(plano.matricula_id)
+  await auditarFaturamento('excluir', 'faturamento_planos', planoId, pessoaId, plano.school_id, mat.aluno_nome, plano, null)
 }
 
 export async function tratarSaidaMatricula(
@@ -1244,6 +1309,18 @@ export async function tratarSaidaMatricula(
   return { canceladas }
 }
 
+export async function getResponsaveisDoAluno(alunoId: string) {
+  const { data } = await supabase
+    .from('responsavel_alunos')
+    .select('responsavel_id, principal, responsavel:responsavel_id(id, nome_completo)')
+    .eq('aluno_id', alunoId)
+  return ((data || []) as any[]).map(v => ({
+    id: v.responsavel?.id || v.responsavel_id,
+    nome_completo: v.responsavel?.nome_completo || 'Responsável',
+    principal: !!v.principal,
+  }))
+}
+
 export async function getResponsaveisDaMatricula(matriculaId: string) {
   const { data: mat } = await supabase
     .from('academico_matriculas')
@@ -1251,13 +1328,5 @@ export async function getResponsaveisDaMatricula(matriculaId: string) {
     .eq('id', matriculaId)
     .maybeSingle()
   if (!mat) return []
-  const { data } = await supabase
-    .from('responsavel_alunos')
-    .select('responsavel_id, principal, responsavel:responsavel_id(id, nome_completo)')
-    .eq('aluno_id', mat.aluno_id)
-  return ((data || []) as any[]).map(v => ({
-    id: v.responsavel?.id || v.responsavel_id,
-    nome_completo: v.responsavel?.nome_completo || 'Responsável',
-    principal: !!v.principal,
-  }))
+  return getResponsaveisDoAluno(mat.aluno_id)
 }

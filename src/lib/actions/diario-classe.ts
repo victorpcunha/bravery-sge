@@ -4,12 +4,50 @@ import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoriaAgregada } from '@/lib/auditoria'
 import { verificarTurmaFechada } from './fechamento-turma'
 import { pessoaUsaVinculoTurma } from './perfis'
+import { getContextoCalendarioTurma } from './quadro-aulas'
+import {
+  carregarExtrasDoPeriodo,
+  carregarHorariosAtivosPorQuadro,
+  resolverDisciplinaDoHorario,
+} from './quadro-aulas-consulta'
 
 const supabase = getSupabaseAdmin()
 
 async function contextoTurmaAuditoria(turmaId: string): Promise<{ school_id?: string; nome?: string }> {
   const { data } = await supabase.from('turmas').select('school_id, nome').eq('id', turmaId).maybeSingle()
   return data || {}
+}
+
+type TipoDiaCalendario = 'dia_letivo' | 'nao_letivo' | 'periodo_avaliativo' | null
+
+function resolverTipoDia(
+  eventos: Array<{ data_inicio: string | null; data_termino: string | null; tipo: string }>,
+  dataStr: string
+): TipoDiaCalendario {
+  let temLetivo = false
+  let temPeriodo = false
+
+  for (const evento of eventos) {
+    const inicio = String(evento.data_inicio || '').slice(0, 10)
+    const fim = String(evento.data_termino || '').slice(0, 10)
+    if (!inicio || !fim || dataStr < inicio || dataStr > fim) continue
+    if (evento.tipo === 'recesso' || evento.tipo === 'nao_letivo') return 'nao_letivo'
+    if (evento.tipo === 'dia_letivo') temLetivo = true
+    else if (evento.tipo === 'periodo_avaliativo') temPeriodo = true
+  }
+
+  if (temLetivo) return 'dia_letivo'
+  if (temPeriodo) return 'periodo_avaliativo'
+  return null
+}
+
+async function carregarSabadosLetivosDaTurma(turmaId: string): Promise<Set<string> | null> {
+  try {
+    const contexto = await getContextoCalendarioTurma(turmaId)
+    return new Set(contexto.sabadosLetivos)
+  } catch {
+    return null
+  }
 }
 
 async function registrarFrequenciaAgg(
@@ -759,19 +797,13 @@ export async function getDiasLetivosDaTurma(turmaId: string, ano: number, mes: n
       const diaStr = `${ano}-${String(mes).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
       const diaSemana = d.getDay()
 
-      const evento = eventos.find((e: any) => {
-        const eInicio = e.data_inicio.split('T')[0]
-        const eFim = e.data_termino.split('T')[0]
-        return diaStr >= eInicio && diaStr <= eFim
-      })
+      if (diaSemana === 0) continue
 
-      if (evento) {
-        if (evento.tipo === 'dia_letivo') {
-          dias.push(d.getDate())
-        }
-      } else if (diaSemana !== 0 && diaSemana !== 6) {
-        dias.push(d.getDate())
-      }
+      const tipo = resolverTipoDia(eventos as Array<{ data_inicio: string | null; data_termino: string | null; tipo: string }>, diaStr)
+      if (tipo === 'nao_letivo') continue
+      if (diaSemana === 6 && tipo !== 'dia_letivo') continue
+
+      dias.push(d.getDate())
     }
 
     return dias
@@ -788,6 +820,7 @@ export type AulaQuadro = {
   horario_final: string
   dia_semana: number
   numero_aula: number
+  origem: 'grade' | 'extra'
 }
 
 export async function getAulasDaTurma(
@@ -815,22 +848,27 @@ export async function getAulasDaTurma(
     .eq('ativo', true)
     .order('horario_inicial')
 
-  if (!todosHorarios?.length) return []
+  const horarios = todosHorarios || []
 
   const posicaoPorDia: Record<number, Map<string, number>> = {}
-  for (const h of todosHorarios) {
+  for (const h of horarios) {
     if (!posicaoPorDia[h.dia_semana]) posicaoPorDia[h.dia_semana] = new Map()
     posicaoPorDia[h.dia_semana].set(h.id, posicaoPorDia[h.dia_semana].size + 1)
   }
 
-  const horariosFiltrados = todosHorarios.filter(h => h.disciplina_id === matrizDisciplinaId)
-
-  if (!horariosFiltrados.length) return []
+  const horariosFiltrados = horarios.filter(h => h.disciplina_id === matrizDisciplinaId)
 
   const dataInicial = new Date(quadro.data_inicial)
   const dataFinal = new Date(quadro.data_final)
   const primeiroDia = new Date(ano, mes - 1, 1)
   const ultimoDia = new Date(ano, mes, 0)
+
+  const mm = String(mes).padStart(2, '0')
+  const primeiroDiaIso = `${ano}-${mm}-01`
+  const ultimoDiaIso = `${ano}-${mm}-${new Date(ano, mes, 0).getDate()}`
+
+  const sabadosLetivos = await carregarSabadosLetivosDaTurma(turmaId)
+  const extras = await carregarExtrasDoPeriodo(quadro.id, primeiroDiaIso, ultimoDiaIso)
 
   const aulas: AulaQuadro[] = []
 
@@ -844,62 +882,42 @@ export async function getAulasDaTurma(
       const y = aulaData.getFullYear()
       const m = String(aulaData.getMonth() + 1).padStart(2, '0')
       const day = String(aulaData.getDate()).padStart(2, '0')
+      const dataStr = `${y}-${m}-${day}`
+
+      if (horario.dia_semana === 6) {
+        if (sabadosLetivos && !sabadosLetivos.has(dataStr)) continue
+        if (extras.datasComExtras.has(dataStr)) continue
+      }
 
       aulas.push({
         horario_id: horario.id,
-        data: `${y}-${m}-${day}`,
-        data_iso: `${y}-${m}-${day}T${horario.horario_inicial}`,
+        data: dataStr,
+        data_iso: `${dataStr}T${horario.horario_inicial}`,
         horario_inicial: horario.horario_inicial.slice(0, 5),
         horario_final: horario.horario_final.slice(0, 5),
         dia_semana: horario.dia_semana,
         numero_aula: posicaoPorDia[horario.dia_semana]?.get(horario.id) || 0,
+        origem: 'grade',
       })
     }
   }
 
-  // SPEC 030 FR-015: une aulas extras (sábados letivos etc.) às regulares.
-  // Defensivo: tabelas podem ainda não existir (migration via SQL Editor).
-  try {
-    const mm = String(mes).padStart(2, '0')
-    const primeiroDiaIso = `${ano}-${mm}-01`
-    const ultimoDiaIso = `${ano}-${mm}-${new Date(ano, mes, 0).getDate()}`
-    const { data: datasExtras } = await supabase
-      .from('quadro_aulas_datas_extras')
-      .select('id, data_aula')
-      .eq('quadro_aula_id', quadro.id)
-      .gte('data_aula', primeiroDiaIso)
-      .lte('data_aula', ultimoDiaIso)
-
-    if (datasExtras?.length) {
-      const { data: horariosExtras } = await supabase
-        .from('quadro_aulas_extras_horarios')
-        .select('id, horario_inicial, horario_final, disciplina_id, data_extra_id')
-        .in('data_extra_id', datasExtras.map(d => d.id))
-        .eq('disciplina_id', matrizDisciplinaId)
-        .eq('ativo', true)
-        .order('horario_inicial')
-
-      const dataPorId = new Map(datasExtras.map(d => [d.id, String(d.data_aula).slice(0, 10)]))
-      const seqPorData = new Map<string, number>()
-      for (const h of horariosExtras || []) {
-        const data = dataPorId.get(h.data_extra_id) || ''
-        if (!data) continue
-        const seq = (seqPorData.get(data) || 0) + 1
-        seqPorData.set(data, seq)
-        const [ey, em, ed] = data.split('-').map(Number)
-        aulas.push({
-          horario_id: h.id,
-          data,
-          data_iso: `${data}T${h.horario_inicial}`,
-          horario_inicial: String(h.horario_inicial).slice(0, 5),
-          horario_final: String(h.horario_final).slice(0, 5),
-          dia_semana: new Date(ey, em - 1, ed, 12, 0, 0).getDay(),
-          numero_aula: seq,
-        })
-      }
-    }
-  } catch {
-    // Tabelas SPEC 030 ausentes: segue só com a grade regular
+  const extrasDaDisciplina = extras.aulas.filter(a => a.disciplina_id === matrizDisciplinaId)
+  const seqPorData = new Map<string, number>()
+  for (const extra of extrasDaDisciplina) {
+    const seq = (seqPorData.get(extra.data_aula) || 0) + 1
+    seqPorData.set(extra.data_aula, seq)
+    const [ey, em, ed] = extra.data_aula.split('-').map(Number)
+    aulas.push({
+      horario_id: extra.id,
+      data: extra.data_aula,
+      data_iso: `${extra.data_aula}T${extra.horario_inicial}`,
+      horario_inicial: extra.horario_inicial,
+      horario_final: extra.horario_final,
+      dia_semana: new Date(ey, em - 1, ed, 12, 0, 0).getDay(),
+      numero_aula: seq,
+      origem: 'extra',
+    })
   }
 
   aulas.sort((a, b) => a.data_iso.localeCompare(b.data_iso))
@@ -937,17 +955,11 @@ export async function registrarFrequenciaAula(
       return { success: false, error: 'A turma está fechada. Não é possível registrar frequência.' }
     }
 
-    const { data: horario } = await supabase
-      .from('quadro_aulas_horarios')
-      .select('disciplina_id')
-      .eq('id', horarioId)
-      .maybeSingle()
-
-    if (!horario?.disciplina_id) {
-      return { success: false, error: 'Horário sem disciplina vinculada' }
+    const resolvido = await resolverDisciplinaDoHorario(turmaId, horarioId)
+    if ('error' in resolvido) {
+      return { success: false, error: resolvido.error }
     }
-
-    const disciplinaId = horario.disciplina_id
+    const disciplinaId = resolvido.disciplinaId
 
     if (status) {
       const { data: existing } = await supabase
@@ -1028,14 +1040,9 @@ export async function registrarFrequenciaAulaLote(
     }
 
     if (status) {
-      const { data: horario } = await supabase
-        .from('quadro_aulas_horarios')
-        .select('disciplina_id')
-        .eq('id', horarioId)
-        .maybeSingle()
-
-      if (!horario?.disciplina_id) {
-        return { success: false, error: 'Horário sem disciplina vinculada' }
+      const resolvido = await resolverDisciplinaDoHorario(turmaId, horarioId)
+      if ('error' in resolvido) {
+        return { success: false, error: resolvido.error }
       }
 
       const linhas = alunoIds.map(alunoId => ({
@@ -1043,7 +1050,7 @@ export async function registrarFrequenciaAulaLote(
         turma_id: turmaId,
         horario_id: horarioId,
         aluno_id: alunoId,
-        disciplina_id: horario.disciplina_id,
+        disciplina_id: resolvido.disciplinaId,
         data_aula: dataAula,
         status,
         created_by: pessoaId,
@@ -1060,7 +1067,7 @@ export async function registrarFrequenciaAulaLote(
         turma_id: turmaId,
         periodo: dataAula,
         quantidade: alunoIds.length,
-      }, horario.disciplina_id)
+      }, resolvido.disciplinaId)
     } else {
       const { error } = await supabase
         .from('academico_frequencias_aula')
@@ -1187,6 +1194,8 @@ export async function getEstatisticasFrequencia(
 
   const dataInicial = new Date(quadro.data_inicial)
   const dataFinal = new Date(quadro.data_final)
+  const dataInicialIso = String(quadro.data_inicial).slice(0, 10)
+  const dataFinalIso = String(quadro.data_final).slice(0, 10)
 
   let queryHorarios = supabase
     .from('quadro_aulas_horarios')
@@ -1213,6 +1222,12 @@ export async function getEstatisticasFrequencia(
         .then(r2 => r2.data || [])
     })
 
+  const sabadosLetivos = await carregarSabadosLetivosDaTurma(turmaId)
+  const extras = await carregarExtrasDoPeriodo(quadro.id, dataInicialIso, dataFinalIso)
+  const extrasDaDisciplina = disciplinaId
+    ? extras.aulas.filter(a => a.disciplina_id === disciplinaId)
+    : []
+
   const diasLetivosSet = new Set<string>()
   const diasDisciplinaSet = new Set<string>()
   const aulasEsperadas: string[] = []
@@ -1225,12 +1240,15 @@ export async function getEstatisticasFrequencia(
     const dataStr = `${y}-${m}-${day}`
     const diaSemana = d.getDay()
 
-    if (diaSemana === 0 || diaSemana === 6) continue
+    if (diaSemana === 0) continue
 
-    const evento = eventos.find((e: any) => dataStr >= e.data_inicio.split('T')[0] && dataStr <= e.data_termino.split('T')[0])
+    const tipo = resolverTipoDia(eventos as Array<{ data_inicio: string | null; data_termino: string | null; tipo: string }>, dataStr)
+    if (tipo === 'nao_letivo') continue
 
-    if (evento) {
-      if (evento.tipo !== 'dia_letivo') continue
+    if (diaSemana === 6) {
+      if (tipo !== 'dia_letivo') continue
+      if (sabadosLetivos && !sabadosLetivos.has(dataStr)) continue
+      if (extras.datasComExtras.has(dataStr)) continue
     }
 
     diasLetivosSet.add(dataStr)
@@ -1243,9 +1261,17 @@ export async function getEstatisticasFrequencia(
     }
   }
 
+  if (disciplinaId) {
+    for (const extra of extrasDaDisciplina) {
+      diasDisciplinaSet.add(extra.data_aula)
+      aulasEsperadas.push(`${extra.id}_${extra.data_aula}`)
+    }
+  }
+
   const totalDiasLetivos = diasLetivosSet.size
   const diasDisciplina = disciplinaId ? diasDisciplinaSet.size : totalDiasLetivos
   const totalAulas = disciplinaId ? aulasEsperadas.length : 0
+  const aulasEsperadasSet = new Set(aulasEsperadas)
 
   let diasRegistrados = 0
   let aulasRegistradas = 0
@@ -1258,22 +1284,32 @@ export async function getEstatisticasFrequencia(
       .eq('disciplina_id', disciplinaId)
       .not('status', 'is', null)
 
+    const ativosMap = await carregarHorariosAtivosPorQuadro([String(quadro.id)])
+    const ativos = ativosMap.get(String(quadro.id)) || new Set<string>()
+
     const diasSet = new Set<string>()
     const aulasSet = new Set<string>()
     ;(registros || []).forEach(r => {
+      if (!r.horario_id) return
+      const chave = `${r.horario_id}_${r.data_aula}`
+      if (!ativos.has(String(r.horario_id)) || !aulasEsperadasSet.has(chave)) return
       diasSet.add(r.data_aula)
-      aulasSet.add(`${r.horario_id}_${r.data_aula}`)
+      aulasSet.add(chave)
     })
     diasRegistrados = diasSet.size
     aulasRegistradas = aulasSet.size
   } else {
-    const { count } = await supabase
+    const { data: registros } = await supabase
       .from('academico_frequencias_dia')
-      .select('*', { count: 'exact', head: true })
+      .select('dia_letivo')
       .eq('turma_id', turmaId)
       .not('status', 'is', null)
 
-    diasRegistrados = count || 0
+    const diasSet = new Set<string>()
+    for (const r of registros || []) {
+      if (diasLetivosSet.has(r.dia_letivo)) diasSet.add(r.dia_letivo)
+    }
+    diasRegistrados = diasSet.size
   }
 
   const result: EstatisticasFrequencia = {

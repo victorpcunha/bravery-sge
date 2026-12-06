@@ -2,6 +2,7 @@
 
 import { getSupabaseAdmin } from '@/lib/auth'
 import { validarPermissaoDocumentos, montarEscola, type IdentidadeEscola } from './documentos'
+import { buscarMatriculaReferencia, buscarMatriculasReferencia } from './matricula-referencia'
 import { resolverMetodoBoletim } from './boletim'
 import { calcularDesempenhoAluno } from './avaliacoes-numericas'
 import { listarHistoricoManual } from './historico-manual'
@@ -77,31 +78,19 @@ export async function buscarAlunosComHistorico(
 
   const ids = pessoas.map(p => p.id)
 
-  const { data: matriculas, error: matError } = await supabase
-    .from('academico_matriculas')
-    .select('aluno_id, situacao, ativo, data_matricula, turma:turma_id(nome)')
-    .eq('school_id', schoolId)
-    .in('aluno_id', ids)
-
-  if (matError) throw new Error(`Erro ao buscar matrículas: ${matError.message}`)
+  const referencias = await buscarMatriculasReferencia(ids, undefined, schoolId, false)
 
   const porAluno = new Map<string, AlunoHistoricoResumo>()
-  const ordenadas = [...(matriculas || [])].sort(
-    (a, b) =>
-      Number(b.ativo) - Number(a.ativo) ||
-      String(b.data_matricula || '').localeCompare(String(a.data_matricula || ''))
-  )
 
-  for (const m of ordenadas) {
-    if (porAluno.has(m.aluno_id)) continue
-    const p = pessoas.find(x => x.id === m.aluno_id)
-    if (!p) continue
-    porAluno.set(m.aluno_id, {
+  for (const p of pessoas) {
+    const referencia = referencias.get(p.id)
+    if (!referencia) continue
+    porAluno.set(p.id, {
       id: p.id,
       nome_completo: p.nome_completo,
       cpf: p.cpf,
-      turma_nome: (m.turma as unknown as { nome?: string } | null)?.nome || null,
-      situacao: m.situacao || null,
+      turma_nome: referencia.turma_nome || null,
+      situacao: referencia.situacao || null,
     })
   }
 
@@ -172,7 +161,14 @@ export async function getDadosHistoricoEscolar(
 
   const anos: AnoHistorico[] = []
 
-  for (const [, grupo] of porAno) {
+  for (const [anoLetivoId, grupo] of porAno) {
+    const referencia = await buscarMatriculaReferencia({
+      alunoId,
+      anoLetivoId,
+      schoolId,
+      apenasAtivas: false,
+    })
+
     const ordenado = [...grupo].sort(
       (a, b) =>
         Number(b.turma?.fechada ?? false) - Number(a.turma?.fechada ?? false) ||
@@ -180,7 +176,7 @@ export async function getDadosHistoricoEscolar(
         Number(b.ativo) - Number(a.ativo) ||
         String(b.data_matricula || '').localeCompare(String(a.data_matricula || ''))
     )
-    const rep = ordenado[0]
+    const rep = (referencia ? grupo.find(m => m.id === referencia.id) : undefined) ?? ordenado[0]
     const turma = rep.turma
     if (!turma) continue
 
@@ -194,7 +190,7 @@ export async function getDadosHistoricoEscolar(
       anoOrdenacao: extrairAno(descricao),
       unidadeEscolar: unidadeAtual,
       localidade: null,
-      etapa: rep.etapa?.etapa_nome || null,
+      etapa: referencia?.etapa_nome ?? rep.etapa?.etapa_nome ?? null,
       turma: turma.nome || null,
       situacao: fechada ? rep.situacao || null : 'Em Andamento',
       emAndamento: !fechada,

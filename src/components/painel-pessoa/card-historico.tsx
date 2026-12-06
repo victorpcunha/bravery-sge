@@ -104,7 +104,7 @@ export default function CardHistorico({ pessoaId, pessoaLogadaId, refreshKey }: 
                 type: 'manual',
                 label: m.year_name,
                 turma_nome: m.unidade_escolar || '-',
-                etapa_nome: m.etapa_nome || '-',
+                etapa_nome: m.etapa_nome || 'Não Aplicável',
                 situacao: m.situacao || '-',
                 manualData: m,
               })
@@ -229,7 +229,7 @@ export default function CardHistorico({ pessoaId, pessoaLogadaId, refreshKey }: 
                               )}
                             </span>
                           </TableCell>
-                          <TableCell className="text-[14px] text-muted-foreground">{row.etapa_nome}</TableCell>
+                          <TableCell className="text-[14px] text-muted-foreground">{row.etapa_nome || 'Não Aplicável'}</TableCell>
                           <TableCell className="text-[14px] tabular-nums">
                             {row.type === 'manual' ? (
                               <span className="text-[14px] text-muted-foreground">—</span>
@@ -293,7 +293,7 @@ export default function CardHistorico({ pessoaId, pessoaLogadaId, refreshKey }: 
                                       </div>
                                       <div>
                                         <span className="text-[13px] text-muted-foreground">Etapa: </span>
-                                        <span className="text-[13px] font-medium">{row.manualData.etapa_nome || '-'}</span>
+                                        <span className="text-[13px] font-medium">{row.manualData.etapa_nome || 'Não Aplicável'}</span>
                                       </div>
                                       <div>
                                         <span className="text-[13px] text-muted-foreground">Carga Horária: </span>

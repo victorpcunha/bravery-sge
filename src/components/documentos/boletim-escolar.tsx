@@ -274,7 +274,7 @@ export function BoletimEscolar({
             />
             <LinhaCampos
               campos={[
-                { label: 'Etapa de Ensino', value: matricula.etapa_nome || '—', flex: 1.4 },
+                { label: 'Etapa de Ensino', value: matricula.etapa_nome || 'Não Aplicável', flex: 1.4 },
                 { label: 'Turma', value: matricula.turma_nome },
                 ...(turnos ? [{ label: 'Turno', value: turnos }] : []),
               ]}

@@ -526,10 +526,12 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
     setProfFormDisciplinas(prof.disciplinas_ids || [])
     setProfFormAtividades(prof.atividades_ids || [])
     try {
-      const todos = await getProfissionaisAtivos(schoolId)
-      const pessoa = todos.find(p => p.id === prof.person_id)
-      setProfissionaisDisponiveis(pessoa ? [pessoa] : [])
-      const vinculos = await getVinculosAtivosProfissional(prof.person_id)
+      setProfissionaisDisponiveis([{
+        id: prof.person_id,
+        nome_completo: prof.people?.nome_completo || prof.person_nome || 'Profissional',
+        codigo_pessoa: prof.codigo_pessoa || null,
+      }])
+      const vinculos = await getVinculosAtivosProfissional(prof.person_id, schoolId)
       setProfVinculosDisponiveis(vinculos)
     } catch {
       setProfissionaisDisponiveis([])
@@ -543,7 +545,7 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
     setProfFormVinculoId('')
     setProfVinculoDataInicio('')
     try {
-      const vinculos = await getVinculosAtivosProfissional(personId)
+      const vinculos = await getVinculosAtivosProfissional(personId, schoolId)
       setProfVinculosDisponiveis(vinculos)
       if (vinculos.length === 1) {
         setProfFormVinculoId(vinculos[0].id)

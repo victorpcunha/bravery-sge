@@ -45,7 +45,7 @@ export function TrocarAlunoModal({ open, onOpenChange }: Props) {
                       <p className="text-[16px] font-semibold text-foreground truncate">{a.nome}</p>
                       <p className="text-[14px] text-muted-foreground truncate">
                         {a.turmaNome}
-                        {a.etapaNome ? ` · ${a.etapaNome}` : ''}
+                        {` · ${a.etapaNome || 'Não Aplicável'}`}
                       </p>
                       {a.turnos.length > 0 && (
                         <p className="text-[13px] text-muted-foreground truncate">

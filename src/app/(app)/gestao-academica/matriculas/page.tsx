@@ -215,7 +215,7 @@ export default function AlunosMatriculadosPage() {
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-muted-foreground tabular-nums mb-3">
                     <span>{m.turma?.nome || '—'}</span>
-                    <span>{m.etapa?.etapa_nome || '—'}</span>
+                    <span>{m.etapa?.etapa_nome || 'Não Aplicável'}</span>
                     <span>{formatDate(m.data_matricula)}</span>
                   </div>
                     <div className="flex gap-2 pt-3 border-t border-border">
@@ -276,7 +276,7 @@ export default function AlunosMatriculadosPage() {
                       {m.aluno?.cpf && <span className="text-[11px] text-muted-foreground block">CPF: {m.aluno.cpf}</span>}
                     </TableCell>
                     <TableCell className="text-muted-foreground">{m.turma?.nome || '—'}</TableCell>
-                    <TableCell className="text-muted-foreground">{m.etapa?.etapa_nome || '—'}</TableCell>
+                    <TableCell className="text-muted-foreground">{m.etapa?.etapa_nome || 'Não Aplicável'}</TableCell>
                     <TableCell className="text-muted-foreground">{formatDate(m.data_matricula)}</TableCell>
                     <TableCell><StatusBadge status={mapSituacao(status)}>{status}</StatusBadge></TableCell>
                     <TableCell>

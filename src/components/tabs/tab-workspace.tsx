@@ -28,7 +28,7 @@ function EntryPane({ entry, active }: { entry: TabEntry; active: boolean }) {
       inert={!active}
     >
       <TabPortalContainerProvider containerRef={containerRef}>
-        <TabParamsProvider params={params} active={active}>
+        <TabParamsProvider params={params} search={entry.search} active={active}>
           <Component />
         </TabParamsProvider>
       </TabPortalContainerProvider>

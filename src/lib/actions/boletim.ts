@@ -2,8 +2,10 @@
 
 import { getSupabaseAdmin } from '@/lib/auth'
 import { validarPermissaoDocumentos, montarEscola, type IdentidadeEscola } from './documentos'
+import { buscarMatriculaReferencia } from './matricula-referencia'
 import { montarMotivoBloqueio } from '@/lib/metodo-bloqueio'
 import { calcularDesempenhoAluno } from './avaliacoes-numericas'
+import { carregarHorariosAtivosPorQuadro } from './quadro-aulas-consulta'
 
 const supabase = getSupabaseAdmin()
 
@@ -210,12 +212,8 @@ export async function calcularFrequenciaBoletim(
       .eq('ativo', true)
       .maybeSingle()
     if (quadro?.id) {
-      const { data: horarios } = await supabase
-        .from('quadro_aulas_horarios')
-        .select('id')
-        .eq('quadro_aula_id', quadro.id)
-        .eq('ativo', true)
-      horariosAtivos = new Set((horarios || []).map(h => h.id))
+      const mapa = await carregarHorariosAtivosPorQuadro([String(quadro.id)])
+      horariosAtivos = mapa.get(String(quadro.id)) || new Set<string>()
     }
   }
 
@@ -274,18 +272,9 @@ export async function getPeriodosBoletim(
 ): Promise<{ periodos: PeriodoBoletim[]; bloqueado: boolean; motivo: string | null }> {
   await validarPermissaoDocumentos(pessoaId, 'documentos.oficiais')
 
-  const { data: matricula } = await supabase
-    .from('academico_matriculas')
-    .select('turma:turma_id(id)')
-    .eq('school_id', schoolId)
-    .eq('aluno_id', alunoId)
-    .eq('ano_letivo_id', anoLetivoId)
-    .order('ativo', { ascending: false })
-    .order('data_matricula', { ascending: false })
-    .limit(1)
-    .maybeSingle()
+  const referencia = await buscarMatriculaReferencia({ alunoId, anoLetivoId, schoolId })
 
-  const turmaId = (matricula?.turma as unknown as { id?: string } | null)?.id
+  const turmaId = referencia?.turma_id
   if (!turmaId) {
     return {
       periodos: [],
@@ -348,25 +337,24 @@ export async function getDadosBoletim(
     .eq('id', alunoId)
     .maybeSingle()
 
-  const { data: rawMatricula } = await supabase
-    .from('academico_matriculas')
-    .select(
-      'id, situacao, data_matricula, data_saida, ' +
-        'turma:turma_id(id, nome, turnos), ' +
-        'etapa:etapa_ensino_id(etapa_nome), academico_anos_letivos(descricao)'
-    )
-    .eq('school_id', schoolId)
-    .eq('aluno_id', alunoId)
-    .eq('ano_letivo_id', anoLetivoId)
-    .order('ativo', { ascending: false })
-    .order('data_matricula', { ascending: false })
-    .limit(1)
-    .maybeSingle()
+  const referencia = await buscarMatriculaReferencia({ alunoId, anoLetivoId, schoolId })
+
+  const { data: rawMatricula } = referencia
+    ? await supabase
+        .from('academico_matriculas')
+        .select(
+          'id, situacao, data_matricula, data_saida, ' +
+            'turma:turma_id(id, nome, turnos), ' +
+            'academico_anos_letivos(descricao)'
+        )
+        .eq('id', referencia.id)
+        .maybeSingle()
+    : { data: null }
 
   const matricula = rawMatricula as unknown as RawMatriculaBoletim | null
   const turma = matricula?.turma ?? null
 
-  if (!pessoa || !matricula || !turma) {
+  if (!pessoa || !matricula || !turma || !referencia) {
     throw new Error('Aluno ou matrícula não encontrados para o ano letivo selecionado.')
   }
 
@@ -477,9 +465,9 @@ export async function getDadosBoletim(
       data_matricula: matricula.data_matricula || null,
       data_saida: matricula.data_saida || null,
       turma_id: turma.id,
-      turma_nome: turma.nome || '—',
+      turma_nome: referencia.turma_nome || turma.nome || '-',
       turnos,
-      etapa_nome: matricula.etapa?.etapa_nome || null,
+      etapa_nome: referencia.etapa_nome,
       ano_letivo_descricao: matricula.academico_anos_letivos?.descricao || '',
     },
     escola,

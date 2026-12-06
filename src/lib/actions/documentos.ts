@@ -3,6 +3,7 @@
 import { getSupabaseAdmin } from '@/lib/auth'
 import { getConfigDocumentos } from './documentos-config'
 import { nomeMunicipioCeara } from '@/lib/documentos-config'
+import { buscarMatriculaReferencia, buscarMatriculasReferencia } from './matricula-referencia'
 import sanitizeHtml from 'sanitize-html'
 
 const supabase = getSupabaseAdmin()
@@ -223,28 +224,19 @@ export async function buscarAlunosPorAnoLetivo(
 
   const ids = pessoas.map(p => p.id)
 
-  const { data: matriculas, error: matError } = await supabase
-    .from('academico_matriculas')
-    .select('aluno_id, situacao, ativo, turma:turma_id(nome)')
-    .eq('school_id', schoolId)
-    .eq('ano_letivo_id', anoLetivoId)
-    .in('aluno_id', ids)
-
-  if (matError) throw new Error(`Erro ao buscar matrículas: ${matError.message}`)
+  const referencias = await buscarMatriculasReferencia(ids, anoLetivoId, schoolId, true)
 
   const porAluno = new Map<string, AlunoResumidoDocumento>()
-  const ordenadas = [...(matriculas || [])].sort((a, b) => Number(b.ativo) - Number(a.ativo))
 
-  for (const m of ordenadas) {
-    if (porAluno.has(m.aluno_id)) continue
-    const p = pessoas.find(x => x.id === m.aluno_id)
-    if (!p) continue
-    porAluno.set(m.aluno_id, {
+  for (const p of pessoas) {
+    const referencia = referencias.get(p.id)
+    if (!referencia) continue
+    porAluno.set(p.id, {
       id: p.id,
       nome_completo: p.nome_completo,
       cpf: p.cpf,
-      turma_nome: (m.turma as unknown as { nome?: string } | null)?.nome || null,
-      situacao: m.situacao || null,
+      turma_nome: referencia.turma_nome || null,
+      situacao: referencia.situacao || null,
     })
   }
 
@@ -265,36 +257,30 @@ export async function getDadosDeclaracaoMatricula(
     .eq('id', alunoId)
     .maybeSingle()
 
-  const { data: rawMatricula } = await supabase
-    .from('academico_matriculas')
-    .select(
-      'id, situacao, data_matricula, forma_ingresso, codigo_inep, ' +
-        'turma:turma_id(nome, codigo_inep, turnos), ' +
-        'etapa:etapa_ensino_id(etapa_nome), academico_anos_letivos(descricao)'
-    )
-    .eq('school_id', schoolId)
-    .eq('aluno_id', alunoId)
-    .eq('ano_letivo_id', anoLetivoId)
-    .order('ativo', { ascending: false })
-    .order('data_matricula', { ascending: false })
-    .limit(1)
-    .maybeSingle()
+  const referencia = await buscarMatriculaReferencia({ alunoId, anoLetivoId, schoolId })
+
+  const { data: rawMatricula } = referencia
+    ? await supabase
+        .from('academico_matriculas')
+        .select(
+          'id, situacao, data_matricula, forma_ingresso, codigo_inep, ' +
+            'turma:turma_id(nome, codigo_inep, turnos), ' +
+            'academico_anos_letivos(descricao)'
+        )
+        .eq('id', referencia.id)
+        .maybeSingle()
+    : { data: null }
 
   const matricula = rawMatricula as unknown as RawMatriculaDeclaracao | null
 
-  if (!pessoa || !matricula) {
+  if (!pessoa || !matricula || !referencia) {
     throw new Error('Aluno ou matrícula não encontrados para o ano letivo selecionado.')
   }
 
   const turma = matricula.turma ?? { nome: '', codigo_inep: null, turnos: null }
-  const etapa = matricula.etapa ?? { etapa_nome: '' }
   const ano = matricula.academico_anos_letivos ?? { descricao: '' }
 
-  const turnos = Array.isArray(turma.turnos)
-    ? turma.turnos
-        .map(t => (typeof t === 'string' ? t : (t as { turno?: string } | null)?.turno || ''))
-        .filter(Boolean)
-    : []
+  const turnos = referencia.turnos
 
   const escola = await montarEscola(schoolId)
 
@@ -313,10 +299,10 @@ export async function getDadosDeclaracaoMatricula(
       data_matricula: matricula.data_matricula || null,
       forma_ingresso: matricula.forma_ingresso || null,
       codigo_inep: matricula.codigo_inep || null,
-      turma_nome: turma.nome || '—',
+      turma_nome: referencia.turma_nome || turma.nome || '—',
       turma_codigo_inep: turma.codigo_inep || null,
       turnos,
-      etapa_nome: etapa.etapa_nome || null,
+      etapa_nome: referencia.etapa_nome,
       ano_letivo_descricao: ano.descricao || '',
     },
     escola,
@@ -383,20 +369,19 @@ export async function getDadosFichaIndividual(
 
   if (pessoaError) throw new Error(`Erro ao carregar dados do aluno: ${pessoaError.message}`)
 
-  const { data: rawMatricula, error: matriculaError } = await supabase
-    .from('academico_matriculas')
-    .select(
-      'id, situacao, data_matricula, ' +
-        'turma:turma_id(nome, turnos), ' +
-        'etapa:etapa_ensino_id(etapa_nome), academico_anos_letivos(descricao)'
-    )
-    .eq('school_id', schoolId)
-    .eq('aluno_id', alunoId)
-    .eq('ano_letivo_id', anoLetivoId)
-    .order('ativo', { ascending: false })
-    .order('data_matricula', { ascending: false })
-    .limit(1)
-    .maybeSingle()
+  const referencia = await buscarMatriculaReferencia({ alunoId, anoLetivoId, schoolId })
+
+  const { data: rawMatricula, error: matriculaError } = referencia
+    ? await supabase
+        .from('academico_matriculas')
+        .select(
+          'id, situacao, data_matricula, ' +
+            'turma:turma_id(nome, turnos), ' +
+            'academico_anos_letivos(descricao)'
+        )
+        .eq('id', referencia.id)
+        .maybeSingle()
+    : { data: null, error: null }
 
   if (matriculaError) throw new Error(`Erro ao carregar a matrícula: ${matriculaError.message}`)
 
@@ -404,7 +389,7 @@ export async function getDadosFichaIndividual(
 
   const pessoa = rawPessoa as unknown as PessoaFichaRaw | null
 
-  if (!pessoa || !matricula) {
+  if (!pessoa || !matricula || !referencia) {
     throw new Error('Aluno ou matrícula não encontrados para o ano letivo selecionado.')
   }
 
@@ -429,14 +414,9 @@ export async function getDadosFichaIndividual(
   } = pessoa
 
   const turma = matricula.turma ?? { nome: '', turnos: null }
-  const etapa = matricula.etapa ?? { etapa_nome: '' }
   const ano = matricula.academico_anos_letivos ?? { descricao: '' }
 
-  const turnos = Array.isArray(turma.turnos)
-    ? turma.turnos
-        .map(t => (typeof t === 'string' ? t : (t as { turno?: string } | null)?.turno || ''))
-        .filter(Boolean)
-    : []
+  const turnos = referencia.turnos
 
   const escola = await montarEscola(schoolId)
 
@@ -464,9 +444,9 @@ export async function getDadosFichaIndividual(
       id: matricula.id,
       situacao: matricula.situacao,
       data_matricula: matricula.data_matricula || null,
-      turma_nome: turma.nome || '—',
+      turma_nome: referencia.turma_nome || turma.nome || '—',
       turnos,
-      etapa_nome: etapa.etapa_nome || null,
+      etapa_nome: referencia.etapa_nome,
       ano_letivo_descricao: ano.descricao || '',
     },
     escola,

@@ -150,11 +150,7 @@ export function DeclaracaoMatricula({
             , encontra-se devidamente matriculado(a) nesta unidade escolar no{' '}
             <Text style={styles.destaque}>ano letivo {matricula.ano_letivo_descricao || '—'}</Text>, na turma{' '}
             <Text style={styles.destaque}>{matricula.turma_nome}</Text>
-            {matricula.etapa_nome ? (
-              <>
-                {' '}(<Text style={styles.destaque}>{matricula.etapa_nome}</Text>)
-              </>
-            ) : null}
+            {' '}(<Text style={styles.destaque}>{matricula.etapa_nome || 'Não Aplicável'}</Text>)
             , turno <Text style={styles.destaque}>{turnos}</Text>, na situação de matrícula{' '}
             <Text style={styles.destaque}>{matricula.situacao}</Text>.
           </Text>

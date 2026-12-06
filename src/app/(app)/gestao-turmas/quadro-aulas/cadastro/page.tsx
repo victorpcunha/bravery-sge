@@ -1,9 +1,10 @@
 'use client'
 
-import { Suspense, useState, useEffect, useRef } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { Suspense, useCallback, useState, useEffect, useRef } from 'react'
+import { usePathname, useRouter } from 'next/navigation'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
+import { useTabActive, useTabSearchParams } from '@/lib/tab-params'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -16,18 +17,23 @@ import { DatePicker } from '@/components/ui/date-picker'
 import { TimePicker } from '@/components/ui/time-picker'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { StatusBadge } from '@/components/feedback/status-badge'
+import { CelulaAulaPopover, type CelulaAula } from '@/components/quadro-aulas/celula-aula-popover'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { formatarDataBR, normalizarHorario, temDiaSemana, validarFaixaQuadro } from '@/lib/quadro-calendario'
 import { toast } from 'sonner'
 import {
-  Plus, Trash2, Save, Clock, AlertCircle, Loader2, GraduationCap, Pencil, ChevronLeft,
+  Plus, Trash2, Save, Clock, Loader2, GraduationCap, ChevronLeft, Lightbulb, Info, AlertTriangle,
 } from 'lucide-react'
 import {
   getQuadroAula, createQuadroAula, updateQuadroAula, deleteQuadroAula,
   gerarGradeHorarios, validarConflitosProfessor, validarSobreposicaoVigencia,
-  getTurmasAtivas, getDisciplinasDaTurma, getProfessoresDaTurma,
+  getTurmasAtivas, getItensQuadroDaTurma, getProfessoresDaTurma,
   getAnosLetivosAtivos, getDiasExtrasDoCalendario, getExtrasDoQuadro,
-  saveExtrasDoQuadro, removerDataExtra,
-  type Intervalo, type SlotGerado, type AulaExtra,
+  saveExtrasDoQuadro, removerDataExtra, getContextoCalendarioTurma, validarRemocaoAula,
+  type Intervalo, type SlotGerado, type AulaExtra, type ContextoCalendarioTurma,
+  type QuadroItem, type QuadroItemTipo,
 } from '@/lib/actions/quadro-aulas'
+import { getAtividadeByCodigo } from '@/data/censo/atividades-complementares'
 
 const DIAS_NOME: Record<number, string> = {
   0: 'Domingo', 1: 'Segunda', 2: 'Terça', 3: 'Quarta',
@@ -43,15 +49,20 @@ function formatNomeDisciplina(nome: string): string {
     .join(' ')
 }
 
-function getDisciplinaDisplay(d: any): string {
-  const nomeAbr = d.academico_matriz_disciplinas?.academico_disciplinas?.nome_abreviado
-  const nome = d.academico_matriz_disciplinas?.academico_disciplinas?.nome
-  return formatNomeDisciplina(nomeAbr || nome || 'Sem nome')
+function getItemDisplay(item: QuadroItem): string {
+  if (item.tipo === 'atividade') return item.nome
+  return formatNomeDisciplina(item.nomeAbreviado || item.nome || 'Sem nome')
 }
 
-function getDisciplinaFullName(d: any): string {
-  const nome = d.academico_matriz_disciplinas?.academico_disciplinas?.nome
-  return formatNomeDisciplina(nome || 'Sem nome')
+function getItemFullName(item: QuadroItem): string {
+  return item.tipo === 'atividade' ? item.nome : formatNomeDisciplina(item.nome || 'Sem nome')
+}
+
+type CelulaState = {
+  disciplina_id: string | null
+  atividade_complementar_codigo: string | null
+  professor_id: string | null
+  horario_id: string | null
 }
 
 export default function CadastroQuadroAulaPage() {
@@ -64,8 +75,12 @@ export default function CadastroQuadroAulaPage() {
 
 function CadastroForm() {
   const router = useRouter()
-  const searchParams = useSearchParams()
+  const pathname = usePathname()
+  const searchParams = useTabSearchParams()
   const editId = searchParams.get('id')
+  const isEditing = !!editId
+  const tabActive = useTabActive()
+  const wasTabActiveRef = useRef(tabActive)
   const { user, loading: authLoading, schoolId } = useAuth()
   const { pessoaId } = usePermissoes(schoolId)
 
@@ -74,25 +89,24 @@ function CadastroForm() {
 
   const [anoLetivoId, setAnoLetivoId] = useState('')
   const [anoLetivoDesc, setAnoLetivoDesc] = useState('')
-  const [anoLetivoDataInicio, setAnoLetivoDataInicio] = useState('')
-  const [anoLetivoDataTermino, setAnoLetivoDataTermino] = useState('')
   const [turmaId, setTurmaId] = useState('')
   const [dataInicial, setDataInicial] = useState('')
   const [dataFinal, setDataFinal] = useState('')
-  const [tempoAula, setTempoAula] = useState('50')
+  const [tempoAula, setTempoAula] = useState('')
   const [intervalos, setIntervalos] = useState<Intervalo[]>([])
+  const [contextoCalendario, setContextoCalendario] = useState<ContextoCalendarioTurma | null>(null)
 
   const [gradeGerada, setGradeGerada] = useState(false)
   const [slots, setSlots] = useState<SlotGerado[]>([])
-  const [gradeCells, setGradeCells] = useState<Record<string, { disciplina_id: string | null; professor_id: string | null }>>({})
+  const [gradeCells, setGradeCells] = useState<Record<string, CelulaState>>({})
   const [conflitos, setConflitos] = useState<Set<string>>(new Set())
   const [mensagensConflito, setMensagensConflito] = useState<Record<string, string>>({})
 
-  const [editingCell, setEditingCell] = useState<string | null>(null)
+  const [openCellKey, setOpenCellKey] = useState<string | null>(null)
 
-  const [anosLetivos, setAnosLetivos] = useState<any[]>([])
   const [turmasAtivas, setTurmasAtivas] = useState<any[]>([])
-  const [disciplinasTurma, setDisciplinasTurma] = useState<any[]>([])
+  const [itensTurma, setItensTurma] = useState<QuadroItem[]>([])
+  const [tipoItensTurma, setTipoItensTurma] = useState<QuadroItemTipo>('disciplina')
   const [profissionaisTurma, setProfissionaisTurma] = useState<any[]>([])
   const [turmaDados, setTurmaDados] = useState<any>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -101,13 +115,62 @@ function CadastroForm() {
   const [extrasState, setExtrasState] = useState<Record<string, { id?: string; intervalos: Intervalo[]; aulas: AulaExtra[]; foraDoCalendario?: boolean }>>({})
   const [extrasCarregando, setExtrasCarregando] = useState(false)
   const [addingAulaData, setAddingAulaData] = useState<string | null>(null)
-  const [extraForm, setExtraForm] = useState({ inicio: '', fim: '', disciplina: '', professor: '' })
+  const [extraForm, setExtraForm] = useState({ inicio: '', fim: '', item: '', professor: '' })
   const extrasPersistedDone = useRef(false)
+  const extrasRequestRef = useRef(0)
+  const initRequestRef = useRef(0)
 
-  const formatDataExtra = (iso: string) => {
-    const [y, m, d] = iso.split('-')
-    return `${d}/${m}/${y}`
-  }
+  const resetCreateForm = useCallback(() => {
+    extrasRequestRef.current += 1
+    setTurmaId('')
+    setDataInicial('')
+    setDataFinal('')
+    setTempoAula('')
+    setIntervalos([])
+    setContextoCalendario(null)
+    setGradeGerada(false)
+    setSlots([])
+    setGradeCells({})
+    setConflitos(new Set())
+    setMensagensConflito({})
+    setOpenCellKey(null)
+    setTurmaDados(null)
+    setItensTurma([])
+    setTipoItensTurma('disciplina')
+    setProfissionaisTurma([])
+    setExtrasState({})
+    setExtrasCarregando(false)
+    setAddingAulaData(null)
+    setExtraForm({ inicio: '', fim: '', item: '', professor: '' })
+    extrasPersistedDone.current = false
+  }, [])
+
+  useEffect(() => {
+    const voltouParaListagem = pathname === '/gestao-turmas/quadro-aulas'
+    if (wasTabActiveRef.current && !tabActive && voltouParaListagem && !isEditing) {
+      resetCreateForm()
+    }
+    wasTabActiveRef.current = tabActive
+  }, [tabActive, isEditing, pathname, resetCreateForm])
+
+  useEffect(() => {
+    if (!turmaId || !tabActive) return
+
+    let cancelled = false
+    getContextoCalendarioTurma(turmaId, schoolId)
+      .then(contexto => {
+        if (!cancelled) setContextoCalendario(contexto)
+      })
+      .catch(() => {
+        if (!cancelled) setContextoCalendario(null)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [turmaId, schoolId, tabActive])
+
+  const formatDataExtra = (iso: string) => formatarDataBR(iso)
 
   const diaSemanaDe = (iso: string) => {
     const [y, m, d] = iso.split('-').map(Number)
@@ -116,13 +179,15 @@ function CadastroForm() {
 
   const loadExtrasCalendario = async (tId: string, ini: string, fim: string) => {
     if (!tId || !ini || !fim || fim < ini) return
+    const requestId = ++extrasRequestRef.current
     setExtrasCarregando(true)
     try {
       const buscarPersistidos = editId && !extrasPersistedDone.current
       const [calDates, persisted] = await Promise.all([
-        getDiasExtrasDoCalendario(tId, ini, fim),
+        getDiasExtrasDoCalendario(tId, ini, fim, schoolId),
         buscarPersistidos ? getExtrasDoQuadro(editId as string) : Promise.resolve([]),
       ])
+      if (extrasRequestRef.current !== requestId) return
       if (buscarPersistidos) extrasPersistedDone.current = true
       const calSet = new Set(calDates)
       setExtrasState(prev => {
@@ -146,26 +211,29 @@ function CadastroForm() {
     } catch {
       // Calendário/extras indisponíveis: card segue vazio sem bloquear a grade
     } finally {
-      setExtrasCarregando(false)
+      if (extrasRequestRef.current === requestId) setExtrasCarregando(false)
     }
   }
 
   useEffect(() => {
-    if (!turmaId || !dataInicial || !dataFinal) return
+    if (!turmaId || !dataInicial || !dataFinal || !tabActive) return
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     loadExtrasCalendario(turmaId, dataInicial, dataFinal)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [turmaId, dataInicial, dataFinal])
+  }, [turmaId, dataInicial, dataFinal, tabActive])
 
-  const profsParaDisciplinaExtra = (disciplinaId: string) =>
-    profissionaisTurma.filter(p =>
-      p.ativo && Array.isArray(p.disciplinas_ids) && p.disciplinas_ids.includes(disciplinaId)
+  const profsParaItemExtra = (itemId: string) => {
+    const campo = tipoItensTurma === 'atividade' ? 'atividades_ids' : 'disciplinas_ids'
+    return profissionaisTurma.filter(p =>
+      p.ativo && Array.isArray(p[campo]) && p[campo].includes(itemId)
     )
+  }
 
-  const handleExtraDisciplinaChange = (val: string) => {
-    const profs = val ? profsParaDisciplinaExtra(val) : []
+  const handleExtraItemChange = (val: string) => {
+    const profs = val ? profsParaItemExtra(val) : []
     setExtraForm(f => ({
       ...f,
-      disciplina: val,
+      item: val,
       professor: profs.length === 1 ? profs[0].person_id : '',
     }))
   }
@@ -173,7 +241,24 @@ function CadastroForm() {
   const handleAddAulaExtra = (dataAula: string) => {
     if (!extraForm.inicio || !extraForm.fim) { toast.error('Informe início e término da aula'); return }
     if (extraForm.fim <= extraForm.inicio) { toast.error('Término deve ser maior que o início'); return }
-    if (!extraForm.disciplina) { toast.error('Selecione a disciplina'); return }
+    if (!extraForm.item) {
+      toast.error(tipoItensTurma === 'atividade' ? 'Selecione a atividade complementar' : 'Selecione a disciplina')
+      return
+    }
+    const isAtividade = tipoItensTurma === 'atividade'
+
+    const jaExiste = (extrasState[dataAula]?.aulas || []).some(a =>
+      a.horario_inicial === extraForm.inicio &&
+      a.horario_final === extraForm.fim &&
+      (isAtividade
+        ? a.atividade_complementar_codigo === extraForm.item
+        : a.disciplina_id === extraForm.item)
+    )
+    if (jaExiste) {
+      toast.error('Já existe uma aula com este horário e item nesta data.')
+      return
+    }
+
     setExtrasState(prev => ({
       ...prev,
       [dataAula]: {
@@ -181,12 +266,13 @@ function CadastroForm() {
         aulas: [...(prev[dataAula]?.aulas || []), {
           horario_inicial: extraForm.inicio,
           horario_final: extraForm.fim,
-          disciplina_id: extraForm.disciplina,
+          disciplina_id: isAtividade ? null : extraForm.item,
+          atividade_complementar_codigo: isAtividade ? extraForm.item : null,
           professor_id: extraForm.professor || null,
         }],
       },
     }))
-    setExtraForm({ inicio: '', fim: '', disciplina: '', professor: '' })
+    setExtraForm({ inicio: '', fim: '', item: '', professor: '' })
     setAddingAulaData(null)
   }
 
@@ -245,30 +331,25 @@ function CadastroForm() {
     if (!authLoading && !user) router.push('/login')
   }, [user, authLoading, router])
 
-  useEffect(() => {
-    if (!user) return
-    init()
-  }, [user, schoolId])
-
-  const init = async () => {
+  const init = async (requestId: number) => {
+    setLoading(true)
     try {
       const [anos, turmas] = await Promise.all([
         getAnosLetivosAtivos(schoolId),
         getTurmasAtivas(schoolId),
       ])
-      setAnosLetivos(anos)
+      if (initRequestRef.current !== requestId) return
       setTurmasAtivas(turmas)
 
       const ativo = anos.find((a: any) => a.status === 'ativo')
       if (ativo) {
         setAnoLetivoId(ativo.id)
         setAnoLetivoDesc(ativo.descricao)
-        setAnoLetivoDataInicio(ativo.data_inicio)
-        setAnoLetivoDataTermino(ativo.data_termino)
       }
 
       if (editId) {
         const data = await getQuadroAula(editId)
+        if (initRequestRef.current !== requestId) return
         const q = data.quadro
         if (!q) {
           setLoading(false)
@@ -277,10 +358,6 @@ function CadastroForm() {
         }
         setAnoLetivoId(q.ano_letivo_id)
         setAnoLetivoDesc(q.academico_anos_letivos?.descricao || '')
-        if (q.academico_anos_letivos) {
-          setAnoLetivoDataInicio(q.academico_anos_letivos.data_inicio)
-          setAnoLetivoDataTermino(q.academico_anos_letivos.data_termino)
-        }
         setTurmaId(q.turma_id)
         setDataInicial(q.data_inicial?.split('T')[0] || '')
         setDataFinal(q.data_final?.split('T')[0] || '')
@@ -289,49 +366,64 @@ function CadastroForm() {
         setTurmaDados(q.turma)
 
         if (q.turma_id) {
-          await loadDisciplinasProfessores(q.turma_id)
+          await loadItensProfessores(q.turma_id)
+          if (initRequestRef.current !== requestId) return
         }
 
         if (data.horarios && data.horarios.length > 0) {
           const loadedSlots: SlotGerado[] = data.horarios.map((h: any) => ({
             dia_semana: h.dia_semana,
-            horario_inicial: h.horario_inicial,
-            horario_final: h.horario_final,
+            horario_inicial: normalizarHorario(h.horario_inicial) || h.horario_inicial,
+            horario_final: normalizarHorario(h.horario_final) || h.horario_final,
           }))
           setSlots(loadedSlots)
           setGradeGerada(true)
 
-          const cells: Record<string, { disciplina_id: string | null; professor_id: string | null }> = {}
+          const cells: Record<string, CelulaState> = {}
           for (const h of data.horarios) {
-            const key = `${h.dia_semana}_${h.horario_inicial}`
+            const inicio = normalizarHorario(h.horario_inicial) || h.horario_inicial
+            const key = `${h.dia_semana}_${inicio}`
             cells[key] = {
               disciplina_id: h.disciplina_id || null,
+              atividade_complementar_codigo: h.atividade_complementar_codigo || null,
               professor_id: h.professor_id || null,
+              horario_id: h.id || null,
             }
           }
           setGradeCells(cells)
         }
       }
     } catch (e) {
+      if (initRequestRef.current !== requestId) return
       console.error('Erro init cadastro:', e)
       toast.error(`Erro ao carregar dados: ${e instanceof Error ? e.message : 'Erro desconhecido'}`)
     } finally {
-      setLoading(false)
+      if (initRequestRef.current === requestId) setLoading(false)
     }
   }
 
-  const loadDisciplinasProfessores = async (tId: string) => {
+  const loadItensProfessores = async (tId: string) => {
     try {
-      const [discs, profs] = await Promise.all([
-        getDisciplinasDaTurma(tId),
+      const [info, profs] = await Promise.all([
+        getItensQuadroDaTurma(tId),
         getProfessoresDaTurma(tId),
       ])
-      setDisciplinasTurma(discs)
+      setItensTurma(info.itens)
+      setTipoItensTurma(info.tipo)
       setProfissionaisTurma(profs)
     } catch {
-      toast.error('Erro ao carregar disciplinas/professores')
+      toast.error('Erro ao carregar itens/professores da turma')
     }
   }
+
+  useEffect(() => {
+    if (!user) return
+    const requestId = ++initRequestRef.current
+    void init(requestId)
+    return () => {
+      if (initRequestRef.current === requestId) initRequestRef.current += 1
+    }
+  }, [user, schoolId, editId])
 
   const handleTurmaChange = async (val: string) => {
     setTurmaId(val)
@@ -340,19 +432,23 @@ function CadastroForm() {
     setGradeCells({})
     setConflitos(new Set())
     setMensagensConflito({})
-    setEditingCell(null)
+    setOpenCellKey(null)
+    setContextoCalendario(null)
     // SPEC 030: troca de turma reinicia as extras (novo calendário/etapa)
+    extrasRequestRef.current += 1
     setExtrasState({})
+    setExtrasCarregando(false)
     extrasPersistedDone.current = false
     setAddingAulaData(null)
+    setExtraForm({ inicio: '', fim: '', item: '', professor: '' })
+    setItensTurma([])
+    setTipoItensTurma('disciplina')
+    setProfissionaisTurma([])
 
     const turma = turmasAtivas.find(t => t.id === val)
     setTurmaDados(turma || null)
     if (turma) {
-      await loadDisciplinasProfessores(val)
-    } else {
-      setDisciplinasTurma([])
-      setProfissionaisTurma([])
+      await loadItensProfessores(val)
     }
   }
 
@@ -393,6 +489,12 @@ function CadastroForm() {
     if (!dataFinal) { toast.error('Informe a data final'); return }
     if (!tempoAula || parseInt(tempoAula) < 1) { toast.error('Tempo de aula inválido'); return }
 
+    const erroData = validarFaixaQuadro(dataInicial, dataFinal, {
+      faixa: contextoCalendario?.faixa || null,
+      origem: contextoCalendario?.origem || 'sem_limite',
+    })
+    if (erroData) { toast.error(erroData); return }
+
     const err = validarIntervalos()
     if (err) { toast.error(err); return }
 
@@ -413,21 +515,24 @@ function CadastroForm() {
 
       setSlots(generated)
 
-      const cells: Record<string, { disciplina_id: string | null; professor_id: string | null }> = {}
+      const cells: Record<string, CelulaState> = {}
       for (const slot of generated) {
         const key = `${slot.dia_semana}_${slot.horario_inicial}`
-        cells[key] = { disciplina_id: null, professor_id: null }
+        cells[key] = { disciplina_id: null, atividade_complementar_codigo: null, professor_id: null, horario_id: null }
       }
 
       if (editId) {
         const data = await getQuadroAula(editId)
         if (data.horarios) {
           for (const h of data.horarios) {
-            const key = `${h.dia_semana}_${h.horario_inicial}`
+            const inicio = normalizarHorario(h.horario_inicial) || h.horario_inicial
+            const key = `${h.dia_semana}_${inicio}`
             if (cells[key] !== undefined) {
               cells[key] = {
                 disciplina_id: h.disciplina_id || null,
+                atividade_complementar_codigo: h.atividade_complementar_codigo || null,
                 professor_id: h.professor_id || null,
+                horario_id: h.id || null,
               }
             }
           }
@@ -438,36 +543,65 @@ function CadastroForm() {
       setGradeGerada(true)
       setConflitos(new Set())
       setMensagensConflito({})
-      setEditingCell(null)
+      setOpenCellKey(null)
       toast.success(`Grade gerada com ${generated.length} horários`)
     } catch {
       toast.error('Erro ao gerar grade')
     }
   }
 
-  const handleCellChange = (diaSemana: number, horarioInicial: string, field: 'disciplina_id' | 'professor_id', value: string | null) => {
-    const key = `${diaSemana}_${horarioInicial}`
-    const current = gradeCells[key] || { disciplina_id: null, professor_id: null }
-    const updated = { ...current, [field]: value }
-    let autoSelectedProfessor: string | null = null
+  const limparConflito = (key: string) => {
+    setConflitos(prev => {
+      const next = new Set(prev)
+      next.delete(key)
+      return next
+    })
+    setMensagensConflito(prev => {
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+  }
 
-    if (field === 'disciplina_id' && value) {
-      updated.professor_id = null
-      const profs = profissionaisTurma.filter(p =>
-        p.ativo && Array.isArray(p.disciplinas_ids) && p.disciplinas_ids.includes(value)
-      )
-      if (profs.length === 1) {
-        updated.professor_id = profs[0].person_id
-        autoSelectedProfessor = profs[0].person_id
+  const aplicarCelula = (cell: CelulaAula) => {
+    setGradeCells(prev => ({
+      ...prev,
+      [cell.key]: {
+        disciplina_id: cell.disciplina_id,
+        atividade_complementar_codigo: cell.atividade_complementar_codigo,
+        professor_id: cell.professor_id,
+        horario_id: cell.horario_id,
+      },
+    }))
+
+    if (cell.professor_id) {
+      void checkConflito(cell.dia_semana, cell.horario_inicial, cell.professor_id, cell.key)
+    } else {
+      limparConflito(cell.key)
+    }
+  }
+
+  const removerCelula = async (cell: CelulaAula) => {
+    if (cell.horario_id) {
+      try {
+        const validacao = await validarRemocaoAula(cell.horario_id)
+        if (validacao.bloqueado) {
+          toast.error(validacao.motivo || 'Não é possível alterar ou remover esta aula porque já existe frequência registrada no Diário de Classe. Exclua primeiro o registro de frequência.')
+          return false
+        }
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : 'Erro ao validar remoção da aula')
+        return false
       }
     }
 
-    setGradeCells(prev => ({ ...prev, [key]: updated }))
-
-    const professorToCheck = field === 'professor_id' ? value : autoSelectedProfessor
-    if (professorToCheck) {
-      checkConflito(diaSemana, horarioInicial, professorToCheck, key)
-    }
+    setGradeCells(prev => {
+      const next = { ...prev }
+      delete next[cell.key]
+      return next
+    })
+    limparConflito(cell.key)
+    return true
   }
 
   const checkConflito = async (diaSemana: number, horarioInicial: string, professorId: string, key: string) => {
@@ -512,21 +646,27 @@ function CadastroForm() {
     }
   }
 
-  const handleSaveCell = () => {
-    setEditingCell(null)
-  }
-
-  const diasPresentes = [...new Set(slots.map(s => s.dia_semana))].sort()
+  const diasFuncionamentoTurma = Array.isArray(turmaDados?.dias_funcionamento)
+    ? turmaDados.dias_funcionamento.map((dia: string) => String(dia))
+    : []
+  const temSabadoTurma = !!contextoCalendario?.temSabadoTurma || temDiaSemana(diasFuncionamentoTurma, 6)
+  const diasPresentes = [...new Set(slots.map(s => s.dia_semana))]
+    .sort()
+    .filter(dia => dia !== 6 || temSabadoTurma)
 
   const getSlotKey = (dia: number, horarioRange: string) => {
     const [hi] = horarioRange.split('-')
     return `${dia}_${hi}`
   }
 
-  const getDisciplinaName = (disciplinaId: string | null) => {
-    if (!disciplinaId) return null
-    const d = disciplinasTurma.find((d: any) => d.matriz_disciplina_id === disciplinaId)
-    return d ? getDisciplinaDisplay(d) : null
+  const getItemName = (itemId: string | null) => {
+    if (!itemId) return null
+    const item = itensTurma.find(i => i.id === itemId)
+    if (item) return getItemDisplay(item)
+    if (tipoItensTurma === 'atividade') {
+      return getAtividadeByCodigo(itemId)?.nome || null
+    }
+    return null
   }
 
   const getProfessorName = (professorId: string | null) => {
@@ -536,25 +676,80 @@ function CadastroForm() {
     return p.people?.nome_completo || 'Sem nome'
   }
 
+  const professoresPorItem = (itemId: string) => {
+    const campo = tipoItensTurma === 'atividade' ? 'atividades_ids' : 'disciplinas_ids'
+    return profissionaisTurma
+      .filter(p =>
+        p.ativo && Array.isArray(p[campo]) && p[campo].includes(itemId)
+      )
+      .map(p => ({
+        id: p.person_id as string,
+        nome: (p.people?.nome_completo as string) || 'Sem nome',
+      }))
+  }
+
+  const itensOptions = itensTurma.map(item => ({
+    id: item.id,
+    nome: getItemFullName(item),
+  }))
+
+  const faixaInicio = contextoCalendario?.faixa?.inicio
+  const faixaFim = contextoCalendario?.faixa?.fim
+  const dataInicialFora = !!dataInicial && !!faixaInicio && !!faixaFim &&
+    (dataInicial < faixaInicio || dataInicial > faixaFim)
+  const dataFinalFora = !!dataFinal && !!faixaInicio && !!faixaFim &&
+    (dataFinal < faixaInicio || dataFinal > faixaFim)
+  const minDataFinal = dataInicial && faixaInicio
+    ? (dataInicial > faixaInicio ? dataInicial : faixaInicio)
+    : dataInicial || faixaInicio
+
+  const sabadosNoPeriodo = temSabadoTurma && dataInicial && dataFinal
+    ? (contextoCalendario?.sabadosLetivos ?? []).filter(data => data >= dataInicial && data <= dataFinal)
+    : []
+  const periodoValido = !!turmaId && !!dataInicial && !!dataFinal && dataFinal >= dataInicial
+  const mostrarExtras = periodoValido && temSabadoTurma && sabadosNoPeriodo.length > 0
+  const mostrarDicaSabado = !!contextoCalendario && periodoValido && temSabadoTurma && sabadosNoPeriodo.length === 0
+
+  const extrasNoPeriodo = sabadosNoPeriodo.filter(data => (extrasState[data]?.aulas?.length || 0) > 0)
+  const sabadoTemAulas = Object.entries(gradeCells).some(
+    ([key, cell]) => key.startsWith('6_') && !!(cell.disciplina_id || cell.atividade_complementar_codigo)
+  )
+  const semSabadoLetivo = !!contextoCalendario && sabadosNoPeriodo.length === 0
+  const periodoSabadoTexto = dataInicial && dataFinal
+    ? `entre ${formatarDataBR(dataInicial)} e ${formatarDataBR(dataFinal)}`
+    : 'no período do quadro'
+  const mensagemContextoSabado = (() => {
+    if (semSabadoLetivo) {
+      return 'Não há sábado letivo no calendário desta etapa dentro do período. A coluna de sábado não gerará aulas no Diário. Cadastre o evento Dia Letivo no calendário para habilitar o sábado em Aulas Extras.'
+    }
+    if (sabadoTemAulas && extrasNoPeriodo.length > 0) {
+      return `Você tem ${extrasNoPeriodo.length} data(s) com Aulas Extras. Nesses sábados, a programação da data substitui a grade.`
+    }
+    if (sabadoTemAulas) {
+      return `A grade será aplicada aos ${sabadosNoPeriodo.length} sábados letivos do período. Se algum sábado tiver disciplinas diferentes, cadastre-o em Aulas Extras.`
+    }
+    if (extrasNoPeriodo.length > 0) {
+      return `As aulas dos sábados letivos serão as ${extrasNoPeriodo.length} data(s) cadastradas em Aulas Extras.`
+    }
+    return 'Use a grade para a programação comum e cadastre em Aulas Extras apenas os sábados com programação diferente.'
+  })()
+
   const handleSalvar = async () => {
+    if (extrasCarregando) { toast.error('Aguarde o carregamento das Aulas Extras antes de salvar.'); return }
     if (!turmaId) { toast.error('Selecione uma turma'); return }
     if (!dataInicial || !dataFinal) { toast.error('Preencha as datas de vigência'); return }
     if (!tempoAula || parseInt(tempoAula) < 1) { toast.error('Tempo de aula inválido'); return }
-    if (dataFinal < dataInicial) { toast.error('Data final não pode ser menor que inicial'); return }
-    if (anoLetivoDataInicio && dataInicial < anoLetivoDataInicio) { toast.error('Data inicial anterior ao início do ano letivo'); return }
-    if (anoLetivoDataTermino && dataFinal > anoLetivoDataTermino) { toast.error('Data final posterior ao término do ano letivo'); return }
+
+    const erroData = validarFaixaQuadro(dataInicial, dataFinal, {
+      faixa: contextoCalendario?.faixa || null,
+      origem: contextoCalendario?.origem || 'sem_limite',
+    })
+    if (erroData) { toast.error(erroData); return }
 
     const err = validarIntervalos()
     if (err) { toast.error(err); return }
 
     if (!gradeGerada) { toast.error('Gere o quadro de aulas antes de salvar'); return }
-
-    for (const [key, cell] of Object.entries(gradeCells)) {
-      if (!cell.disciplina_id) {
-        toast.error('Todas as células devem ter uma disciplina atribuída')
-        return
-      }
-    }
 
     if (conflitos.size > 0) {
       toast.error('Existem conflitos de horário de professor. Resolva antes de salvar.')
@@ -574,13 +769,26 @@ function CadastroForm() {
 
     setSaving(true)
     try {
-      const horarios = slots.map(slot => ({
-        dia_semana: slot.dia_semana,
-        horario_inicial: slot.horario_inicial,
-        horario_final: slot.horario_final,
-        disciplina_id: gradeCells[getSlotKey(slot.dia_semana, `${slot.horario_inicial}-${slot.horario_final}`)]?.disciplina_id || null,
-        professor_id: gradeCells[getSlotKey(slot.dia_semana, `${slot.horario_inicial}-${slot.horario_final}`)]?.professor_id || null,
-      }))
+      const horarios = slots.flatMap(slot => {
+        const cell = gradeCells[getSlotKey(slot.dia_semana, `${slot.horario_inicial}-${slot.horario_final}`)]
+        if (!cell?.disciplina_id && !cell?.atividade_complementar_codigo) return []
+        return [{
+          dia_semana: slot.dia_semana,
+          horario_inicial: slot.horario_inicial,
+          horario_final: slot.horario_final,
+          disciplina_id: cell.disciplina_id || null,
+          atividade_complementar_codigo: cell.atividade_complementar_codigo || null,
+          professor_id: cell.professor_id || null,
+        }]
+      })
+
+      const extrasPayload = sabadosNoPeriodo
+        .map(data_aula => {
+          const entry = extrasState[data_aula]
+          if (!entry) return null
+          return { data_aula, intervalos: entry.intervalos, aulas: entry.aulas }
+        })
+        .filter(Boolean) as { data_aula: string; intervalos: Intervalo[]; aulas: AulaExtra[] }[]
 
       if (editId) {
         await updateQuadroAula(editId, {
@@ -604,27 +812,19 @@ function CadastroForm() {
           horarios,
         }, pessoaId)
         toast.success('Quadro de aulas criado')
-        // SPEC 030: extras do modo criação são salvas no quadro recém-criado
-        const extrasPayloadCriacao = Object.entries(extrasState)
-          .filter(([, e]) => e.aulas.length > 0 || e.intervalos.length > 0)
-          .map(([data_aula, e]) => ({ data_aula, intervalos: e.intervalos, aulas: e.aulas }))
-        if (novo?.id && extrasPayloadCriacao.length > 0) {
-          await saveExtrasDoQuadro(novo.id, extrasPayloadCriacao, pessoaId)
+        if (novo?.id && extrasPayload.length > 0) {
+          await saveExtrasDoQuadro(novo.id, extrasPayload, pessoaId)
         }
         router.push('/gestao-turmas/quadro-aulas')
         return
       }
 
-      // SPEC 030: persiste aulas extras junto com a grade (modo edição)
-      const extrasPayload = Object.entries(extrasState)
-        .filter(([, e]) => e.aulas.length > 0 || e.intervalos.length > 0 || e.id)
-        .map(([data_aula, e]) => ({ data_aula, intervalos: e.intervalos, aulas: e.aulas }))
       if (extrasPayload.length > 0) {
         await saveExtrasDoQuadro(editId, extrasPayload, pessoaId)
       }
       router.push('/gestao-turmas/quadro-aulas')
-    } catch {
-      toast.error('Erro ao salvar quadro de aulas')
+    } catch (e: any) {
+      toast.error(e?.message || 'Erro ao salvar quadro de aulas')
     } finally {
       setSaving(false)
     }
@@ -715,11 +915,15 @@ function CadastroForm() {
             <DatePicker
               value={dataInicial}
               onChange={setDataInicial}
-              minDate={anoLetivoDataInicio || undefined}
-              maxDate={anoLetivoDataTermino || undefined}
+              minDate={faixaInicio || undefined}
+              maxDate={faixaFim || undefined}
             />
-            {dataInicial && anoLetivoDataInicio && dataInicial < anoLetivoDataInicio && (
-              <p className="text-[11px] text-destructive mt-0.5">Data anterior ao início do ano letivo</p>
+            {dataInicialFora && (
+              <p className="text-[11px] text-destructive mt-1">
+                {contextoCalendario?.origem === 'calendario'
+                  ? 'Data fora do calendário da etapa'
+                  : 'Data fora do ano letivo'}
+              </p>
             )}
           </div>
           <div>
@@ -727,11 +931,15 @@ function CadastroForm() {
             <DatePicker
               value={dataFinal}
               onChange={setDataFinal}
-              minDate={dataInicial || anoLetivoDataInicio || undefined}
-              maxDate={anoLetivoDataTermino || undefined}
+              minDate={minDataFinal || undefined}
+              maxDate={faixaFim || undefined}
             />
-            {dataFinal && anoLetivoDataTermino && dataFinal > anoLetivoDataTermino && (
-              <p className="text-[11px] text-destructive mt-0.5">Data posterior ao término do ano letivo</p>
+            {dataFinalFora && (
+              <p className="text-[11px] text-destructive mt-1">
+                {contextoCalendario?.origem === 'calendario'
+                  ? 'Data fora do calendário da etapa'
+                  : 'Data fora do ano letivo'}
+              </p>
             )}
           </div>
           <div>
@@ -748,6 +956,20 @@ function CadastroForm() {
             </div>
           </div>
         </div>
+
+        {contextoCalendario?.faixa && (
+          <p className="mt-3 text-[12px] text-muted-foreground">
+            Selecione uma data entre {formatarDataBR(contextoCalendario.faixa.inicio)} e {formatarDataBR(contextoCalendario.faixa.fim)}, conforme {contextoCalendario.origem === 'calendario'
+              ? 'o calendário da etapa'
+              : 'o ano letivo (não há calendário específico para a etapa)'}.
+          </p>
+        )}
+
+        {isEditing && (!dataInicial || !dataFinal) && (
+          <p className="mt-3 text-[12px] text-destructive">
+            As datas de vigência estão incompletas. Corrija antes de salvar o quadro.
+          </p>
+        )}
 
         <div className="pt-6">
           <div className="rounded-lg border border-border p-4 space-y-3">
@@ -818,187 +1040,187 @@ function CadastroForm() {
           title={`Quadro de Aulas (${slots.length} horários gerados)`}
           className="mb-6"
         >
+          {diasPresentes.includes(6) && (
+            <div
+              className={
+                semSabadoLetivo
+                  ? 'flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-[13px] text-foreground'
+                  : 'flex items-start gap-2 rounded-lg border border-info/30 bg-info/5 p-3 text-[13px] text-foreground'
+              }
+            >
+              {semSabadoLetivo ? (
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+              ) : (
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-info" />
+              )}
+              <div className="space-y-1">
+                <p className="font-semibold">Sábado na grade é fixo para o período</p>
+                {semSabadoLetivo ? (
+                  <p>{mensagemContextoSabado}</p>
+                ) : (
+                  <>
+                    <p>
+                      As disciplinas e professores preenchidos na coluna de sábado serão aplicados a{' '}
+                      <strong>todos os sábados letivos</strong> do calendário {periodoSabadoTexto},{' '}
+                      <strong>exceto nos sábados que tiverem Aulas Extras</strong> — nesses, a programação da data substitui a grade.
+                    </p>
+                    <p>{mensagemContextoSabado}</p>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+          {temSabadoTurma && !diasPresentes.includes(6) && (
+            <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 p-3 text-[13px] text-foreground">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+              <div className="space-y-1">
+                <p className="font-semibold">Sábado configurado, mas fora da grade atual</p>
+                <p>
+                  A grade deste quadro foi gerada sem a coluna de sábado. Se a programação de sábado for a mesma em todos os sábados letivos,
+                  gere a grade novamente. Se os sábados têm programações diferentes, cadastre cada data em Aulas Extras.
+                </p>
+              </div>
+            </div>
+          )}
           <div className="overflow-x-auto max-w-full">
-          <Table>
-            <TableHeader>
-              <TableRow className="bg-muted">
-                <TableHead className="sticky left-0 bg-muted z-10 w-24 text-foreground font-semibold uppercase text-[13px] tracking-wider">Horário</TableHead>
+            <Table className="table-fixed w-full min-w-[720px]">
+              <colgroup>
+                <col style={{ width: '92px' }} />
                 {diasPresentes.map(dia => (
-                  <TableHead key={dia} className="text-center min-w-[180px] text-foreground font-semibold uppercase text-[13px] tracking-wider">
-                    {DIAS_NOME[dia] || `Dia ${dia}`}
-                  </TableHead>
+                  <col key={dia} />
                 ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(() => {
-                const slotRanges = new Set(slots.map(s => `${s.horario_inicial}-${s.horario_final}`))
-                const intervalRanges = new Set(
-                  intervalos
-                    .filter(iv => iv.hora_inicial && iv.hora_final)
-                    .map(iv => `${iv.hora_inicial}-${iv.hora_final}`)
-                )
-                const allRanges = [...new Set([...slotRanges, ...intervalRanges])].sort()
-                return allRanges.map(hr => {
-                  const [hInicio, hFim] = hr.split('-')
-                  const isIntervalo = intervalRanges.has(hr)
+              </colgroup>
+              <TableHeader>
+                <TableRow className="bg-muted">
+                  <TableHead className="sticky left-0 z-10 bg-muted text-foreground font-semibold uppercase text-[12px] tracking-wider">
+                    Horário
+                  </TableHead>
+                  {diasPresentes.map(dia => (
+                    <TableHead key={dia} className="text-center text-foreground font-semibold uppercase text-[12px] tracking-wider">
+                      {dia === 6 ? (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span tabIndex={0} className="inline-flex cursor-help items-center justify-center gap-1">
+                              {DIAS_NOME[dia] || `Dia ${dia}`}
+                              <Info className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            Fixo para todos os sábados letivos do período. Para programações diferentes por data, use Aulas Extras.
+                          </TooltipContent>
+                        </Tooltip>
+                      ) : (
+                        DIAS_NOME[dia] || `Dia ${dia}`
+                      )}
+                    </TableHead>
+                  ))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(() => {
+                  const slotRanges = new Set(slots.map(s => `${s.horario_inicial}-${s.horario_final}`))
+                  const intervalRanges = new Set(
+                    intervalos
+                      .filter(iv => iv.hora_inicial && iv.hora_final)
+                      .map(iv => `${iv.hora_inicial}-${iv.hora_final}`)
+                  )
+                  const allRanges = [...new Set([...slotRanges, ...intervalRanges])].sort()
+                  return allRanges.map(hr => {
+                    const [hInicio, hFim] = hr.split('-')
+                    const isIntervalo = intervalRanges.has(hr)
 
-                  if (isIntervalo) {
-                    return (
-                      <TableRow key={hr}>
-                        <TableCell className="sticky left-0 bg-muted/40 z-10 py-3">
-                          <div className="text-xs font-medium text-muted-foreground whitespace-nowrap">
-                            {hInicio.slice(0, 5)} - {hFim.slice(0, 5)}
-                          </div>
-                        </TableCell>
-                        {diasPresentes.map(dia => (
-                          <TableCell key={`${dia}_${hr}`} className="py-1 align-middle">
-                            <div className="flex items-center gap-3">
-                              <div className="flex-1 h-px bg-border" />
-                              <span className="text-[11px] font-medium text-muted-foreground whitespace-nowrap uppercase tracking-wider">
-                                Intervalo
-                              </span>
-                              <div className="flex-1 h-px bg-border" />
+                    if (isIntervalo) {
+                      return (
+                        <TableRow key={hr}>
+                          <TableCell className="sticky left-0 z-10 bg-muted/40 p-2">
+                            <div className="text-[11px] font-mono font-medium text-muted-foreground tabular-nums whitespace-nowrap">
+                              {hInicio.slice(0, 5)}–{hFim.slice(0, 5)}
                             </div>
                           </TableCell>
-                        ))}
+                          {diasPresentes.map(dia => (
+                            <TableCell key={`${dia}_${hr}`} className="border-l border-border p-1.5 align-middle">
+                              <div className="flex items-center gap-2">
+                                <div className="h-px flex-1 bg-border" />
+                                <span className="text-[10px] font-medium text-muted-foreground whitespace-nowrap uppercase tracking-wider">
+                                  Intervalo
+                                </span>
+                                <div className="h-px flex-1 bg-border" />
+                              </div>
+                            </TableCell>
+                          ))}
+                        </TableRow>
+                      )
+                    }
+
+                    return (
+                      <TableRow key={hr}>
+                        <TableCell className="sticky left-0 z-10 bg-card p-2 align-middle">
+                          <div className="text-[11px] font-mono font-medium text-foreground tabular-nums whitespace-nowrap">
+                            {hInicio.slice(0, 5)}–{hFim.slice(0, 5)}
+                          </div>
+                        </TableCell>
+                        {diasPresentes.map(dia => {
+                          const key = getSlotKey(dia, hr)
+                          const cellState = gradeCells[key] || {
+                            disciplina_id: null,
+                            atividade_complementar_codigo: null,
+                            professor_id: null,
+                            horario_id: null,
+                          }
+                          const temConflito = conflitos.has(key)
+                          const itemId = cellState.disciplina_id || cellState.atividade_complementar_codigo
+                          const itemNome = getItemName(itemId)
+
+                          return (
+                            <TableCell key={key} className="min-w-0 border-l border-border p-1.5 align-middle">
+                              <CelulaAulaPopover
+                                cell={{
+                                  key,
+                                  dia_semana: dia,
+                                  horario_inicial: hInicio,
+                                  horario_final: hFim,
+                                  disciplina_id: cellState.disciplina_id,
+                                  atividade_complementar_codigo: cellState.atividade_complementar_codigo,
+                                  professor_id: cellState.professor_id,
+                                  horario_id: cellState.horario_id,
+                                  disciplina_nome: itemNome,
+                                  professor_nome: getProfessorName(cellState.professor_id),
+                                }}
+                                open={openCellKey === key}
+                                onOpenChange={open => setOpenCellKey(open ? key : null)}
+                                itens={itensOptions}
+                                tipoItem={tipoItensTurma}
+                                professoresPorItem={professoresPorItem}
+                                conflito={temConflito ? mensagensConflito[key] : null}
+                                onAplicar={aplicarCelula}
+                                onRemover={removerCelula}
+                              />
+                            </TableCell>
+                          )
+                        })}
                       </TableRow>
                     )
-                  }
-
-                  return (
-                    <TableRow key={hr}>
-                      <TableCell className="sticky left-0 bg-card z-10 font-medium text-xs whitespace-nowrap py-4">
-                        {hInicio.slice(0, 5)} - {hFim.slice(0, 5)}
-                      </TableCell>
-                      {diasPresentes.map(dia => {
-                        const key = getSlotKey(dia, hr)
-                        const cell = gradeCells[key] || { disciplina_id: null, professor_id: null }
-                        const temConflito = conflitos.has(key)
-                        const isEditing = editingCell === key
-                        const disciplinaNome = getDisciplinaName(cell.disciplina_id)
-                        const professorNome = getProfessorName(cell.professor_id)
-
-                        return (
-                          <TableCell key={key} className={`p-2 border-l border-border first:border-l-0 ${temConflito ? 'bg-destructive/5' : ''}`}>
-                            {isEditing ? (
-                              <div className="space-y-1.5">
-                                <Select
-                                  value={cell.disciplina_id || ''}
-                                  onValueChange={v => handleCellChange(dia, hInicio, 'disciplina_id', v || null)}
-                                >
-                                  <SelectTrigger className="h-8 text-xs border-border">
-                                    <SelectValue placeholder="Disciplina" />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {disciplinasTurma.map((d: any) => (
-                                      <SelectItem key={d.matriz_disciplina_id} value={d.matriz_disciplina_id}
-                                        title={getDisciplinaFullName(d)}>
-                                        {getDisciplinaDisplay(d)}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-                                <Select
-                                  value={cell.professor_id || ''}
-                                  onValueChange={v => handleCellChange(dia, hInicio, 'professor_id', v || null)}
-                                  disabled={!cell.disciplina_id}
-                                >
-                                  <SelectTrigger className="h-8 text-xs border-border">
-                                    <SelectValue placeholder={cell.disciplina_id ? 'Professor' : '—'} />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {cell.disciplina_id ? (
-                                      profissionaisTurma
-                                        .filter(p =>
-                                          p.ativo &&
-                                          Array.isArray(p.disciplinas_ids) &&
-                                          p.disciplinas_ids.includes(cell.disciplina_id)
-                                        )
-                                        .map((p: any) => (
-                                          <SelectItem key={p.person_id} value={p.person_id}>
-                                            {p.people?.codigo_pessoa ? `${p.people.codigo_pessoa} - ` : ''}{p.people?.nome_completo || 'Sem nome'}
-                                          </SelectItem>
-                                        ))
-                                    ) : (
-                                      <SelectItem value="_none" disabled>Selecione a disciplina primeiro</SelectItem>
-                                    )}
-                                    {cell.disciplina_id && profissionaisTurma.filter(p =>
-                                      p.ativo &&
-                                      Array.isArray(p.disciplinas_ids) &&
-                                      p.disciplinas_ids.includes(cell.disciplina_id)
-                                    ).length === 0 && (
-                                      <SelectItem value="_none" disabled>Nenhum professor disponível</SelectItem>
-                                    )}
-                                  </SelectContent>
-                                </Select>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-7 text-xs w-full mt-1"
-                                  onClick={handleSaveCell}
-                                >
-                                  Concluído
-                                </Button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setEditingCell(key)}
-                                className="w-full text-left rounded-md border border-border p-3 hover:border-primary/50 hover:bg-primary/5 transition-colors cursor-pointer"
-                              >
-                                {disciplinaNome ? (
-                                  <>
-                                    <div className="text-[13px] font-semibold text-foreground leading-tight">
-                                      {disciplinaNome}
-                                    </div>
-                                    <div className="text-[12px] text-muted-foreground mt-0.5 leading-tight">
-                                      {professorNome || 'Sem professor'}
-                                    </div>
-                                  </>
-                                ) : (
-                                  <div className="flex items-center gap-1.5 text-muted-foreground">
-                                    <Pencil className="h-3.5 w-3.5" />
-                                    <span className="text-[12px]">Clique para atribuir</span>
-                                  </div>
-                                )}
-                              </button>
-                            )}
-
-                            {temConflito && mensagensConflito[key] && (
-                              <div className="flex items-start gap-1 mt-1.5">
-                                <AlertCircle className="h-3 w-3 text-destructive mt-0.5 shrink-0" />
-                                <p className="text-[11px] text-destructive leading-tight break-words whitespace-normal max-w-[220px]">
-                                  {mensagensConflito[key]}
-                                </p>
-                              </div>
-                            )}
-                          </TableCell>
-                        )
-                      })}
-                    </TableRow>
-                  )
-                })
-              })()}
-            </TableBody>
-          </Table>
+                  })
+                })()}
+              </TableBody>
+            </Table>
           </div>
 
-          {/* Dica */}
-          <div className="mt-4 flex items-start gap-2 text-[13px] text-muted-foreground bg-muted/50 rounded-lg p-3">
-            <span className="text-base">💡</span>
-            <span>Clique em qualquer célula para alterar a disciplina ou professor.</span>
+          <div className="mt-4 flex items-start gap-2 rounded-lg bg-muted/50 p-3 text-[13px] text-muted-foreground">
+            <Lightbulb className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              Clique em qualquer célula para alterar {tipoItensTurma === 'atividade' ? 'a atividade complementar' : 'a disciplina'} ou professor.
+            </span>
           </div>
         </FormCard>
       )}
 
-      {/* SPEC 030 — Aulas Extras: dias letivos fora da grade semanal (ex: sábados letivos) */}
-      {turmaId && dataInicial && dataFinal && dataFinal >= dataInicial && (() => {
-        const datasExtras = Object.keys(extrasState).sort()
+      {mostrarExtras && (() => {
+        const datasComExtras = sabadosNoPeriodo.filter(data => (extrasState[data]?.aulas?.length || 0) > 0)
         return (
           <FormCard
-            title={`Aulas Extras${datasExtras.length > 0 ? ` (${datasExtras.length} dia(s))` : ''}`}
-            description="Dias letivos extras do calendário da etapa (ex: sábados letivos)"
+            title={`Aulas Extras${datasComExtras.length > 0 ? ` (${datasComExtras.length} dia(s))` : ''}`}
+            description="Programação por data. A data com Aulas Extras substitui a grade daquele sábado; os demais sábados seguem a grade."
             className="mb-6"
           >
             {extrasCarregando ? (
@@ -1006,15 +1228,12 @@ function CadastroForm() {
                 <Loader2 className="h-4 w-4 animate-spin" />
                 <span className="text-[14px]">Buscando dias letivos extras no calendário...</span>
               </div>
-            ) : datasExtras.length === 0 ? (
-              <p className="text-[15px] text-muted-foreground italic py-2">
-                Nenhum dia letivo extra no calendário da etapa para este período.
-              </p>
             ) : (
               <div className="space-y-4">
-                {datasExtras.map(dataAula => {
-                  const entry = extrasState[dataAula]
+                {sabadosNoPeriodo.map(dataAula => {
+                  const entry = extrasState[dataAula] || { intervalos: [], aulas: [], foraDoCalendario: false }
                   const dow = diaSemanaDe(dataAula)
+                  const temAulas = entry.aulas.length > 0
                   return (
                     <div key={dataAula} className="rounded-lg border border-border p-4 space-y-3">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1025,6 +1244,9 @@ function CadastroForm() {
                           {entry.foraDoCalendario && (
                             <StatusBadge status="warning">Removida do calendário</StatusBadge>
                           )}
+                          <StatusBadge status={temAulas ? 'info' : 'muted'}>
+                            {temAulas ? 'Substitui a grade' : 'Segue a grade'}
+                          </StatusBadge>
                         </div>
                         <Button variant="ghost" size="icon-sm"
                           onClick={() => handleRemoverDataExtra(dataAula)}
@@ -1041,7 +1263,7 @@ function CadastroForm() {
                                 {(a.horario_inicial || '').slice(0, 5)} - {(a.horario_final || '').slice(0, 5)}
                               </span>
                               <span className="text-[13px] font-semibold text-foreground">
-                                {getDisciplinaName(a.disciplina_id) || '—'}
+                                {getItemName(a.disciplina_id || a.atividade_complementar_codigo) || '—'}
                               </span>
                               <span className="text-[13px] text-muted-foreground">
                                 {getProfessorName(a.professor_id) || 'Sem professor'}
@@ -1072,16 +1294,17 @@ function CadastroForm() {
                                 ariaLabel="Hora de término" placeholder="--:--" />
                             </div>
                             <div>
-                              <Label className="text-[13px] font-medium mb-1 block">Disciplina <span className="text-destructive">*</span></Label>
-                              <Select value={extraForm.disciplina} onValueChange={handleExtraDisciplinaChange}>
+                              <Label className="text-[13px] font-medium mb-1 block">
+                                {tipoItensTurma === 'atividade' ? 'Atividade Complementar' : 'Disciplina'} <span className="text-destructive">*</span>
+                              </Label>
+                              <Select value={extraForm.item} onValueChange={handleExtraItemChange}>
                                 <SelectTrigger className="border-border">
-                                  <SelectValue placeholder="Selecione" />
+                                  <SelectValue placeholder={tipoItensTurma === 'atividade' ? 'Selecione a atividade' : 'Selecione a disciplina'} />
                                 </SelectTrigger>
                                 <SelectContent>
-                                  {disciplinasTurma.map((d: any) => (
-                                    <SelectItem key={d.matriz_disciplina_id} value={d.matriz_disciplina_id}
-                                      title={getDisciplinaFullName(d)}>
-                                      {getDisciplinaDisplay(d)}
+                                  {itensTurma.map(item => (
+                                    <SelectItem key={item.id} value={item.id} title={getItemFullName(item)}>
+                                      {getItemDisplay(item)}
                                     </SelectItem>
                                   ))}
                                 </SelectContent>
@@ -1091,12 +1314,12 @@ function CadastroForm() {
                               <Label className="text-[13px] font-medium mb-1 block">Professor</Label>
                               <Select value={extraForm.professor}
                                 onValueChange={v => setExtraForm(f => ({ ...f, professor: v }))}
-                                disabled={!extraForm.disciplina}>
+                                disabled={!extraForm.item}>
                                 <SelectTrigger className="border-border">
-                                  <SelectValue placeholder={extraForm.disciplina ? 'Selecione' : 'Disciplina primeiro'} />
+                                  <SelectValue placeholder={extraForm.item ? 'Selecione' : tipoItensTurma === 'atividade' ? 'Atividade primeiro' : 'Disciplina primeiro'} />
                                 </SelectTrigger>
                                 <SelectContent>
-                                  {extraForm.disciplina && profsParaDisciplinaExtra(extraForm.disciplina).map((p: any) => (
+                                  {extraForm.item && profsParaItemExtra(extraForm.item).map((p: any) => (
                                     <SelectItem key={p.person_id} value={p.person_id}>
                                       {p.people?.codigo_pessoa ? `${p.people.codigo_pessoa} - ` : ''}{p.people?.nome_completo || 'Sem nome'}
                                     </SelectItem>
@@ -1106,7 +1329,7 @@ function CadastroForm() {
                             </div>
                           </div>
                           <div className="flex justify-end gap-2">
-                            <Button variant="outline" size="sm" onClick={() => { setAddingAulaData(null); setExtraForm({ inicio: '', fim: '', disciplina: '', professor: '' }) }}>
+                            <Button variant="outline" size="sm" onClick={() => { setAddingAulaData(null); setExtraForm({ inicio: '', fim: '', item: '', professor: '' }) }}>
                               Cancelar
                             </Button>
                             <Button size="sm" onClick={() => handleAddAulaExtra(dataAula)}>
@@ -1115,7 +1338,7 @@ function CadastroForm() {
                           </div>
                         </div>
                       ) : (
-                        <Button variant="outline" size="sm" onClick={() => { setAddingAulaData(dataAula); setExtraForm({ inicio: '', fim: '', disciplina: '', professor: '' }) }}
+                        <Button variant="outline" size="sm" onClick={() => { setAddingAulaData(dataAula); setExtraForm({ inicio: '', fim: '', item: '', professor: '' }) }}
                           className="h-8 text-xs border-border">
                           <Plus className="h-3 w-3 mr-1" />
                           Adicionar Aula
@@ -1159,6 +1382,13 @@ function CadastroForm() {
           </FormCard>
         )
       })()}
+
+      {mostrarDicaSabado && !gradeGerada && (
+        <div className="mb-6 flex items-start gap-2 rounded-lg border border-border bg-muted/30 p-3 text-[13px] text-muted-foreground">
+          <Lightbulb className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>Não há sábado letivo no calendário desta etapa dentro do período selecionado.</span>
+        </div>
+      )}
 
       {/* Footer */}
       {gradeGerada && (

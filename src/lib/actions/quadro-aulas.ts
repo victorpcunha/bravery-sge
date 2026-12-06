@@ -2,7 +2,24 @@
 
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoria } from '@/lib/auditoria'
+import {
+  chaveHorario,
+  eventoAplicavel,
+  indiceDiaSemana,
+  listarSabadosLetivos,
+  normalizarData,
+  normalizarHorario,
+  quadroForaDoCalendario,
+  resolverFaixaAplicavel,
+  temDiaSemana,
+  validarFaixaQuadro,
+  type AnoLetivoFaixa,
+  type CalendarioFaixa,
+  type EventoFaixa,
+  type OrigemFaixa,
+} from '@/lib/quadro-calendario'
 import { garantirTurmaAberta } from './garantir-turma-aberta'
+import { getAtividadeByCodigo } from '@/data/censo/atividades-complementares'
 
 const supabase = getSupabaseAdmin()
 
@@ -42,16 +59,58 @@ export type HorarioRow = {
   horario_inicial: string
   horario_final: string
   disciplina_id: string | null
+  atividade_complementar_codigo: string | null
   professor_id: string | null
+}
+
+export type QuadroItemTipo = 'disciplina' | 'atividade'
+
+export type QuadroItem = {
+  id: string
+  nome: string
+  nomeAbreviado?: string | null
+  tipo: QuadroItemTipo
+}
+
+export type ItensQuadroTurma = {
+  tipo: QuadroItemTipo
+  itens: QuadroItem[]
+}
+
+export type ContextoCalendarioTurma = {
+  turmaId: string
+  schoolId: string | null
+  anoLetivoId: string | null
+  etapaIds: string[]
+  faixa: { inicio: string; fim: string } | null
+  origem: OrigemFaixa
+  temSabadoTurma: boolean
+  sabadosLetivos: string[]
+}
+
+export type ValidacaoRemocaoAula = {
+  bloqueado: boolean
+  motivo?: string
+}
+
+export type QuadroListagem = QuadroAula & {
+  turma?: {
+    nome?: string | null
+    codigo_inep?: string | null
+    ano_letivo_id?: string | null
+    etapa_ensino_id?: string | null
+  } | null
+  academico_anos_letivos?: { descricao?: string | null } | null
+  calendario_inconsistente: boolean
 }
 
 // ------- Listagem -------
 
-export async function getQuadrosAulas(schoolId: string | null, anoLetivoId?: string) {
+export async function getQuadrosAulas(schoolId: string | null, anoLetivoId?: string): Promise<QuadroListagem[]> {
   try {
     let query = supabase
       .from('quadro_aulas')
-      .select('*, turma:turma_id(nome, codigo_inep), academico_anos_letivos(descricao)')
+      .select('*, turma:turma_id(nome, codigo_inep, ano_letivo_id, etapa_ensino_id), academico_anos_letivos(descricao)')
 
     if (schoolId) query = query.eq('school_id', schoolId)
 
@@ -59,7 +118,83 @@ export async function getQuadrosAulas(schoolId: string | null, anoLetivoId?: str
 
     const { data, error } = await query.order('created_at', { ascending: false })
     if (error) throw error
-    return data as any[]
+
+    const quadros = (data || []) as QuadroListagem[]
+    const turmaIds = [...new Set(quadros.map(q => q.turma_id).filter(Boolean))] as string[]
+    const anoLetivoIds = [...new Set(quadros.map(q => q.ano_letivo_id).filter(Boolean))] as string[]
+
+    const [multiResult, etapasResult, calendariosResult, anosResult] = await Promise.all([
+      turmaIds.length
+        ? supabase.from('turmas_multietapa').select('turma_id, etapa_ensino_id').in('turma_id', turmaIds)
+        : Promise.resolve({ data: [], error: null }),
+      supabase.from('academico_etapas_ensino').select('id, etapa_codigo'),
+      anoLetivoIds.length
+        ? supabase.from('academico_calendarios').select('id, ano_letivo_id, data_inicio, data_termino, etapas').in('ano_letivo_id', anoLetivoIds)
+        : Promise.resolve({ data: [], error: null }),
+      anoLetivoIds.length
+        ? supabase.from('academico_anos_letivos').select('id, data_inicio, data_termino').in('id', anoLetivoIds)
+        : Promise.resolve({ data: [], error: null }),
+    ])
+
+    if (multiResult.error) throw multiResult.error
+    if (etapasResult.error) throw etapasResult.error
+    if (calendariosResult.error) throw calendariosResult.error
+    if (anosResult.error) throw anosResult.error
+
+    const etapasPorTurma = new Map<string, string[]>()
+    for (const item of multiResult.data || []) {
+      const lista = etapasPorTurma.get(item.turma_id) || []
+      if (item.etapa_ensino_id) lista.push(item.etapa_ensino_id)
+      etapasPorTurma.set(item.turma_id, lista)
+    }
+
+    const codigosPorEtapa = new Map<string, string[]>()
+    for (const etapa of etapasResult.data || []) {
+      codigosPorEtapa.set(
+        String(etapa.id),
+        [String(etapa.id), etapa.etapa_codigo != null ? String(etapa.etapa_codigo) : null].filter(Boolean) as string[]
+      )
+    }
+
+    const calendariosPorAno = new Map<string, CalendarioFaixa[]>()
+    for (const calendario of calendariosResult.data || []) {
+      const lista = calendariosPorAno.get(calendario.ano_letivo_id) || []
+      lista.push(calendario)
+      calendariosPorAno.set(calendario.ano_letivo_id, lista)
+    }
+
+    const anosPorId = new Map<string, AnoLetivoFaixa>()
+    for (const ano of anosResult.data || []) {
+      anosPorId.set(ano.id, { data_inicio: ano.data_inicio, data_termino: ano.data_termino })
+    }
+
+    return quadros.map(quadro => {
+      const turma = Array.isArray(quadro.turma) ? quadro.turma[0] : quadro.turma
+      const etapaIds = new Set<string>()
+      if (turma?.etapa_ensino_id) etapaIds.add(String(turma.etapa_ensino_id))
+      for (const etapaId of etapasPorTurma.get(quadro.turma_id) || []) etapaIds.add(etapaId)
+
+      const etapaRefs = new Set<string>()
+      for (const etapaId of etapaIds) {
+        etapaRefs.add(etapaId)
+        for (const ref of codigosPorEtapa.get(etapaId) || []) etapaRefs.add(ref)
+      }
+
+      const resolucao = resolverFaixaAplicavel(
+        calendariosPorAno.get(quadro.ano_letivo_id) || [],
+        anosPorId.get(quadro.ano_letivo_id) || null,
+        etapaRefs
+      )
+
+      return {
+        ...quadro,
+        calendario_inconsistente: quadroForaDoCalendario(
+          quadro.data_inicial,
+          quadro.data_final,
+          resolucao
+        ),
+      }
+    }) as QuadroListagem[]
   } catch (e: any) {
     if (e?.code === '42P01' || e?.code === '42703' || e?.message?.includes?.('does not exist')) {
       return []
@@ -161,6 +296,14 @@ export async function createQuadroAula(data: {
 }, pessoaId?: string | null) {
   await validarPermWrite('gestao-turmas.quadro-aulas', 'criar', pessoaId)
   await garantirTurmaAberta(data.turma_id)
+
+  const contexto = await getContextoCalendarioTurma(data.turma_id, data.school_id)
+  const erroData = validarFaixaQuadro(data.data_inicial, data.data_final, {
+    faixa: contexto.faixa,
+    origem: contexto.origem,
+  })
+  if (erroData) throw new Error(erroData)
+
   const { horarios, ...quadroData } = data
 
   const { data: quadro, error } = await supabase
@@ -182,6 +325,7 @@ export async function createQuadroAula(data: {
       horario_inicial: h.horario_inicial,
       horario_final: h.horario_final,
       disciplina_id: h.disciplina_id || null,
+      atividade_complementar_codigo: h.atividade_complementar_codigo || null,
       professor_id: h.professor_id || null,
     }))
     const { error: errH } = await supabase.from('quadro_aulas_horarios').insert(horariosInsert)
@@ -192,6 +336,125 @@ export async function createQuadroAula(data: {
   await registrarQuadro('criar', quadro.id, pessoaId, quadro.school_id, turma?.nome || null, null, quadro)
 
   return quadro
+}
+
+async function horariosComFrequencia(horarioIds: string[]): Promise<Set<string>> {
+  if (horarioIds.length === 0) return new Set()
+  const { data, error } = await supabase
+    .from('academico_frequencias_aula')
+    .select('horario_id')
+    .in('horario_id', horarioIds)
+  if (error) throw error
+  return new Set((data || []).map(item => item.horario_id).filter(Boolean) as string[])
+}
+
+async function sincronizarHorarios(quadroId: string, horarios: HorarioRow[]) {
+  const { data: atuais, error: atuaisError } = await supabase
+    .from('quadro_aulas_horarios')
+    .select('id, dia_semana, horario_inicial, horario_final, disciplina_id, atividade_complementar_codigo, professor_id')
+    .eq('quadro_aula_id', quadroId)
+    .eq('ativo', true)
+  if (atuaisError) throw atuaisError
+
+  const atuaisPorChave = new Map<string, HorarioRow & { id: string }>()
+  for (const atual of atuais || []) {
+    atuaisPorChave.set(
+      chaveHorario(atual.dia_semana, atual.horario_inicial, atual.horario_final),
+      atual as HorarioRow & { id: string }
+    )
+  }
+
+  const desejados = new Map<string, HorarioRow>()
+  for (const horario of horarios) {
+    const inicio = normalizarHorario(horario.horario_inicial)
+    const fim = normalizarHorario(horario.horario_final)
+    const temItem = !!horario.disciplina_id || !!horario.atividade_complementar_codigo
+    if (!temItem || !inicio || !fim || fim <= inicio) continue
+    const key = chaveHorario(horario.dia_semana, inicio, fim)
+    if (!desejados.has(key)) {
+      desejados.set(key, {
+        ...horario,
+        horario_inicial: inicio,
+        horario_final: fim,
+        disciplina_id: horario.disciplina_id || null,
+        atividade_complementar_codigo: horario.atividade_complementar_codigo || null,
+        professor_id: horario.professor_id || null,
+      })
+    }
+  }
+
+  const comFrequencia = await horariosComFrequencia([...atuaisPorChave.values()].map(item => item.id))
+  const alteracoes: {
+    id: string
+    disciplina_id: string | null
+    atividade_complementar_codigo: string | null
+    professor_id: string | null
+  }[] = []
+  const remocoes: string[] = []
+
+  for (const [key, atual] of atuaisPorChave) {
+    const desejado = desejados.get(key)
+    if (!desejado) {
+      if (comFrequencia.has(atual.id)) {
+        throw new Error('Não é possível alterar ou remover esta aula porque já existe frequência registrada no Diário de Classe. Exclua primeiro o registro de frequência.')
+      }
+      remocoes.push(atual.id)
+      continue
+    }
+
+    const mudou = (atual.disciplina_id || null) !== (desejado.disciplina_id || null) ||
+      (atual.atividade_complementar_codigo || null) !== (desejado.atividade_complementar_codigo || null) ||
+      (atual.professor_id || null) !== (desejado.professor_id || null)
+
+    if (mudou) {
+      if (comFrequencia.has(atual.id)) {
+        throw new Error('Não é possível alterar ou remover esta aula porque já existe frequência registrada no Diário de Classe. Exclua primeiro o registro de frequência.')
+      }
+      alteracoes.push({
+        id: atual.id,
+        disciplina_id: desejado.disciplina_id || null,
+        atividade_complementar_codigo: desejado.atividade_complementar_codigo || null,
+        professor_id: desejado.professor_id || null,
+      })
+    }
+
+    desejados.delete(key)
+  }
+
+  for (const alteracao of alteracoes) {
+    const { error } = await supabase
+      .from('quadro_aulas_horarios')
+      .update({
+        disciplina_id: alteracao.disciplina_id,
+        atividade_complementar_codigo: alteracao.atividade_complementar_codigo,
+        professor_id: alteracao.professor_id,
+      })
+      .eq('id', alteracao.id)
+    if (error) throw error
+  }
+
+  if (remocoes.length > 0) {
+    const { error } = await supabase
+      .from('quadro_aulas_horarios')
+      .update({ ativo: false })
+      .in('id', remocoes)
+    if (error) throw error
+  }
+
+  if (desejados.size > 0) {
+    const { error } = await supabase.from('quadro_aulas_horarios').insert(
+      [...desejados.values()].map(horario => ({
+        quadro_aula_id: quadroId,
+        dia_semana: horario.dia_semana,
+        horario_inicial: horario.horario_inicial,
+        horario_final: horario.horario_final,
+        disciplina_id: horario.disciplina_id || null,
+        atividade_complementar_codigo: horario.atividade_complementar_codigo || null,
+        professor_id: horario.professor_id || null,
+      }))
+    )
+    if (error) throw error
+  }
 }
 
 export async function updateQuadroAula(id: string, data: {
@@ -210,6 +473,7 @@ export async function updateQuadroAula(id: string, data: {
     .select('*')
     .eq('id', id)
     .maybeSingle()
+  if (!anterior) throw new Error('Quadro não encontrado')
 
   const { data: quadro } = await supabase
     .from('quadro_aulas')
@@ -217,6 +481,15 @@ export async function updateQuadroAula(id: string, data: {
     .eq('id', id)
     .maybeSingle()
   if (quadro?.turma_id) await garantirTurmaAberta(quadro.turma_id)
+
+  const contexto = await getContextoCalendarioTurma(anterior.turma_id, anterior.school_id)
+  const dataInicial = data.data_inicial ?? anterior.data_inicial
+  const dataFinal = data.data_final ?? anterior.data_final
+  const erroData = validarFaixaQuadro(dataInicial, dataFinal, {
+    faixa: contexto.faixa,
+    origem: contexto.origem,
+  })
+  if (erroData) throw new Error(erroData)
 
   const { horarios, ...updateData } = data
 
@@ -226,20 +499,7 @@ export async function updateQuadroAula(id: string, data: {
   }
 
   if (horarios !== undefined) {
-    await supabase.from('quadro_aulas_horarios').update({ ativo: false }).eq('quadro_aula_id', id)
-
-    if (horarios.length > 0) {
-      const horariosInsert = horarios.map(h => ({
-        quadro_aula_id: id,
-        dia_semana: h.dia_semana,
-        horario_inicial: h.horario_inicial,
-        horario_final: h.horario_final,
-        disciplina_id: h.disciplina_id || null,
-        professor_id: h.professor_id || null,
-      }))
-      const { error: errH } = await supabase.from('quadro_aulas_horarios').insert(horariosInsert)
-      if (errH) throw errH
-    }
+    await sincronizarHorarios(id, horarios)
   }
 
   const { data: final } = await supabase
@@ -250,6 +510,22 @@ export async function updateQuadroAula(id: string, data: {
 
   const info = await dadosQuadroAula(id)
   await registrarQuadro('editar', id, pessoaId, info.school_id || anterior?.school_id, info.nome || anterior?.nome, anterior, final)
+}
+
+export async function validarRemocaoAula(horarioId: string): Promise<ValidacaoRemocaoAula> {
+  const { data, error } = await supabase
+    .from('academico_frequencias_aula')
+    .select('id')
+    .eq('horario_id', horarioId)
+    .limit(1)
+  if (error) throw error
+  if ((data?.length || 0) > 0) {
+    return {
+      bloqueado: true,
+      motivo: 'Não é possível alterar ou remover esta aula porque já existe frequência registrada no Diário de Classe. Exclua primeiro o registro de frequência.',
+    }
+  }
+  return { bloqueado: false }
 }
 
 export async function deleteQuadroAula(id: string, pessoaId?: string | null) {
@@ -319,14 +595,11 @@ export async function gerarGradeHorarios(
   tempoAulaMinutos: number,
   intervalos: Intervalo[]
 ): Promise<SlotGerado[]> {
-  const DIAS_MAP: Record<string, number> = {
-    'Domingo': 0, 'Segunda-feira': 1, 'Terça-feira': 2, 'Quarta-feira': 3,
-    'Quinta-feira': 4, 'Sexta-feira': 5, 'Sábado': 6,
-  }
-
-  const diasNumeros = diasFuncionamento
-    .map(d => DIAS_MAP[d])
-    .filter(d => d !== undefined)
+  const diasNumeros = [...new Set(
+    diasFuncionamento
+      .map(dia => indiceDiaSemana(dia))
+      .filter((dia): dia is number => dia !== null)
+  )]
 
   if (diasNumeros.length === 0) return []
 
@@ -509,6 +782,7 @@ export type AulaExtra = {
   horario_inicial: string
   horario_final: string
   disciplina_id: string | null
+  atividade_complementar_codigo: string | null
   professor_id: string | null
 }
 
@@ -520,105 +794,117 @@ export type DataExtra = {
   aulas: AulaExtra[]
 }
 
-const DIAS_FUNCIONAMENTO_MAP: Record<string, number> = {
-  'Domingo': 0, 'Segunda-feira': 1, 'Terça-feira': 2, 'Quarta-feira': 3,
-  'Quinta-feira': 4, 'Sexta-feira': 5, 'Sábado': 6,
-}
-
-/**
- * Dias letivos extras do Calendário da Etapa da turma (ex: sábados letivos).
- * Derivação em tempo real — dias vazios não persistem (SPEC 030 FR-012/FR-014).
- * Retorna YYYY-MM-DD ordenadas, excluindo os dias de funcionamento regular.
- */
-export async function getDiasExtrasDoCalendario(
+export async function getContextoCalendarioTurma(
   turmaId: string,
-  dataInicial?: string,
-  dataFinal?: string
-): Promise<string[]> {
-  const { data: turma } = await supabase
+  schoolId?: string | null
+): Promise<ContextoCalendarioTurma> {
+  const { data: turma, error } = await supabase
     .from('turmas')
-    .select('ano_letivo_id, etapa_ensino_id, dias_funcionamento')
+    .select('id, school_id, ano_letivo_id, etapa_ensino_id, dias_funcionamento')
     .eq('id', turmaId)
     .maybeSingle()
 
-  if (!turma?.ano_letivo_id) return []
+  if (error) throw error
+  if (!turma || (schoolId && turma.school_id !== schoolId)) {
+    throw new Error('Turma não encontrada')
+  }
 
-  // Etapas: principal + multietapa (união)
   const etapaIds = new Set<string>()
-  if (turma.etapa_ensino_id) etapaIds.add(turma.etapa_ensino_id)
-  const { data: multi } = await supabase
+  if (turma.etapa_ensino_id) etapaIds.add(String(turma.etapa_ensino_id))
+
+  const { data: multi, error: multiError } = await supabase
     .from('turmas_multietapa')
     .select('etapa_ensino_id')
     .eq('turma_id', turmaId)
-  for (const m of multi || []) {
-    if (m.etapa_ensino_id) etapaIds.add(m.etapa_ensino_id)
+  if (multiError) throw multiError
+  for (const item of multi || []) {
+    if (item.etapa_ensino_id) etapaIds.add(String(item.etapa_ensino_id))
   }
 
-  const codigos = new Set<string>()
+  const etapaRefs = new Set<string>([...etapaIds])
   if (etapaIds.size > 0) {
-    const { data: etapas } = await supabase
+    const { data: etapas, error: etapasError } = await supabase
       .from('academico_etapas_ensino')
       .select('id, etapa_codigo')
       .in('id', [...etapaIds])
-    for (const e of etapas || []) {
-      codigos.add(String((e as any).id))
-      if ((e as any).etapa_codigo != null) codigos.add(String((e as any).etapa_codigo))
+    if (etapasError) throw etapasError
+    for (const etapa of etapas || []) {
+      etapaRefs.add(String(etapa.id))
+      if (etapa.etapa_codigo != null) etapaRefs.add(String(etapa.etapa_codigo))
     }
   }
 
-  const { data: calendarios } = await supabase
-    .from('academico_calendarios')
-    .select('id')
-    .eq('ano_letivo_id', turma.ano_letivo_id)
+  const anoLetivoId = turma.ano_letivo_id ? String(turma.ano_letivo_id) : null
 
-  const calendarioIds = (calendarios || []).map(c => c.id)
-  if (!calendarioIds.length) return []
+  let anoLetivo: AnoLetivoFaixa = null
+  if (anoLetivoId) {
+    const { data: ano, error: anoError } = await supabase
+      .from('academico_anos_letivos')
+      .select('data_inicio, data_termino')
+      .eq('id', anoLetivoId)
+      .maybeSingle()
+    if (anoError) throw anoError
+    anoLetivo = ano ? { data_inicio: ano.data_inicio, data_termino: ano.data_termino } : null
+  }
 
-  const { data: eventos } = await supabase
-    .from('academico_calendario_eventos')
-    .select('data_inicio, data_termino, etapas')
-    .in('calendario_id', calendarioIds)
-    .eq('tipo', 'dia_letivo')
+  let calendarios: CalendarioFaixa[] = []
+  if (anoLetivoId) {
+    const { data, error: calendariosError } = await supabase
+      .from('academico_calendarios')
+      .select('id, data_inicio, data_termino, etapas')
+      .eq('ano_letivo_id', anoLetivoId)
+    if (calendariosError) throw calendariosError
+    calendarios = (data || []) as CalendarioFaixa[]
+  }
 
-  const aplicaveis = (eventos || []).filter(ev => {
-    const etapasEv = Array.isArray(ev.etapas) ? (ev.etapas as string[]) : []
-    if (!etapasEv.length) return true
-    if ([...codigos].some(c => etapasEv.includes(c))) return true
-    return false
+  const aplicaveis = calendarios.filter(calendario => eventoAplicavel(calendario, etapaRefs))
+  const resolucao = resolverFaixaAplicavel(calendarios, anoLetivo, etapaRefs)
+
+  let eventos: EventoFaixa[] = []
+  const calendarioIds = aplicaveis.map(calendario => calendario.id).filter(Boolean) as string[]
+  if (calendarioIds.length > 0) {
+    const { data, error: eventosError } = await supabase
+      .from('academico_calendario_eventos')
+      .select('data_inicio, data_termino, etapas')
+      .in('calendario_id', calendarioIds)
+      .eq('tipo', 'dia_letivo')
+    if (eventosError) throw eventosError
+    eventos = (data || []) as EventoFaixa[]
+  }
+
+  const diasFuncionamento = Array.isArray(turma.dias_funcionamento)
+    ? turma.dias_funcionamento.map((dia: string) => String(dia))
+    : []
+
+  return {
+    turmaId,
+    schoolId: turma.school_id || null,
+    anoLetivoId,
+    etapaIds: [...etapaIds],
+    faixa: resolucao.faixa,
+    origem: resolucao.origem,
+    temSabadoTurma: temDiaSemana(diasFuncionamento, 6),
+    sabadosLetivos: listarSabadosLetivos(eventos, etapaRefs, resolucao.faixa),
+  }
+}
+
+export async function getDiasExtrasDoCalendario(
+  turmaId: string,
+  dataInicial?: string,
+  dataFinal?: string,
+  schoolId?: string | null
+): Promise<string[]> {
+  const contexto = await getContextoCalendarioTurma(turmaId, schoolId)
+  if (!contexto.temSabadoTurma) return []
+
+  const inicio = normalizarData(dataInicial)
+  const fim = normalizarData(dataFinal)
+
+  return contexto.sabadosLetivos.filter(data => {
+    if (inicio && data < inicio) return false
+    if (fim && data > fim) return false
+    return true
   })
-
-  // Dias de funcionamento regular (não são "extras")
-  const diasFunc = Array.isArray(turma.dias_funcionamento) && turma.dias_funcionamento.length > 0
-    ? new Set(turma.dias_funcionamento.map((d: string) => DIAS_FUNCIONAMENTO_MAP[d]).filter((d: number) => d !== undefined))
-    : new Set([1, 2, 3, 4, 5])
-
-  const ini = dataInicial?.slice(0, 10)
-  const fim = dataFinal?.slice(0, 10)
-  const datas = new Set<string>()
-
-  for (const ev of aplicaveis) {
-    const eIni = String(ev.data_inicio || '').slice(0, 10)
-    const eFim = String(ev.data_termino || '').slice(0, 10)
-    if (!eIni || !eFim) continue
-    const start = ini && eIni < ini ? ini : eIni
-    const end = fim && eFim > fim ? fim : eFim
-    if (start > end) continue
-    const [sy, sm, sd] = start.split('-').map(Number)
-    const [ey, em, ed] = end.split('-').map(Number)
-    const d = new Date(sy, sm - 1, sd, 12, 0, 0)
-    const last = new Date(ey, em - 1, ed, 12, 0, 0)
-    while (d <= last) {
-      if (!diasFunc.has(d.getDay())) {
-        const y = d.getFullYear()
-        const m = String(d.getMonth() + 1).padStart(2, '0')
-        const day = String(d.getDate()).padStart(2, '0')
-        datas.add(`${y}-${m}-${day}`)
-      }
-      d.setDate(d.getDate() + 1)
-    }
-  }
-
-  return [...datas].sort()
 }
 
 export async function getExtrasDoQuadro(quadroId: string): Promise<DataExtra[]> {
@@ -658,6 +944,7 @@ export async function getExtrasDoQuadro(quadroId: string): Promise<DataExtra[]> 
       horario_inicial: String(h.horario_inicial).slice(0, 5),
       horario_final: String(h.horario_final).slice(0, 5),
       disciplina_id: h.disciplina_id || null,
+      atividade_complementar_codigo: h.atividade_complementar_codigo || null,
       professor_id: h.professor_id || null,
     })),
   }))
@@ -684,6 +971,16 @@ export async function saveExtrasDoQuadro(
     .eq('quadro_aula_id', quadroId)
   const porData = new Map((anteriores || []).map(a => [String(a.data_aula).slice(0, 10), a.id]))
 
+  const MSG_BLOQUEIO = 'Não é possível alterar ou remover esta aula extra porque já existe frequência registrada no Diário de Classe. Exclua primeiro o registro de frequência.'
+
+  const chaveAulaExtra = (h: {
+    horario_inicial: string
+    horario_final: string
+    disciplina_id?: string | null
+    atividade_complementar_codigo?: string | null
+  }) =>
+    `${String(h.horario_inicial).slice(0, 5)}|${String(h.horario_final).slice(0, 5)}|${h.disciplina_id || ''}|${h.atividade_complementar_codigo || ''}`
+
   for (const ex of extras) {
     const dataAula = ex.data_aula.slice(0, 10)
     let dataExtraId = porData.get(dataAula)
@@ -704,22 +1001,66 @@ export async function saveExtrasDoQuadro(
       if (error) throw error
     }
 
-    // Soft-inativa anteriores e reinsere (paridade com updateQuadroAula)
-    await supabase.from('quadro_aulas_extras_horarios').update({ ativo: false }).eq('data_extra_id', dataExtraId)
+    const { data: atuais } = await supabase
+      .from('quadro_aulas_extras_horarios')
+      .select('id, horario_inicial, horario_final, disciplina_id, atividade_complementar_codigo, professor_id')
+      .eq('data_extra_id', dataExtraId)
+      .eq('ativo', true)
+
+    const atuaisPorChave = new Map<string, NonNullable<typeof atuais>[number]>()
+    for (const atual of atuais || []) atuaisPorChave.set(chaveAulaExtra(atual), atual)
 
     const validas = (ex.aulas || []).filter(a =>
-      a.horario_inicial && a.horario_final && a.horario_final > a.horario_inicial && a.disciplina_id
+      a.horario_inicial && a.horario_final && a.horario_final > a.horario_inicial &&
+      (a.disciplina_id || a.atividade_complementar_codigo)
     )
-    if (validas.length > 0) {
-      const { error } = await supabase.from('quadro_aulas_extras_horarios').insert(
-        validas.map(a => ({
+
+    const vistos = new Set<string>()
+
+    for (const aula of validas) {
+      const chave = chaveAulaExtra(aula)
+      if (vistos.has(chave)) continue
+      vistos.add(chave)
+      const atual = atuaisPorChave.get(chave)
+
+      if (!atual) {
+        const { error } = await supabase.from('quadro_aulas_extras_horarios').insert({
           data_extra_id: dataExtraId,
-          horario_inicial: a.horario_inicial.slice(0, 5),
-          horario_final: a.horario_final.slice(0, 5),
-          disciplina_id: a.disciplina_id,
-          professor_id: a.professor_id || null,
-        }))
-      )
+          horario_inicial: aula.horario_inicial.slice(0, 5),
+          horario_final: aula.horario_final.slice(0, 5),
+          disciplina_id: aula.disciplina_id || null,
+          atividade_complementar_codigo: aula.atividade_complementar_codigo || null,
+          professor_id: aula.professor_id || null,
+        })
+        if (error) throw error
+        continue
+      }
+
+      const mesmoProfessor = (atual.professor_id || null) === (aula.professor_id || null)
+      if (mesmoProfessor) continue
+
+      const comFrequencia = await horariosComFrequencia([String(atual.id)])
+      if (comFrequencia.has(String(atual.id))) throw new Error(MSG_BLOQUEIO)
+
+      const { error } = await supabase
+        .from('quadro_aulas_extras_horarios')
+        .update({ professor_id: aula.professor_id || null })
+        .eq('id', atual.id)
+      if (error) throw error
+    }
+
+    const remover = (atuais || [])
+      .filter(a => !vistos.has(chaveAulaExtra(a)))
+      .map(a => String(a.id))
+
+    if (remover.length > 0) {
+      const comFrequencia = await horariosComFrequencia(remover)
+      if (comFrequencia.size > 0) throw new Error(MSG_BLOQUEIO)
+
+      const { error } = await supabase
+        .from('quadro_aulas_extras_horarios')
+        .update({ ativo: false })
+        .in('id', remover)
       if (error) throw error
     }
   }
@@ -775,6 +1116,49 @@ export async function getTurmasAtivas(schoolId: string | null) {
   const { data, error } = await query
   if (error) throw error
   return data as any[]
+}
+
+export async function getItensQuadroDaTurma(turmaId: string): Promise<ItensQuadroTurma> {
+  const { data: turma, error } = await supabase
+    .from('turmas')
+    .select('tipos_turma, atividade_complementar_1, atividade_complementar_2, atividade_complementar_3, atividade_complementar_4, atividade_complementar_5, atividade_complementar_6')
+    .eq('id', turmaId)
+    .maybeSingle()
+
+  if (error) throw error
+
+  const tipos = Array.isArray(turma?.tipos_turma) ? turma.tipos_turma.map(String) : []
+  const complementarPura = tipos.length === 1 && tipos[0] === 'Atividade Complementar'
+
+  if (complementarPura) {
+    const campos = turma as Record<string, unknown> | null
+    const codigos = [...new Set(
+      [1, 2, 3, 4, 5, 6]
+        .map(n => campos?.[`atividade_complementar_${n}`])
+        .filter((codigo): codigo is string => typeof codigo === 'string' && codigo.length > 0)
+    )]
+
+    return {
+      tipo: 'atividade',
+      itens: codigos.map(codigo => ({
+        id: codigo,
+        nome: getAtividadeByCodigo(codigo)?.nome || `Atividade ${codigo}`,
+        nomeAbreviado: null,
+        tipo: 'atividade',
+      })),
+    }
+  }
+
+  const disciplinas = await getDisciplinasDaTurma(turmaId)
+  return {
+    tipo: 'disciplina',
+    itens: disciplinas.map(d => ({
+      id: String(d.matriz_disciplina_id),
+      nome: d.academico_matriz_disciplinas?.academico_disciplinas?.nome || 'Sem nome',
+      nomeAbreviado: d.academico_matriz_disciplinas?.academico_disciplinas?.nome_abreviado || null,
+      tipo: 'disciplina',
+    })),
+  }
 }
 
 export async function getDisciplinasDaTurma(turmaId: string) {

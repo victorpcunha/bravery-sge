@@ -4412,11 +4412,10 @@ export async function validarVinculosAluno(schoolId: string): Promise<ErroValida
 
     const turmaNomes = links.map((l) => (l.turmas as any)?.nome || '').filter(Boolean).join(', ')
 
-    // Escolarização com etapa (v4 regra 32): max 4
+    // Escolarização (v4 regra 32): tipos 4/5 são AEE/complementar; max 4
     const escolarizacao = links.filter((l) => {
       const cod = codigoTipoTurma((l.turmas as any)?.tipos_turma)
-      const etapa = String((l.turmas as any)?.etapa_codigo || '').trim()
-      return cod !== '5' && etapa !== ''
+      return cod !== '4' && cod !== '5'
     })
     if (escolarizacao.length > 4) {
       erros.push(criarErro(

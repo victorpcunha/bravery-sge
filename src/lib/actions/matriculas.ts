@@ -2,6 +2,15 @@
 
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoria } from '@/lib/auditoria'
+import {
+  classificarTurma,
+  codigoTurma,
+  descreverConflito,
+  exigeEtapa,
+  listaDias,
+  nomesTurnos,
+  type VinculoAtivoAluno,
+} from '@/lib/matriculas-regras'
 import { garantirTurmaAberta } from './garantir-turma-aberta'
 
 const supabase = getSupabaseAdmin()
@@ -59,7 +68,7 @@ export type Matricula = {
   aluno_id: string
   ano_letivo_id: string
   turma_id: string
-  etapa_ensino_id: string
+  etapa_ensino_id: string | null
   subetapa_id: string | null
   data_matricula: string
   codigo_matricula: number | null
@@ -75,7 +84,7 @@ export type Matricula = {
   updated_at: string
   // Joins
   aluno?: { nome_completo: string; cpf: string }
-  turma?: { nome: string; codigo_inep: string }
+  turma?: { nome: string; codigo_inep: string; tipos_turma: string[] | null; dias_funcionamento: string[] | null }
   etapa?: { etapa_nome: string }
   subetapa?: { nome: string }
 }
@@ -122,10 +131,61 @@ export async function getMatriculas(schoolId: string | null, filtros: FiltrosMat
   return data as any[]
 }
 
+export async function getVinculosAtivosAluno(
+  alunoId: string,
+  anoLetivoId: string,
+  ignoreMatriculaId?: string | null
+): Promise<VinculoAtivoAluno[]> {
+  let query = supabase
+    .from('academico_matriculas')
+    .select('id, turma_id, data_matricula, situacao, turma:turma_id(nome, tipos_turma, turnos, dias_funcionamento), etapa:etapa_ensino_id(etapa_nome)')
+    .eq('aluno_id', alunoId)
+    .eq('ano_letivo_id', anoLetivoId)
+    .eq('ativo', true)
+    .eq('situacao', 'Ativo')
+
+  if (ignoreMatriculaId) query = query.neq('id', ignoreMatriculaId)
+
+  const { data, error } = await query
+  if (error) throw error
+
+  const vinculos = ((data || []) as any[]).map((m): VinculoAtivoAluno => {
+    const tipos = m.turma?.tipos_turma
+    const categoria = classificarTurma(tipos)
+    return {
+      matriculaId: m.id,
+      turmaId: m.turma_id,
+      turmaNome: m.turma?.nome || 'Turma',
+      categoria,
+      tipoCodigo: codigoTurma(tipos),
+      turnos: nomesTurnos(m.turma?.turnos),
+      dias: listaDias(m.turma?.dias_funcionamento),
+      etapaNome: categoria === 'aee' || categoria === 'complementar'
+        ? null
+        : m.etapa?.etapa_nome || null,
+      dataMatricula: m.data_matricula ? String(m.data_matricula).slice(0, 10) : null,
+      situacao: m.situacao || 'Ativo',
+    }
+  })
+
+  const ordemCategoria: Record<string, number> = {
+    curricular: 0,
+    aee: 1,
+    complementar: 2,
+    outra: 3,
+  }
+
+  return vinculos.sort((a, b) => {
+    const ordem = ordemCategoria[a.categoria] - ordemCategoria[b.categoria]
+    if (ordem !== 0) return ordem
+    return a.turmaNome.localeCompare(b.turmaNome, 'pt-BR')
+  })
+}
+
 export async function getMatricula(id: string, schoolId?: string | null) {
   let query = supabase
     .from('academico_matriculas')
-    .select('*, aluno:aluno_id(nome_completo, cpf), turma:turma_id(nome, codigo_inep, turnos), etapa:etapa_ensino_id(etapa_nome, etapa_tipo), subetapa:subetapa_id(nome)')
+    .select('*, aluno:aluno_id(nome_completo, cpf), turma:turma_id(nome, codigo_inep, turnos, tipos_turma, dias_funcionamento), etapa:etapa_ensino_id(etapa_nome, etapa_tipo), subetapa:subetapa_id(nome)')
     .eq('id', id)
 
   if (schoolId) query = query.eq('school_id', schoolId)
@@ -160,46 +220,6 @@ function codigoTransporteResponsavel(v: unknown): string {
   if (s === '2' || s === 'Municipal') return '2'
   if (s === '3' || s === 'Estadual') return '3'
   return '1'
-}
-
-type CategoriaTurma = 'curricular' | 'aee' | 'complementar' | 'outra'
-
-function classificarTurma(tiposTurma: unknown): CategoriaTurma {
-  const lista = Array.isArray(tiposTurma) ? tiposTurma.map(String) : tiposTurma ? [String(tiposTurma)] : []
-  const rotulos = lista.map((r) => r.toLowerCase())
-  if (rotulos.some((r) => r.includes('curricular'))) return 'curricular'
-  if (rotulos.some((r) => r.includes('aee') || r.includes('atendimento educacional'))) return 'aee'
-  if (rotulos.some((r) => r.includes('complementar'))) return 'complementar'
-  return 'outra'
-}
-
-function nomesTurnos(turnos: unknown): string[] {
-  if (!Array.isArray(turnos)) return []
-  return turnos
-    .map((t) => {
-      if (typeof t === 'string') return t
-      if (t && typeof t === 'object') return String((t as any).turno || '')
-      return ''
-    })
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean)
-}
-
-function listaDias(dias: unknown): string[] {
-  if (!Array.isArray(dias)) return []
-  return dias.map(String).map((s) => s.trim().toLowerCase()).filter(Boolean)
-}
-
-// 'Integral' ocupa o dia todo: conflita com qualquer outro turno no mesmo dia.
-function turnosConflitam(a: string[], b: string[]): boolean {
-  if (a.length === 0 || b.length === 0) return false
-  if (a.includes('integral') || b.includes('integral')) return true
-  return a.some((t) => b.includes(t))
-}
-
-function diasSobrepostos(a: string[], b: string[]): string[] {
-  const setB = new Set(b)
-  return a.filter((d) => setB.has(d))
 }
 
 async function validarRegraGeralMatricula(args: {
@@ -237,6 +257,11 @@ async function validarRegraGeralMatricula(args: {
   const novosTurnos = nomesTurnos((novaTurma as any).turnos)
   const novosDias = listaDias((novaTurma as any).dias_funcionamento)
 
+  if (novosTurnos.length === 0) {
+    const nome = (novaTurma as any).nome || 'selecionada'
+    throw new Error(`A turma ${nome} está sem turno cadastrado. Corrija o turno da turma antes de matricular.`)
+  }
+
   for (const m of (existentes as any[])) {
     const t = m.turmas
     if (!t) continue
@@ -253,11 +278,17 @@ async function validarRegraGeralMatricula(args: {
       throw new Error(`Este aluno já possui uma matrícula ativa em turma Curricular (${nomeExistente})`)
     }
 
-    // 2. Conflito de turno/dia (vale para qualquer combinação de tipos)
-    const diasEmComum = diasSobrepostos(novosDias, listaDias(t.dias_funcionamento))
-    if (diasEmComum.length > 0 && turnosConflitam(novosTurnos, nomesTurnos(t.turnos))) {
-      throw new Error(`Conflito de turno/dia com a turma ${nomeExistente}, já matriculada`)
+    const turnosExistentes = nomesTurnos(t.turnos)
+    if (turnosExistentes.length === 0) {
+      throw new Error(`A turma ${nomeExistente} está sem turno cadastrado. Corrija o turno da turma antes de matricular.`)
     }
+
+    // 2. Conflito de turno/dia (vale para qualquer combinação de tipos)
+    const conflito = descreverConflito(
+      { nome: (novaTurma as any).nome, turnos: novosTurnos, dias: novosDias },
+      { nome: nomeExistente, turnos: turnosExistentes, dias: listaDias(t.dias_funcionamento) }
+    )
+    if (conflito) throw new Error(conflito)
   }
 }
 
@@ -268,7 +299,7 @@ export async function createMatricula(data: {
   aluno_id: string
   ano_letivo_id: string
   turma_id: string
-  etapa_ensino_id: string
+  etapa_ensino_id: string | null
   subetapa_id?: string | null
   data_matricula: string
   forma_ingresso: string
@@ -291,7 +322,7 @@ export async function createMatricula(data: {
   // divergente antes da resolução do vínculo.
   const { data: turma, error: turmaError } = await supabase
     .from('turmas')
-    .select('id, school_id, ano_letivo_id')
+    .select('id, school_id, ano_letivo_id, tipos_turma')
     .eq('id', data.turma_id)
     .maybeSingle()
 
@@ -309,6 +340,12 @@ export async function createMatricula(data: {
   }
 
   const schoolId = turma.school_id
+  const etapaObrigatoria = exigeEtapa((turma as any).tipos_turma)
+  if (etapaObrigatoria && !data.etapa_ensino_id) {
+    throw new Error('Selecione a etapa de ensino')
+  }
+  const etapaEnsinoId = etapaObrigatoria ? data.etapa_ensino_id : null
+  const subetapaId = etapaObrigatoria ? data.subetapa_id || null : null
 
   // Código sequencial de matrícula por escola (max+1; UNIQUE protege concorrência)
   const { data: ultimo } = await supabase
@@ -327,8 +364,8 @@ export async function createMatricula(data: {
       aluno_id: data.aluno_id,
       ano_letivo_id: data.ano_letivo_id,
       turma_id: data.turma_id,
-      etapa_ensino_id: data.etapa_ensino_id,
-      subetapa_id: data.subetapa_id || null,
+      etapa_ensino_id: etapaEnsinoId,
+      subetapa_id: subetapaId,
       data_matricula: data.data_matricula,
       codigo_matricula: proximoCodigo,
       forma_ingresso: data.forma_ingresso,
@@ -375,7 +412,7 @@ export async function createMatricula(data: {
 export async function updateMatricula(id: string, data: {
   data_matricula?: string
   turma_id?: string
-  etapa_ensino_id?: string
+  etapa_ensino_id?: string | null
   subetapa_id?: string | null
   forma_ingresso?: string
   escolarizacao_externa?: string
@@ -391,11 +428,35 @@ export async function updateMatricula(id: string, data: {
     .eq('id', id)
     .maybeSingle()
 
+  if (!anterior) throw new Error('Matrícula não encontrada')
+
+  const turmaAlvoId = data.turma_id || anterior.turma_id
+  const { data: turmaAlvo, error: erroTurmaAlvo } = await supabase
+    .from('turmas')
+    .select('id, tipos_turma')
+    .eq('id', turmaAlvoId)
+    .maybeSingle()
+  if (erroTurmaAlvo) throw erroTurmaAlvo
+  if (!turmaAlvo) throw new Error('Turma não encontrada')
+
+  const etapaObrigatoria = exigeEtapa(turmaAlvo.tipos_turma)
+  const etapaInformada = data.etapa_ensino_id !== undefined
+    ? data.etapa_ensino_id
+    : anterior.etapa_ensino_id
+  if (etapaObrigatoria && !etapaInformada) {
+    throw new Error('Selecione a etapa de ensino')
+  }
+  const etapaEnsinoId = etapaObrigatoria ? etapaInformada : null
+  const subetapaInformada = data.subetapa_id !== undefined
+    ? data.subetapa_id
+    : anterior.subetapa_id
+  const subetapaId = etapaObrigatoria ? subetapaInformada || null : null
+
   // Troca de turma no Editar também respeita a Regra Geral (ignora o próprio vínculo)
-  if (data.turma_id && anterior && data.turma_id !== (anterior as any).turma_id) {
+  if (data.turma_id && data.turma_id !== anterior.turma_id) {
     await validarRegraGeralMatricula({
-      aluno_id: (anterior as any).aluno_id,
-      ano_letivo_id: (anterior as any).ano_letivo_id,
+      aluno_id: anterior.aluno_id,
+      ano_letivo_id: anterior.ano_letivo_id,
       turma_id: data.turma_id,
       ignoreMatriculaId: id,
     })
@@ -405,6 +466,8 @@ export async function updateMatricula(id: string, data: {
     .from('academico_matriculas')
     .update({
       ...data,
+      etapa_ensino_id: etapaEnsinoId,
+      subetapa_id: subetapaId,
       ...(data.escolarizacao_externa !== undefined
         ? { escolarizacao_externa: codigoEscolarizacaoExterna(data.escolarizacao_externa) }
         : {}),
@@ -438,6 +501,17 @@ export async function deleteMatricula(id: string, pessoaId: string) {
 
   if (!anterior) throw new Error('Matrícula não encontrada')
 
+  const { data: plano } = await supabase
+    .from('faturamento_planos')
+    .select('*, mensalidades:faturamento_mensalidades(*)')
+    .eq('matricula_id', id)
+    .maybeSingle()
+
+  const mensalidadesDoPlano = ((plano as any)?.mensalidades || []) as any[]
+  if (mensalidadesDoPlano.some((m) => m.situacao === 'pago')) {
+    throw new Error('Não é possível excluir: este vínculo possui mensalidades pagas. Cancele ou ajuste o plano no Faturamento antes de excluir.')
+  }
+
   const { error } = await supabase
     .from('academico_matriculas')
     .delete()
@@ -452,7 +526,8 @@ export async function deleteMatricula(id: string, pessoaId: string) {
   }
 
   const info = await dadosMatricula(id).catch(() => ({ aluno_nome: null, school_id: null }))
-  await registrarMatricula('excluir', 'academico_matriculas', id, pessoaId, (anterior as any).school_id || info.school_id, info.aluno_nome || null, anterior, null)
+  const snapshot = plano ? { ...anterior, plano_cobranca: plano } : anterior
+  await registrarMatricula('excluir', 'academico_matriculas', id, pessoaId, (anterior as any).school_id || info.school_id, info.aluno_nome || null, snapshot, null)
 }
 
 // ------- Movimentações -------
@@ -628,7 +703,7 @@ export async function getAlunos(schoolId: string | null) {
 export async function getTurmasAtivas(schoolId: string | null, anoLetivoId: string) {
   let query = supabase
     .from('turmas')
-    .select('id, nome, codigo_inep, turnos, tipos_turma, etapa_ensino_id, etapas_ensino_ids, multietapa')
+    .select('id, nome, codigo_inep, turnos, tipos_turma, dias_funcionamento, etapa_ensino_id, etapas_ensino_ids, multietapa')
     .eq('ano_letivo_id', anoLetivoId)
     .eq('ativo', true)
     .order('nome')

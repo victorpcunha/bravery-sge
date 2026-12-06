@@ -56,6 +56,7 @@ export function PlanoDialog({
   const [mesIni, setMesIni] = useState('1')
   const [mesFim, setMesFim] = useState('12')
   const [respId, setRespId] = useState('__none__')
+  const [erroValor, setErroValor] = useState('')
   const [responsaveis, setResponsaveis] = useState<{ id: string; nome_completo: string; principal: boolean }[]>([])
   const [saving, setSaving] = useState(false)
 
@@ -86,10 +87,16 @@ export function PlanoDialog({
   }, [open, matriculaId])
 
   const handleSalvar = async () => {
+    const valorNumerico = Number(valor)
+    if (!(valorNumerico > 0)) {
+      setErroValor('Informe um valor maior que zero')
+      return
+    }
+    setErroValor('')
     setSaving(true)
     try {
       const payload = {
-        valor_mensalidade: Number(valor),
+        valor_mensalidade: valorNumerico,
         dia_vencimento: Number(dia),
         mes_inicial: Number(mesIni),
         mes_final: Number(mesFim),
@@ -104,7 +111,11 @@ export function PlanoDialog({
       }
       onDone()
       load()
-    } catch (e: any) { toast.error(e.message || 'Erro ao salvar plano') }
+    } catch (e: any) {
+      const mensagem = e.message || 'Erro ao salvar plano'
+      if (mensagem === 'Informe um valor maior que zero') setErroValor(mensagem)
+      toast.error(mensagem)
+    }
     finally { setSaving(false) }
   }
 
@@ -169,7 +180,16 @@ export function PlanoDialog({
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                       <div className="space-y-1.5">
                         <Label className="text-[14px] font-medium">Valor (R$) *</Label>
-                        <Input type="number" step="0.01" min="0" value={valor} onChange={e => setValor(e.target.value)} aria-required="true" />
+                        <Input
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          value={valor}
+                          onChange={e => { setValor(e.target.value); if (erroValor) setErroValor('') }}
+                          aria-required="true"
+                          aria-invalid={!!erroValor}
+                        />
+                        {erroValor && <p role="alert" className="text-[13px] text-destructive">{erroValor}</p>}
                       </div>
                       <div className="space-y-1.5">
                         <Label className="text-[14px] font-medium">Vencimento *</Label>

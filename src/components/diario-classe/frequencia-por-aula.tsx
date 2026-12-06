@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
+import { StatusBadge } from '@/components/feedback/status-badge'
 import { Check, X, AlertTriangle, Info, Users } from 'lucide-react'
 import SeletorMes from './seletor-mes'
 import ListaPresencaMobile, { type AlunoPresencaRow } from './lista-presenca-mobile'
@@ -251,7 +252,7 @@ export default function FrequenciaPorAula({ turmaId, alunos, disciplinas, readOn
   const aulaAtual = aulasFlat.find(a => chaveAula(a) === aulaSel) ?? null
 
   const rotuloAula = (a: AulaQuadro) =>
-    `${formatarDataCurta(a.data)} · Aula ${a.numero_aula}ª · ${a.horario_inicial}`
+    `${formatarDataCurta(a.data)} · Aula ${a.numero_aula}ª${a.origem === 'extra' ? ' (extra)' : ''} · ${a.horario_inicial}`
 
   const periodoAlunoAula = (aluno: (typeof alunosVisiveis)[number], dataAula: string): string | null => {
     if (aluno.data_matricula && dataAula < aluno.data_matricula) return 'Aluno ainda não matriculado nesta data'
@@ -415,6 +416,11 @@ export default function FrequenciaPorAula({ turmaId, alunos, disciplinas, readOn
                         >
                           <div className="text-[11px] font-semibold">Aula {aula.numero_aula}ª</div>
                           <div className="text-[10px]">{aula.horario_inicial}</div>
+                          {aula.origem === 'extra' && (
+                            <StatusBadge status="info" className="mt-0.5 px-1 py-0 text-[9px]">
+                              Extra
+                            </StatusBadge>
+                          )}
                           {!isFuture && (
                             <div className="flex justify-center mt-0.5">
                               <Popover

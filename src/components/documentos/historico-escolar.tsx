@@ -190,7 +190,7 @@ function BlocoAno({ ano }: { ano: AnoHistorico }) {
       />
       <LinhaCampos
         campos={[
-          { label: 'Etapa de Ensino', value: ano.etapa || '—', flex: 1.4 },
+          { label: 'Etapa de Ensino', value: ano.etapa || 'Não Aplicável', flex: 1.4 },
           ...(ano.turma ? [{ label: 'Turma', value: ano.turma }] : []),
         ]}
       />

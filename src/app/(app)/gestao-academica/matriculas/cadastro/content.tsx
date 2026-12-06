@@ -31,16 +31,32 @@ import { StatusBadge } from '@/components/feedback/status-badge'
 import { EmptyState } from '@/components/ui/empty-state'
 import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
 import {
-  getMatricula, createMatricula, updateMatricula, deleteMatricula,
-  getMovimentacoes, salvarMovimentacoes,
+  getMatricula, deleteMatricula,
+  getMovimentacoes, salvarMovimentacoes, getVinculosAtivosAluno,
   getAlunos, getTurmasAtivas, getEtapasDaTurma, getSubetapasDaEtapa,
   getEtapaById, getSubetapaById,
   getAnoLetivoAtivo, getNomesReferenciaMovimentacoes,
   type Movimentacao,
 } from '@/lib/actions/matriculas'
+import { ResumoVinculosAluno } from '@/components/matriculas/resumo-vinculos-aluno'
+import { PlanoCobrancaCard } from '@/components/matriculas/plano-cobranca-card'
 import { labelTipoMovimentacao, variantTipoMovimentacao } from '@/lib/situacoes-matricula'
+import {
+  descreverConflito,
+  exigeEtapa,
+  permitePlanoIndividual,
+  validarPlanoMatricula,
+  type PlanoCobrancaInput,
+  type VinculoAtivoAluno,
+} from '@/lib/matriculas-regras'
 import { useTabActive } from '@/lib/tab-params'
-import { tratarSaidaMatricula } from '@/lib/actions/faturamento'
+import {
+  getPlanoPorMatricula,
+  getResponsaveisDoAluno,
+  tratarSaidaMatricula,
+  type PlanoDetalhado,
+} from '@/lib/actions/faturamento'
+import { salvarMatriculaComPlano } from '@/lib/actions/matriculas-plano'
 
 const TIPOS_SAIDA_FATURAMENTO = ['Transferencia', 'Desistencia', 'Obito']
 
@@ -128,8 +144,22 @@ const FORM_INICIAL = {
   veiculo_aqua_5: false, veiculo_aqua_15: false, veiculo_aqua_35: false, veiculo_aqua_mais: false,
 }
 
-const MOV_FORM_INICIAL = {
-  data_movimentacao: '',
+function planoInicial(anoLetivo?: any): PlanoCobrancaInput {
+  const inicio = String(anoLetivo?.data_inicio || '').slice(0, 10)
+  const termino = String(anoLetivo?.data_termino || '').slice(0, 10)
+  const mesInicio = Number(inicio.split('-')[1]) || 1
+  const mesTermino = Number(termino.split('-')[1]) || 12
+  return {
+    configurar: false,
+    valor_mensalidade: 0,
+    dia_vencimento: 10,
+    mes_inicial: mesInicio >= 1 && mesInicio <= 12 ? mesInicio : 1,
+    mes_final: mesTermino >= mesInicio && mesTermino <= 12 ? mesTermino : 12,
+    responsavel_id: '',
+  }
+}
+
+const MOV_FORM_INICIAL = {  data_movimentacao: '',
   nova_etapa_id: '',
   nova_turma_id: '',
   turma_destino_id: '',
@@ -166,6 +196,13 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
   // Form principal
   const [form, setForm] = useState(FORM_INICIAL)
 
+  // Vínculos ativos do aluno no ano letivo (resumo + conflitos)
+  const [vinculos, setVinculos] = useState<VinculoAtivoAluno[]>([])
+  const [plano, setPlano] = useState<PlanoCobrancaInput>(planoInicial())
+  const [planoExistente, setPlanoExistente] = useState<PlanoDetalhado | null>(null)
+  const [planoErrors, setPlanoErrors] = useState<Partial<Record<keyof PlanoCobrancaInput, string>>>({})
+  const [responsaveis, setResponsaveis] = useState<Array<{ id: string; nome_completo: string; principal: boolean }>>([])
+
   // Movimentações (estado pendente)
   const [movimentacoes, setMovimentacoes] = useState<any[]>([])
   const [movSalvas, setMovSalvas] = useState(false)
@@ -195,6 +232,8 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
   // Exclusão do vínculo (apenas edição)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const podeExcluirMatricula = pode.excluir('gestao-academica.matriculas')
+  const podeVisualizarFaturamento = pode.visualizar('faturamento.cobrancas')
+  const podeEditarFaturamento = pode.editar('faturamento.cobrancas')
 
   const handleDeleteMatricula = async () => {
     if (!editId) return
@@ -217,6 +256,11 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
   const resetCreateForm = useCallback(() => {
     setForm({ ...FORM_INICIAL, data_matricula: hojeLocalIso() })
     setMatricula(null)
+    setVinculos([])
+    setPlano(planoInicial())
+    setPlanoExistente(null)
+    setPlanoErrors({})
+    setResponsaveis([])
     setMovimentacoes([])
     setMovSalvas(false)
     setNomesMov({ etapas: {}, turmas: {} })
@@ -246,6 +290,27 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
     if (!authLoading && !user) router.push('/login')
   }, [user, authLoading, router])
 
+  useEffect(() => {
+    if (!form.aluno_id) {
+      setResponsaveis([])
+      return
+    }
+    let ativo = true
+    getResponsaveisDoAluno(form.aluno_id)
+      .then((lista) => {
+        if (!ativo) return
+        setResponsaveis(lista)
+        setPlano((p) => p.responsavel_id
+          ? p
+          : { ...p, responsavel_id: lista.find((r) => r.principal)?.id || lista[0]?.id || '' }
+        )
+      })
+      .catch(() => {
+        if (ativo) setResponsaveis([])
+      })
+    return () => { ativo = false }
+  }, [form.aluno_id])
+
   const loadInitial = async () => {
     try {
       const [ativo, alunosList] = await Promise.all([
@@ -258,6 +323,7 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
       if (ativo) {
         const turmasDoAno = await getTurmasAtivas(effectiveSchoolId, ativo.id)
         setTurmas(turmasDoAno)
+        setPlano(planoInicial(ativo))
         setForm(p => ({ ...p, data_matricula: hojeLocalIso() }))
       }
 
@@ -316,12 +382,27 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
         }, ...prev]
       })
 
-      const [movs, etapas] = await Promise.all([
+      const [movs, etapas, planoAtual, listaResponsaveis] = await Promise.all([
         getMovimentacoes(id),
         getEtapasDaTurma(m.turma_id),
+        getPlanoPorMatricula(id),
+        getResponsaveisDoAluno(m.aluno_id),
       ])
       setMovimentacoes(movs)
       setMovSalvas(movs.length > 0)
+      setPlanoExistente(planoAtual)
+      setResponsaveis(listaResponsaveis)
+      setPlano(planoAtual
+        ? {
+            configurar: true,
+            valor_mensalidade: planoAtual.valor_mensalidade,
+            dia_vencimento: planoAtual.dia_vencimento,
+            mes_inicial: planoAtual.mes_inicial,
+            mes_final: planoAtual.mes_final,
+            responsavel_id: planoAtual.responsavel_id || '',
+          }
+        : planoInicial(ativo)
+      )
       setEtapasDisponiveis(etapas)
 
       // Garante que a etapa gravada apareça no Select mesmo se estiver fora
@@ -360,6 +441,31 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
     loadInitial()
   }, [user, effectiveSchoolId])
 
+  useEffect(() => {
+    let cancelado = false
+    setVinculos([])
+    if (!form.aluno_id || !anoLetivo?.id) return
+
+    getVinculosAtivosAluno(
+      form.aluno_id,
+      anoLetivo.id,
+      isEditing ? editId : undefined
+    )
+      .then((lista) => { if (!cancelado) setVinculos(lista) })
+      .catch(() => { if (!cancelado) setVinculos([]) })
+
+    return () => { cancelado = true }
+  }, [form.aluno_id, anoLetivo?.id, isEditing, editId])
+
+  const handleAlunoChange = (alunoId: string) => {
+    setForm(p => ({ ...p, aluno_id: alunoId }))
+    if (!isEditing) {
+      setPlano(planoInicial(anoLetivo))
+      setPlanoExistente(null)
+      setPlanoErrors({})
+    }
+  }
+
   const handleTurmaChange = async (turmaId: string) => {
     const turmaSelecionada = turmas.find((t: any) => t.id === turmaId)
     setForm(p => ({ ...p, turma_id: turmaId, etapa_ensino_id: '', subetapa_id: '' }))
@@ -367,6 +473,7 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
     setSubetapasDisponiveis([])
 
     if (!turmaId) return
+    if (!exigeEtapa(turmaSelecionada?.tipos_turma)) return
 
     const etapas = await getEtapasDaTurma(turmaId)
     let listaEtapas = etapas
@@ -568,13 +675,67 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
     setMovimentacoes(prev => prev.filter(m => m.id !== id))
   }
 
+  const turmaSelecionada = turmas.find((t: any) => t.id === form.turma_id)
+  const etapaObrigatoria = exigeEtapa(turmaSelecionada?.tipos_turma)
+  const planoVisivel = podeVisualizarFaturamento && permitePlanoIndividual(turmaSelecionada?.tipos_turma)
+
+  const conflitoSelecionado = (() => {
+    if (!turmaSelecionada) return null
+    for (const vinculo of vinculos) {
+      const conflito = descreverConflito(
+        {
+          nome: turmaSelecionada.nome,
+          turnos: turmaSelecionada.turnos,
+          dias: turmaSelecionada.dias_funcionamento,
+        },
+        {
+          nome: vinculo.turmaNome,
+          turnos: vinculo.turnos,
+          dias: vinculo.dias,
+        }
+      )
+      if (conflito) return conflito
+    }
+    return null
+  })()
+
+  const recarregarVinculos = async () => {
+    if (!form.aluno_id || !anoLetivo?.id) return
+    try {
+      const lista = await getVinculosAtivosAluno(
+        form.aluno_id,
+        anoLetivo.id,
+        isEditing ? editId : undefined
+      )
+      setVinculos(lista)
+    } catch {
+      // A validação do servidor continua sendo a barreira final.
+    }
+  }
+
+  const validarPlanoForm = () => {
+    if (!planoVisivel || !podeEditarFaturamento || !plano.configurar) {
+      setPlanoErrors({})
+      return true
+    }
+    const erros = validarPlanoMatricula(plano, anoLetivo?.data_inicio || null, { exigirResponsavel: true })
+    setPlanoErrors(erros)
+    if (Object.keys(erros).length > 0) {
+      toast.error('Revise os dados do plano de cobrança')
+      return false
+    }
+    return true
+  }
+
   // Salvar
-  const handleSave = async () => {
+  const handleSave = async (continuar = false) => {
     if (!form.aluno_id) { toast.error('Selecione o aluno'); return }
     if (!form.data_matricula) { toast.error('Informe a data de matrícula'); return }
     if (!form.turma_id) { toast.error('Selecione a turma'); return }
-    if (!form.etapa_ensino_id) { toast.error('Selecione a etapa de ensino'); return }
+    if (etapaObrigatoria && !form.etapa_ensino_id) { toast.error('Selecione a etapa de ensino'); return }
+    if (conflitoSelecionado) { toast.error(conflitoSelecionado); return }
     if (!effectiveSchoolId) { toast.error('Escola não selecionada'); return }
+    if (!validarPlanoForm()) return
 
     setSaving(true)
     try {
@@ -593,19 +754,29 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
         veiculo_aqua_35: form.veiculo_aqua_35, veiculo_aqua_mais: form.veiculo_aqua_mais,
       }
 
-      if (isEditing && editId) {
-        await updateMatricula(editId, {
-          data_matricula: form.data_matricula,
-          turma_id: form.turma_id,
-          etapa_ensino_id: form.etapa_ensino_id,
-          subetapa_id: form.subetapa_id || null,
-          forma_ingresso: form.forma_ingresso,
-          escolarizacao_externa: form.escolarizacao_externa,
-          observacoes: form.observacoes || null,
-          transporte_responsavel: form.transporte_responsavel,
-          ...newFields,
-        }, pessoaId)
+      const matriculaPayload = {
+        school_id: effectiveSchoolId,
+        aluno_id: form.aluno_id,
+        ano_letivo_id: anoLetivo?.id || '',
+        turma_id: form.turma_id,
+        etapa_ensino_id: etapaObrigatoria ? form.etapa_ensino_id : null,
+        subetapa_id: etapaObrigatoria ? form.subetapa_id || null : null,
+        data_matricula: form.data_matricula,
+        forma_ingresso: form.forma_ingresso,
+        escolarizacao_externa: form.escolarizacao_externa,
+        observacoes: form.observacoes || null,
+        transporte_responsavel: form.transporte_responsavel,
+        ...newFields,
+      }
 
+      const resultado = await salvarMatriculaComPlano({
+        modo: isEditing ? 'editar' : 'criar',
+        matriculaId: editId || undefined,
+        matricula: matriculaPayload,
+        plano: planoVisivel && podeEditarFaturamento ? plano : undefined,
+      }, pessoaId)
+
+      if (isEditing && editId) {
         // Salvar movimentações
         if (movimentacoes.length > 0) {
           await salvarMovimentacoes(
@@ -635,28 +806,19 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
           }
         }
 
+        setPlanoExistente(resultado.plano)
+        await recarregarVinculos()
+        if (resultado.aviso) {
+          toast.warning(resultado.aviso)
+          return
+        }
         toast.success('Matrícula atualizada')
       } else {
-        const nova = await createMatricula({
-          school_id: effectiveSchoolId,
-          aluno_id: form.aluno_id,
-          ano_letivo_id: anoLetivo?.id || '',
-          turma_id: form.turma_id,
-          etapa_ensino_id: form.etapa_ensino_id,
-          subetapa_id: form.subetapa_id || null,
-          data_matricula: form.data_matricula,
-          forma_ingresso: form.forma_ingresso,
-          escolarizacao_externa: form.escolarizacao_externa,
-          observacoes: form.observacoes || null,
-          transporte_responsavel: form.transporte_responsavel,
-          ...newFields,
-        }, pessoaId)
-
         // Salvar movimentações (se houver)
         if (movimentacoes.length > 0) {
           await salvarMovimentacoes(
             pessoaId || '',
-            (nova as any).id,
+            resultado.matriculaId,
             movimentacoes.map(m => ({
               tipo: m.tipo,
               data_movimentacao: m.data_movimentacao,
@@ -667,6 +829,22 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
           )
         }
 
+        if (resultado.aviso) {
+          toast.warning(resultado.aviso)
+          const params = new URLSearchParams({ id: resultado.matriculaId })
+          if (isSuperAdmin && effectiveSchoolId) params.set('escola', effectiveSchoolId)
+          router.push(`/gestao-academica/matriculas/cadastro?${params.toString()}`)
+          return
+        }
+
+        if (continuar) {
+          resetCreateForm()
+          setPlano(planoInicial(anoLetivo))
+          toast.success('Matrícula criada com sucesso')
+          return
+        }
+
+        await recarregarVinculos()
         toast.success('Matrícula criada com sucesso')
       }
 
@@ -768,7 +946,7 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
             </div>
             <div className="flex-1 min-w-[220px]">
               <Label className="text-xs text-muted-foreground mb-1 block">Aluno <span className="text-destructive">*</span></Label>
-              <Select value={form.aluno_id} onValueChange={v => setForm(p => ({ ...p, aluno_id: v }))} disabled={isEditing}>
+              <Select value={form.aluno_id} onValueChange={handleAlunoChange} disabled={isEditing}>
                 <SelectTrigger className="h-9 border-border">
                   <SelectValue placeholder="Selecione" />
                 </SelectTrigger>
@@ -808,11 +986,11 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <Label className="text-xs text-muted-foreground mb-1 block">Etapa de Ensino <span className="text-destructive">*</span></Label>
+              <Label className="text-xs text-muted-foreground mb-1 block">Etapa de Ensino {etapaObrigatoria && <span className="text-destructive">*</span>}</Label>
               <Select value={form.etapa_ensino_id} onValueChange={handleEtapaChange}
-                disabled={!turmas.find((t: any) => t.id === form.turma_id)?.multietapa}>
+                disabled={!etapaObrigatoria || !turmaSelecionada?.multietapa}>
                 <SelectTrigger className="h-9 border-border">
-                  <SelectValue placeholder="Selecione" />
+                  <SelectValue placeholder={!etapaObrigatoria ? 'Não Aplicável' : 'Selecione'} />
                 </SelectTrigger>
                 <SelectContent>
                   {etapasDisponiveis.map((e: any) => (
@@ -824,9 +1002,9 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
             <div>
               <Label className="text-xs text-muted-foreground mb-1 block">Subetapa</Label>
               <Select value={form.subetapa_id} onValueChange={v => setForm(p => ({ ...p, subetapa_id: v }))}
-                disabled={!turmas.find((t: any) => t.id === form.turma_id)?.multietapa || subetapasDisponiveis.length === 0}>
+                disabled={!etapaObrigatoria || !turmaSelecionada?.multietapa || subetapasDisponiveis.length === 0}>
                 <SelectTrigger className="h-9 border-border">
-                  <SelectValue placeholder={subetapasDisponiveis.length === 0 ? 'Não aplicável' : 'Selecione'} />
+                  <SelectValue placeholder={!etapaObrigatoria ? 'Não Aplicável' : subetapasDisponiveis.length === 0 ? 'Não aplicável' : 'Selecione'} />
                 </SelectTrigger>
                 <SelectContent>
                   {subetapasDisponiveis.map((s: any) => (
@@ -880,6 +1058,24 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
             />
           </div>
         </FormCard>
+
+        {planoVisivel && (
+          <PlanoCobrancaCard
+            alunoId={form.aluno_id}
+            matriculaId={editId}
+            anoLetivoId={anoLetivo?.id || ''}
+            tipoTurma={turmaSelecionada?.tipos_turma}
+            readOnly={!podeEditarFaturamento}
+            value={plano}
+            onChange={setPlano}
+            planoExistente={planoExistente}
+            onRemover={() => setPlanoExistente(null)}
+            responsaveis={responsaveis}
+            errors={planoErrors}
+          />
+        )}
+
+        <ResumoVinculosAluno vinculos={vinculos} conflito={conflitoSelecionado} />
 
         {/* Transporte Escolar */}
         <FormCard title="Transporte Escolar" description="Configurações de transporte escolar do aluno">
@@ -1089,12 +1285,24 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
       </div>
 
       {/* Rodapé padrão: Cancelar + Salvar */}
-      <div className="sticky bottom-0 z-10 -mx-4 px-4 py-3 bg-background/95 backdrop-blur border-t border-border flex justify-end gap-3">
+      <div className="sticky bottom-0 z-10 -mx-4 px-4 py-3 bg-background/95 backdrop-blur border-t border-border flex flex-wrap justify-end gap-3">
         <Button variant="outline" size="lg" className="h-11 min-w-[120px]" onClick={() => router.push('/gestao-academica/matriculas')} disabled={saving}>
           <X className="h-4 w-4 mr-1.5" />
           Cancelar
         </Button>
-        <Button size="lg" className="h-11 min-w-[140px] shadow-md" onClick={handleSave} disabled={saving}>
+        {!isEditing && (
+          <Button
+            variant="outline"
+            size="lg"
+            className="h-11 min-w-[170px]"
+            onClick={() => handleSave(true)}
+            disabled={saving || !!conflitoSelecionado}
+          >
+            <Save className="h-4 w-4 mr-1.5" />
+            Salvar e continuar
+          </Button>
+        )}
+        <Button size="lg" className="h-11 min-w-[140px] shadow-md" onClick={() => handleSave()} disabled={saving || !!conflitoSelecionado}>
           <Save className="h-4 w-4 mr-1.5" />
           {saving ? 'Salvando...' : 'Salvar'}
         </Button>

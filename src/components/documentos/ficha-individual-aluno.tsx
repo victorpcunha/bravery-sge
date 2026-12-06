@@ -351,7 +351,7 @@ export function FichaIndividualAluno({
                 { label: 'Data de Matrícula', value: formatarData(matricula.data_matricula), flex: 2 },
               ]}
             />
-            <LinhaCampos campos={[{ label: 'Etapa de Ensino', value: matricula.etapa_nome || '—' }]} />
+            <LinhaCampos campos={[{ label: 'Etapa de Ensino', value: matricula.etapa_nome || 'Não Aplicável' }]} />
             <LinhaCampos
               campos={[
                 { label: 'Turma', value: matricula.turma_nome },

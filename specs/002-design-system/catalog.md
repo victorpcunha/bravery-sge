@@ -193,7 +193,7 @@ Key points:
 
 ### shadcn/ui (base, inalterados)
 
-Button, Card, Table, Dialog, AlertDialog, Badge, Input, Select, Textarea, Checkbox, RadioGroup, DropdownMenu, Tooltip, Tabs, Separator, ScrollArea, Progress, Skeleton, Sheet, Popover, Label, Calendar, DatePicker
+Button, Card, Table, Dialog, AlertDialog, Badge, Input, Select, Textarea, Checkbox, RadioGroup, DropdownMenu, Tooltip, Tabs, Separator, ScrollArea, Progress, Skeleton, Sheet, Popover, Label, Calendar, DatePicker, TimePicker
 
 ## Props Reference
 

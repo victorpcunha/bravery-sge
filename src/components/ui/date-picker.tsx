@@ -23,12 +23,6 @@ interface DatePickerProps {
 const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
 const DAYS_WEEK = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"]
 
-function parseISOLocal(iso: string): Date {
-  const parts = iso.split('-')
-  if (parts.length !== 3) return new Date(iso)
-  return new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), 12, 0, 0)
-}
-
 const sizeStyles = {
   sm: {
     label: 'text-[11px] font-medium mb-1',
@@ -70,22 +64,31 @@ export function DatePicker({
   const [open, setOpen] = React.useState(false)
 
   React.useEffect(() => {
-    if (value) {
-      // Parse YYYY-MM-DD manually to avoid timezone issues
-      const parts = value.split('-')
-      if (parts.length === 3) {
-        const year = parseInt(parts[0], 10)
-        const month = parseInt(parts[1], 10) - 1
-        const day = parseInt(parts[2], 10)
-        
-        const d = new Date(year, month, day, 12, 0, 0)
-        if (isValid(d)) {
-          setDate(d)
-          setCurrentMonth(d)
-          setInputValue(format(d, "dd/MM/yyyy"))
-        }
+    if (!value) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setDate(undefined)
+      setInputValue("")
+      return
+    }
+
+    // Parse YYYY-MM-DD manually to avoid timezone issues
+    const parts = value.split('-')
+    if (parts.length === 3) {
+      const year = parseInt(parts[0], 10)
+      const month = parseInt(parts[1], 10) - 1
+      const day = parseInt(parts[2], 10)
+
+      const d = new Date(year, month, day, 12, 0, 0)
+      if (isValid(d)) {
+        setDate(d)
+        setCurrentMonth(d)
+        setInputValue(format(d, "dd/MM/yyyy"))
+        return
       }
     }
+
+    setDate(undefined)
+    setInputValue("")
   }, [value])
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -99,7 +102,13 @@ export function DatePicker({
     }
     
     setInputValue(val)
-    
+
+    if (val.length === 0) {
+      setDate(undefined)
+      onChange?.("")
+      return
+    }
+
     if (val.length === 10) {
       try {
         // Parse date manually to avoid timezone issues

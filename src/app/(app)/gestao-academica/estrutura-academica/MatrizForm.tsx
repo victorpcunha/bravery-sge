@@ -18,7 +18,7 @@ import { StatusBadge } from '@/components/feedback/status-badge'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { toast } from 'sonner'
-import { Plus, Pencil, Trash2, ShieldAlert, ChevronDown, ChevronRight } from 'lucide-react'
+import { BookOpen, Plus, Pencil, Trash2, ShieldAlert, ChevronDown, ChevronRight } from 'lucide-react'
 import { usePermissoes } from '@/hooks/use-permissoes'
 import { getEtapasEnsino } from '@/lib/actions/etapas-ensino'
 import {
@@ -27,17 +27,13 @@ import {
   createDisciplinaMatriz, updateDisciplinaMatriz, deleteDisciplinaMatriz,
   replicarDisciplinas, substituirHabilidades,
   getHabilidadesBNCCPorDisciplinaEtapa,
+  getCamposExperienciaAtivos, getObjetivosAprendizagemInfantil,
   getMetodosAvaliacao, getDisciplinas as getDisciplinasSistema,
-  type DisciplinaMatriz,
+  type CampoExperienciaOpcao,
 } from '@/lib/actions/matrizes'
 import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
-
-function formatDate(d: string) {
-  if (!d) return ''
-  const [y, m, day] = d.split('T')[0].split('-')
-  if (!y || !m || !day) return d
-  return `${day}/${m}/${y}`
-}
+import { ehEtapaInfantil } from '@/lib/campos-experiencia'
+import { CatalogoCamposExperienciaDialog } from '@/components/matrizes/catalogo-campos-experiencia-dialog'
 
 const TURNOS = ['Matutino', 'Vespertino', 'Integral', 'Noturno']
 const TIPOS_TURMA_OPTS = ['Regular', 'Integral']
@@ -102,7 +98,8 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
   const [savingDisc, setSavingDisc] = useState(false)
   const [discForm, setDiscForm] = useState({
     disciplina_id: '',
-    tipo_disciplina: 'base_comum' as string,
+    campo_experiencia_catalogo_id: '',
+    tipo_disciplina: 'base_comum' as 'base_comum' | 'parte_diversificada',
     nao_reprova_nota: false,
     nao_reprova_frequencia: false,
     carga_horaria_regular: 0,
@@ -111,12 +108,17 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
     carga_horaria_integral_habilitada: false,
   })
   const [bnccHabilidades, setBnccHabilidades] = useState<any[]>([])
+  const [carregandoObjetivos, setCarregandoObjetivos] = useState(false)
   const [selectedBncc, setSelectedBncc] = useState<Set<string>>(new Set())
   const [bnccSearch, setBnccSearch] = useState('')
   const [outrasHabilidades, setOutrasHabilidades] = useState<{ codigo: string; descricao: string }[]>([])
   const [novaOutraCodigo, setNovaOutraCodigo] = useState('')
   const [novaOutraDescricao, setNovaOutraDescricao] = useState('')
   const [disciplinasSistema, setDisciplinasSistema] = useState<any[]>([])
+  const [camposExperiencia, setCamposExperiencia] = useState<CampoExperienciaOpcao[]>([])
+  const [carregandoCatalogo, setCarregandoCatalogo] = useState(false)
+  const [catalogoAberto, setCatalogoAberto] = useState(false)
+  const [catalogoVersao, setCatalogoVersao] = useState(0)
 
   const [showReplicarDialog, setShowReplicarDialog] = useState(false)
   const [replicarOrigemId, setReplicarOrigemId] = useState('')
@@ -128,11 +130,55 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
   useEffect(() => { loadInitial() }, [schoolId])
   useEffect(() => { if (matrizId) loadMatriz() }, [matrizId])
 
-  // Recarregar BNCC quando a disciplina selecionada mudar no modal
-  const etapaTipoAtual = etapas.find((e: any) => e.id === form.etapa_ensino_id)?.etapa_tipo || ''
-  const anoEscolarMatriz = etapas.find((e: any) => e.id === form.etapa_ensino_id)?.etapa_nome?.match(/(\d+)º/)?.[1]
+  const etapaSelecionada = etapas.find((e: any) => e.id === form.etapa_ensino_id)
+  const etapaTipoAtual = etapaSelecionada?.etapa_tipo || ''
+  const ehInfantil = ehEtapaInfantil(etapaSelecionada)
+  const anoEscolarMatriz = etapaSelecionada?.etapa_nome?.match(/(\d+)º/)?.[1]
+  const campoSelecionado = camposExperiencia.find(
+    campo => campo.catalogo_id === discForm.campo_experiencia_catalogo_id
+  )
+  const campoSelecionadoOficialId = campoSelecionado?.campo_experiencia_id || ''
+  const camposUsadosNoPeriodo = new Set(
+    (disciplinasPorPeriodo[discPeriodoId] || [])
+      .filter(item => item.campo_experiencia_catalogo_id !== discForm.campo_experiencia_catalogo_id)
+      .map(item => item.campo_experiencia_catalogo_id)
+      .filter(Boolean)
+  )
+  const camposDisponiveis = camposExperiencia.filter(
+    campo => !camposUsadosNoPeriodo.has(campo.catalogo_id)
+  )
+  const regularConfigurado = form.tipo_turma.includes('Regular')
+  const integralConfigurado = form.tipo_turma.includes('Integral')
+
   useEffect(() => {
-    if (!showDiscModal) return
+    let ativo = true
+    void (async () => {
+      if (!schoolId || !form.ano_letivo_id) {
+        if (ativo) setCamposExperiencia([])
+        return
+      }
+
+      setCarregandoCatalogo(true)
+      try {
+        const campos = await getCamposExperienciaAtivos(schoolId, form.ano_letivo_id, pessoaId)
+        if (ativo) setCamposExperiencia(campos)
+      } catch (erro) {
+        if (!ativo) return
+        setCamposExperiencia([])
+        toast.error(erro instanceof Error ? erro.message : 'Erro ao carregar campos de experiência')
+      } finally {
+        if (ativo) setCarregandoCatalogo(false)
+      }
+    })()
+
+    return () => {
+      ativo = false
+    }
+  }, [schoolId, form.ano_letivo_id, pessoaId, catalogoVersao])
+
+  // Recarregar habilidades BNCC quando a disciplina selecionada mudar no modal
+  useEffect(() => {
+    if (!showDiscModal || ehInfantil) return
     if (!discForm.disciplina_id) { setBnccHabilidades([]); return }
     const nomeDisc = disciplinasSistema.find((d: any) => d.id === discForm.disciplina_id)?.nome || ''
     getHabilidadesBNCCPorDisciplinaEtapa(nomeDisc, etapaTipoAtual)
@@ -149,7 +195,38 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
         }
       })
       .catch(() => setBnccHabilidades([]))
-  }, [discForm.disciplina_id, showDiscModal])
+  }, [discForm.disciplina_id, showDiscModal, ehInfantil, etapaTipoAtual, anoEscolarMatriz, disciplinasSistema])
+
+  useEffect(() => {
+    let ativo = true
+    void (async () => {
+      if (!showDiscModal || !ehInfantil || !campoSelecionadoOficialId || !schoolId || !form.etapa_ensino_id) {
+        if (ehInfantil) setBnccHabilidades([])
+        return
+      }
+
+      setCarregandoObjetivos(true)
+      try {
+        const objetivos = await getObjetivosAprendizagemInfantil(
+          campoSelecionadoOficialId,
+          form.etapa_ensino_id,
+          schoolId,
+          pessoaId
+        )
+        if (ativo) setBnccHabilidades(objetivos)
+      } catch (erro) {
+        if (!ativo) return
+        setBnccHabilidades([])
+        toast.error(erro instanceof Error ? erro.message : 'Erro ao carregar objetivos de aprendizagem')
+      } finally {
+        if (ativo) setCarregandoObjetivos(false)
+      }
+    })()
+
+    return () => {
+      ativo = false
+    }
+  }, [showDiscModal, ehInfantil, campoSelecionadoOficialId, schoolId, form.etapa_ensino_id, pessoaId])
 
   async function loadInitial() {
     if (!schoolId) return
@@ -172,7 +249,7 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
   async function loadMatriz() {
     if (!matrizId) return
     try {
-      const m = await getMatriz(matrizId)
+      const m = await getMatriz(matrizId, pessoaId)
       if (!m) { toast.error('Matriz não encontrada'); return }
       setForm({
         descricao: m.descricao || '',
@@ -198,11 +275,11 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
           setSubetapas(await getSubetapas(m.etapa_ensino_id))
         } catch { setSubetapas([]) }
       }
-      const per = await getPeriodos(matrizId)
+      const per = await getPeriodos(matrizId, pessoaId)
       setPeriodos(per)
       const map: Record<string, any[]> = {}
       for (const p of per) {
-        map[p.id] = await getDisciplinasPorPeriodo(p.id)
+        map[p.id] = await getDisciplinasPorPeriodo(p.id, pessoaId)
       }
       setDisciplinasPorPeriodo(map)
     } catch (e) { console.error(e) }
@@ -263,7 +340,7 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
     const ns = new Set(periodosExpandidos)
     if (ns.has(pid)) { ns.delete(pid); setPeriodosExpandidos(ns); return }
     ns.add(pid); setPeriodosExpandidos(new Set(ns))
-    const discs = await getDisciplinasPorPeriodo(pid)
+    const discs = await getDisciplinasPorPeriodo(pid, pessoaId)
     setDisciplinasPorPeriodo(prev => ({ ...prev, [pid]: discs }))
   }
 
@@ -271,8 +348,24 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
     setDiscPeriodoId(periodoId)
     if (editDisc) {
       setDiscEditId(editDisc.id)
+      if (editDisc.campo_experiencia_catalogo_id) {
+        const jaCarregado = camposExperiencia.some(campo => campo.catalogo_id === editDisc.campo_experiencia_catalogo_id)
+        if (!jaCarregado) {
+          setCamposExperiencia(prev => [
+            {
+              catalogo_id: editDisc.campo_experiencia_catalogo_id,
+              campo_experiencia_id: editDisc.campo_experiencia_id,
+              nome: editDisc.campo_experiencia_nome || 'Campo de Experiência',
+              sigla: editDisc.campo_experiencia_sigla || '',
+              ativo: false,
+            },
+            ...prev,
+          ])
+        }
+      }
       setDiscForm({
         disciplina_id: editDisc.disciplina_id || '',
+        campo_experiencia_catalogo_id: editDisc.campo_experiencia_catalogo_id || '',
         tipo_disciplina: editDisc.tipo_disciplina || 'base_comum',
         nao_reprova_nota: editDisc.nao_reprova_nota ?? editDisc.desconsidera_reprovacao ?? false,
         nao_reprova_frequencia: editDisc.nao_reprova_frequencia ?? editDisc.desconsidera_reprovacao ?? false,
@@ -286,14 +379,17 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
     } else {
       setDiscEditId(null)
       setDiscForm({
-        disciplina_id: '', tipo_disciplina: 'base_comum', nao_reprova_nota: false, nao_reprova_frequencia: false,
+        disciplina_id: '', campo_experiencia_catalogo_id: '', tipo_disciplina: 'base_comum',
+        nao_reprova_nota: false, nao_reprova_frequencia: false,
         carga_horaria_regular: 0, carga_horaria_integral: 0,
         carga_horaria_regular_habilitada: false, carga_horaria_integral_habilitada: false,
       })
       setSelectedBncc(new Set())
       setOutrasHabilidades([])
     }
+    setBnccHabilidades([])
     setBnccSearch('')
+    setBnccExpandidos([])
     setShowDiscModal(true)
   }
 
@@ -330,33 +426,69 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
   }
 
   async function handleSaveDisciplina() {
-    if (!discForm.disciplina_id) { toast.error('Selecione uma disciplina'); return }
+    if (ehInfantil && !discForm.campo_experiencia_catalogo_id) {
+      toast.error('Selecione um campo de experiência')
+      return
+    }
+    if (!ehInfantil && !discForm.disciplina_id) {
+      toast.error('Selecione uma disciplina')
+      return
+    }
+
+    const itensDoPeriodo = disciplinasPorPeriodo[discPeriodoId] || []
+    const duplicado = ehInfantil
+      ? itensDoPeriodo.some(item =>
+          item.id !== discEditId &&
+          item.campo_experiencia_catalogo_id === discForm.campo_experiencia_catalogo_id
+        )
+      : itensDoPeriodo.some(item =>
+          item.id !== discEditId &&
+          item.disciplina_id === discForm.disciplina_id
+        )
+    if (duplicado) {
+      toast.error(ehInfantil
+        ? 'Este campo de experiência já está neste período'
+        : 'Esta disciplina já está neste período')
+      return
+    }
+
+    const cargaRegular = discForm.carga_horaria_regular_habilitada ? discForm.carga_horaria_regular : 0
+    const cargaIntegral = discForm.carga_horaria_integral_habilitada ? discForm.carga_horaria_integral : 0
+    if (ehInfantil && cargaRegular <= 0 && cargaIntegral <= 0) {
+      toast.error('Informe a carga horária regular ou integral do campo de experiência')
+      return
+    }
+
     setSavingDisc(true)
     try {
       const payload = {
         periodo_id: discPeriodoId,
-        disciplina_id: discForm.disciplina_id,
-        tipo_disciplina: discForm.tipo_disciplina,
-        nao_reprova_nota: discForm.nao_reprova_nota,
-        nao_reprova_frequencia: discForm.nao_reprova_frequencia,
-        desconsidera_reprovacao: discForm.nao_reprova_nota || discForm.nao_reprova_frequencia,
-        carga_horaria_regular_minutos: discForm.carga_horaria_regular_habilitada ? discForm.carga_horaria_regular : 0,
-        carga_horaria_integral_minutos: discForm.carga_horaria_integral_habilitada ? discForm.carga_horaria_integral : 0,
+        disciplina_id: ehInfantil ? null : discForm.disciplina_id,
+        campo_experiencia_catalogo_id: ehInfantil ? discForm.campo_experiencia_catalogo_id : null,
+        tipo_disciplina: ehInfantil ? 'base_comum' : discForm.tipo_disciplina,
+        nao_reprova_nota: ehInfantil ? false : discForm.nao_reprova_nota,
+        nao_reprova_frequencia: ehInfantil ? false : discForm.nao_reprova_frequencia,
+        desconsidera_reprovacao: ehInfantil
+          ? false
+          : discForm.nao_reprova_nota || discForm.nao_reprova_frequencia,
+        carga_horaria_regular_minutos: cargaRegular,
+        carga_horaria_integral_minutos: cargaIntegral,
       }
       let discId: string
       if (discEditId) {
-        await updateDisciplinaMatriz(discEditId, payload as any, pessoaId)
+        await updateDisciplinaMatriz(discEditId, payload, pessoaId)
         discId = discEditId
       } else {
-        const created = await createDisciplinaMatriz(payload as any, pessoaId) as any
+        const created = await createDisciplinaMatriz(payload, pessoaId)
         discId = created.id
       }
       const bnccArr = Array.from(selectedBncc)
       await substituirHabilidades(discId, bnccArr, outrasHabilidades.map(h => ({ codigo: h.codigo, descricao: h.descricao })), pessoaId)
-      const discs = await getDisciplinasPorPeriodo(discPeriodoId)
+      const discs = await getDisciplinasPorPeriodo(discPeriodoId, pessoaId)
       setDisciplinasPorPeriodo(prev => ({ ...prev, [discPeriodoId]: discs }))
       setShowDiscModal(false)
-      toast.success(discEditId ? 'Disciplina atualizada!' : 'Disciplina adicionada!')
+      const nomeItem = ehInfantil ? 'Campo de experiência' : 'Disciplina'
+      toast.success(discEditId ? `${nomeItem} atualizado!` : `${nomeItem} adicionado!`)
     } catch (e: any) { toast.error(e?.message || 'Erro') }
     finally { setSavingDisc(false) }
   }
@@ -365,10 +497,10 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
     if (!deleteDiscTarget) return
     try {
       await deleteDisciplinaMatriz(deleteDiscTarget.id, pessoaId)
-      const discs = await getDisciplinasPorPeriodo(deleteDiscTarget.periodo_id)
+      const discs = await getDisciplinasPorPeriodo(deleteDiscTarget.periodo_id, pessoaId)
       setDisciplinasPorPeriodo(prev => ({ ...prev, [deleteDiscTarget.periodo_id]: discs }))
       setDeleteDiscTarget(null)
-      toast.success('Disciplina removida')
+      toast.success('Item removido')
     } catch (e: any) { toast.error(e?.message || 'Erro') }
   }
 
@@ -380,11 +512,11 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
       await replicarDisciplinas(matrizId!, replicarOrigemId, destinoIds, pessoaId)
       const map: Record<string, any[]> = {}
       for (const pid of [replicarOrigemId, ...destinoIds]) {
-        map[pid] = await getDisciplinasPorPeriodo(pid)
+        map[pid] = await getDisciplinasPorPeriodo(pid, pessoaId)
       }
       setDisciplinasPorPeriodo(prev => ({ ...prev, ...map }))
       setShowReplicarDialog(false)
-      toast.success('Disciplinas replicadas!')
+      toast.success(ehInfantil ? 'Campos de experiência replicados!' : 'Disciplinas replicadas!')
     } catch (e: any) { toast.error(e?.message || 'Erro') }
   }
 
@@ -392,6 +524,15 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
   const bnccAgrupado = (() => {
     const map: Record<string, Record<string, any[]>> = {}
     for (const h of bnccHabilidades) {
+      if (ehInfantil) {
+        const campo = h.campo_experiencia || campoSelecionado?.nome || 'Objetivos de Aprendizagem'
+        const etapa = h.etapa === 'creche' ? 'Creche' : h.etapa === 'pre-escola' ? 'Pré-escola' : 'Educação Infantil'
+        if (!map[campo]) map[campo] = {}
+        if (!map[campo][etapa]) map[campo][etapa] = []
+        map[campo][etapa].push(h)
+        continue
+      }
+
       // Normalizar: fundamental tem dados aninhados, infantil/medio tem flat
       const ut = typeof h.unidade_tematica === 'string'
         ? h.unidade_tematica
@@ -420,7 +561,7 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
     : disciplinasSistema
 
   // Tipo travado: derivado do cadastro da disciplina (diretriz_curricular)
-  function tipoDaDisciplina(disciplinaId: string): string {
+  function tipoDaDisciplina(disciplinaId: string): 'base_comum' | 'parte_diversificada' {
     const d = disciplinasSistema.find((x: any) => x.id === disciplinaId) as any
     return d?.diretriz_curricular === 'parte_diversificada' ? 'parte_diversificada' : 'base_comum'
   }
@@ -585,12 +726,25 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
                 {periodos.map((p, idx) => {
                   const isExpanded = periodosExpandidos.has(p.id)
                   const discs = disciplinasPorPeriodo[p.id] || []
+                  const itensVisiveis = ehInfantil
+                    ? discs.filter(d => !!d.campo_experiencia_catalogo_id)
+                    : discs
+                  const legados = ehInfantil
+                    ? discs.filter(d => !d.campo_experiencia_catalogo_id).length
+                    : 0
                   return (
                     <div key={p.id} className="rounded-lg border border-border overflow-hidden">
                       <div onClick={() => toggleExpandPeriodo(p.id)} className="w-full flex items-center gap-3 px-4 py-3 hover:bg-muted/50 transition-colors text-left cursor-pointer">
                         {isExpanded ? <ChevronDown className="h-5 w-5 text-muted-foreground" /> : <ChevronRight className="h-5 w-5 text-muted-foreground" />}
                         <span className="text-[15px] font-semibold text-foreground flex-1">{p.periodo_nome || `${idx + 1}º Período`}</span>
-                        {discs.length > 0 && <StatusBadge status="info">{discs.length} disciplina{discs.length > 1 ? 's' : ''}</StatusBadge>}
+                        {itensVisiveis.length > 0 && (
+                          <StatusBadge status="info">
+                            {itensVisiveis.length}{' '}
+                            {ehInfantil
+                              ? `campo${itensVisiveis.length === 1 ? '' : 's'} de experiência`
+                              : `disciplina${itensVisiveis.length === 1 ? '' : 's'}`}
+                          </StatusBadge>
+                        )}
                         {/* Replicar button only in 1st period */}
                         {idx === 0 && periodos.length > 1 && (
                           <Button variant="outline" size="xs" onClick={(e) => { e.stopPropagation(); setReplicarOrigemId(p.id); setReplicarOrigemNome(p.periodo_nome || `${idx + 1}º Período`); setShowReplicarDialog(true) }}>
@@ -602,31 +756,67 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
                         <div className="border-t border-border px-4 py-3 bg-muted/20 space-y-2">
                           <div className="flex justify-end">
                             <Button size="sm" onClick={() => openDiscModal(p.id)}>
-                              <Plus className="h-4 w-4 mr-2" />Adicionar Disciplina
+                              <Plus className="h-4 w-4 mr-2" />
+                              {ehInfantil ? 'Adicionar Campo de Experiência' : 'Adicionar Disciplina'}
                             </Button>
                           </div>
-                          {discs.map((d: any) => (
-                            <div key={d.id} className="flex items-center justify-between p-2 rounded border border-border bg-card">
-                              <div className="flex-1">
-                                <span className="text-[14px] font-medium text-foreground">{d.academico_disciplinas?.nome || d.disciplina_id}</span>
-                                <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                                  <span className="text-[13px] text-muted-foreground">{d.tipo_disciplina === 'base_comum' ? 'Base Comum' : 'Parte Diversificada'}</span>
-                                  {(d.nao_reprova_nota || d.nao_reprova_frequencia || d.desconsidera_reprovacao) && (
-                                    <span className="text-[13px] text-warning">
-                                      {[d.nao_reprova_nota && 'Não reprova por nota', d.nao_reprova_frequencia && 'Não reprova por frequência'].filter(Boolean).join(' · ')
-                                        || 'Não reprova'}
+                          {itensVisiveis.length === 0 && (
+                            <p className="text-[13px] text-muted-foreground">
+                              {ehInfantil ? 'Nenhum campo de experiência neste período.' : 'Nenhuma disciplina neste período.'}
+                            </p>
+                          )}
+                          {legados > 0 && (
+                            <div className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[13px] text-warning">
+                              {legados} disciplina{legados === 1 ? '' : 's'} legada{legados === 1 ? '' : 's'} neste período não pode{legados === 1 ? '' : 'm'} ser exibida{legados === 1 ? '' : 's'} em matriz de Educação Infantil. Remova-a para regularizar a matriz.
+                            </div>
+                          )}
+                          {itensVisiveis.map((d: any) => {
+                            const ehCampo = !!d.campo_experiencia_catalogo_id
+                            const qtdObjetivos = (d.bncc_habilidades?.length || 0) + (d.habilidades_manuais?.length || 0)
+                            return (
+                              <div key={d.id} className="flex items-center justify-between p-2 rounded border border-border bg-card">
+                                <div className="flex-1">
+                                  <div className="flex items-center gap-2">
+                                    {ehCampo && <BookOpen className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />}
+                                    <span className="text-[14px] font-medium text-foreground">
+                                      {ehCampo
+                                        ? d.campo_experiencia_nome || 'Campo de Experiência'
+                                        : d.academico_disciplinas?.nome || d.disciplina_id}
                                     </span>
-                                  )}
-                                  {(d.carga_horaria_regular_minutos || 0) > 0 && <span className="text-[13px] text-muted-foreground">Reg: {d.carga_horaria_regular_minutos}h</span>}
-                                  {(d.carga_horaria_integral_minutos || 0) > 0 && <span className="text-[13px] text-muted-foreground">Int: {d.carga_horaria_integral_minutos}h</span>}
+                                    {ehCampo && d.campo_experiencia_sigla && (
+                                      <StatusBadge status="primary">{d.campo_experiencia_sigla}</StatusBadge>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                                    {ehCampo ? (
+                                      <span className="text-[13px] text-primary">Campo de Experiência</span>
+                                    ) : (
+                                      <span className="text-[13px] text-muted-foreground">
+                                        {d.tipo_disciplina === 'base_comum' ? 'Base Comum' : 'Parte Diversificada'}
+                                      </span>
+                                    )}
+                                    {!ehCampo && (d.nao_reprova_nota || d.nao_reprova_frequencia || d.desconsidera_reprovacao) && (
+                                      <span className="text-[13px] text-warning">
+                                        {[d.nao_reprova_nota && 'Não reprova por nota', d.nao_reprova_frequencia && 'Não reprova por frequência'].filter(Boolean).join(' · ')
+                                          || 'Não reprova'}
+                                      </span>
+                                    )}
+                                    {(d.carga_horaria_regular_minutos || 0) > 0 && <span className="text-[13px] text-muted-foreground">Reg: {d.carga_horaria_regular_minutos}h</span>}
+                                    {(d.carga_horaria_integral_minutos || 0) > 0 && <span className="text-[13px] text-muted-foreground">Int: {d.carga_horaria_integral_minutos}h</span>}
+                                    {ehCampo && (
+                                      <span className="text-[13px] text-muted-foreground">
+                                        {qtdObjetivos} objetivo{qtdObjetivos === 1 ? '' : 's'}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-0.5 ml-2">
+                                  <Button variant="ghost" size="icon-sm" onClick={() => openDiscModal(p.id, d)} title="Editar"><Pencil className="h-4 w-4" /></Button>
+                                  <Button variant="ghost" size="icon-sm" onClick={() => setDeleteDiscTarget({ ...d, periodo_id: p.id })} title="Excluir"><Trash2 className="h-4 w-4 text-destructive" /></Button>
                                 </div>
                               </div>
-                              <div className="flex items-center gap-0.5 ml-2">
-                                <Button variant="ghost" size="icon-sm" onClick={() => openDiscModal(p.id, d)} title="Editar"><Pencil className="h-4 w-4" /></Button>
-                                <Button variant="ghost" size="icon-sm" onClick={() => setDeleteDiscTarget({ ...d, periodo_id: p.id })} title="Excluir"><Trash2 className="h-4 w-4 text-destructive" /></Button>
-                              </div>
-                            </div>
-                          ))}
+                            )
+                          })}
                         </div>
                       )}
                     </div>
@@ -647,73 +837,149 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
       <Dialog open={showDiscModal} onOpenChange={setShowDiscModal}>
         <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col p-0 gap-0">
           <DialogHeader className="px-6 pt-6 pb-0 shrink-0">
-            <DialogTitle className="font-display text-[20px] font-semibold">{discEditId ? 'Editar Disciplina' : 'Adicionar Disciplina'}</DialogTitle>
+            <DialogTitle className="font-display text-[20px] font-semibold">
+              {discEditId
+                ? ehInfantil ? 'Editar Campo de Experiência' : 'Editar Disciplina'
+                : ehInfantil ? 'Adicionar Campo de Experiência' : 'Adicionar Disciplina'}
+            </DialogTitle>
           </DialogHeader>
           <div className="flex-1 overflow-y-auto px-6 py-4 space-y-5">
-            {/* Disciplina + Tipo */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Disciplina + Tipo | Campo de Experiência */}
+            {ehInfantil ? (
               <div>
-                <Label className="text-foreground font-medium block mb-1.5">Disciplina <span className="text-destructive">*</span></Label>
-                <Select value={discForm.disciplina_id} onValueChange={handleDiscChange}>
+                <Label className="text-foreground font-medium block mb-1.5">
+                  Campo de Experiência <span className="text-destructive">*</span>
+                </Label>
+                <Select
+                  value={discForm.campo_experiencia_catalogo_id}
+                  onValueChange={v => {
+                    setDiscForm({ ...discForm, campo_experiencia_catalogo_id: v })
+                    setBnccExpandidos([])
+                  }}
+                >
                   <SelectTrigger className="border-border">
-                    <SelectValue placeholder="Selecione" />
+                    <SelectValue placeholder="Selecione um campo" />
                   </SelectTrigger>
                   <SelectContent>
-                    {disciplinasFiltradas.map((d: any) => (
-                      <SelectItem key={d.id} value={d.id}>{d.nome}</SelectItem>
+                    {camposDisponiveis.map(campo => (
+                      <SelectItem key={campo.catalogo_id} value={campo.catalogo_id}>
+                        {campo.nome}
+                      </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-                {disciplinasFiltradas.length === 0 && (
-                  <p className="text-[13px] text-muted-foreground mt-1.5">Nenhuma disciplina ativa compatível com esta etapa. Cadastre em Disciplinas.</p>
+                {carregandoCatalogo ? (
+                  <p className="text-[13px] text-muted-foreground mt-1.5">Carregando campos...</p>
+                ) : camposExperiencia.length === 0 ? (
+                  <p className="text-[13px] text-muted-foreground mt-1.5">
+                    Nenhum campo de experiência ativo neste ano letivo.
+                  </p>
+                ) : camposDisponiveis.length === 0 ? (
+                  <p className="text-[13px] text-muted-foreground mt-1.5">
+                    Todos os campos de experiência ativos já estão neste período. Inative um campo ou edite o item existente.
+                  </p>
+                ) : campoSelecionado && !campoSelecionado.ativo ? (
+                  <p className="text-[13px] text-warning mt-1.5">
+                    Este campo está inativo no catálogo. Você pode mantê-lo neste item, mas ele não estará disponível para novos itens.
+                  </p>
+                ) : (
+                  <p className="text-[13px] text-muted-foreground mt-1.5">
+                    Os objetivos de aprendizagem são carregados conforme a etapa da matriz.
+                  </p>
+                )}
+                {!carregandoCatalogo && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="-ml-2 mt-0.5 h-7 px-2 text-[13px]"
+                    onClick={() => setCatalogoAberto(true)}
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    Gerenciar catálogo
+                  </Button>
                 )}
               </div>
-              <div>
-                <Label className="text-foreground font-medium block mb-1.5">Tipo</Label>
-                <div className="flex flex-wrap gap-2">
-                  <ClickablePill
-                    label={discForm.tipo_disciplina === 'base_comum' ? 'Base Comum' : 'Parte Diversificada'}
-                    active
-                    disabled
-                    onClick={() => {}}
-                    title="Tipo definido pelo cadastro da disciplina"
-                  />
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <Label className="text-foreground font-medium block mb-1.5">Disciplina <span className="text-destructive">*</span></Label>
+                  <Select value={discForm.disciplina_id} onValueChange={handleDiscChange}>
+                    <SelectTrigger className="border-border">
+                      <SelectValue placeholder="Selecione" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {disciplinasFiltradas.map((d: any) => (
+                        <SelectItem key={d.id} value={d.id}>{d.nome}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {disciplinasFiltradas.length === 0 && (
+                    <p className="text-[13px] text-muted-foreground mt-1.5">Nenhuma disciplina ativa compatível com esta etapa. Cadastre em Disciplinas.</p>
+                  )}
                 </div>
-                <p className="text-[13px] text-muted-foreground mt-1.5">Definido automaticamente pelo cadastro da disciplina.</p>
+                <div>
+                  <Label className="text-foreground font-medium block mb-1.5">Tipo</Label>
+                  <div className="flex flex-wrap gap-2">
+                    <ClickablePill
+                      label={discForm.tipo_disciplina === 'base_comum' ? 'Base Comum' : 'Parte Diversificada'}
+                      active
+                      disabled
+                      onClick={() => {}}
+                      title="Tipo definido pelo cadastro da disciplina"
+                    />
+                  </div>
+                  <p className="text-[13px] text-muted-foreground mt-1.5">Definido automaticamente pelo cadastro da disciplina.</p>
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Não reprova: 2 pills clicáveis */}
-            <div className="p-4 rounded-lg border border-border bg-muted/50">
-              <span className="text-[14px] font-medium text-foreground">Desconsiderar para reprovação</span>
-              <p className="text-[13px] text-muted-foreground mt-0.5 mb-2.5">Marque como esta disciplina trata aprovação; vale no Diário de Classe</p>
-              <div className="flex flex-wrap gap-2">
-                <ClickablePill
-                  label="Não reprova por nota"
-                  active={discForm.nao_reprova_nota}
-                  onClick={() => setDiscForm({ ...discForm, nao_reprova_nota: !discForm.nao_reprova_nota })}
-                />
-                <ClickablePill
-                  label="Não reprova por frequência"
-                  active={discForm.nao_reprova_frequencia}
-                  onClick={() => setDiscForm({ ...discForm, nao_reprova_frequencia: !discForm.nao_reprova_frequencia })}
-                />
+            {!ehInfantil && (
+              <div className="p-4 rounded-lg border border-border bg-muted/50">
+                <span className="text-[14px] font-medium text-foreground">Desconsiderar para reprovação</span>
+                <p className="text-[13px] text-muted-foreground mt-0.5 mb-2.5">Marque como esta disciplina trata aprovação; vale no Diário de Classe</p>
+                <div className="flex flex-wrap gap-2">
+                  <ClickablePill
+                    label="Não reprova por nota"
+                    active={discForm.nao_reprova_nota}
+                    onClick={() => setDiscForm({ ...discForm, nao_reprova_nota: !discForm.nao_reprova_nota })}
+                  />
+                  <ClickablePill
+                    label="Não reprova por frequência"
+                    active={discForm.nao_reprova_frequencia}
+                    onClick={() => setDiscForm({ ...discForm, nao_reprova_frequencia: !discForm.nao_reprova_frequencia })}
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Carga Horária - cards with checkbox + hours inline */}
             <div className="space-y-3">
-              <Label className="text-foreground font-medium block">Carga Horária</Label>
+              <div>
+                <Label className="text-foreground font-medium block">Carga Horária</Label>
+                {ehInfantil && (
+                  <p className="text-[13px] text-muted-foreground mt-0.5">
+                    Habilite e informe a carga de pelo menos um turno configurado para a matriz.
+                  </p>
+                )}
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {/* Regular */}
                 <div className="rounded-lg border border-border p-3">
                   <div className="flex items-center gap-3">
-                    <Switch checked={discForm.carga_horaria_regular_habilitada} onCheckedChange={v => setDiscForm({ ...discForm, carga_horaria_regular_habilitada: v, carga_horaria_regular: v ? discForm.carga_horaria_regular : 0 })} />
-                    <span className="text-sm text-foreground flex-1">Regular</span>
+                    <Switch
+                      checked={discForm.carga_horaria_regular_habilitada}
+                      onCheckedChange={v => setDiscForm({ ...discForm, carga_horaria_regular_habilitada: v, carga_horaria_regular: v ? discForm.carga_horaria_regular : 0 })}
+                      disabled={!regularConfigurado}
+                    />
+                    <span className="text-sm text-foreground flex-1">
+                      Regular {!regularConfigurado && <span className="text-[13px] text-muted-foreground">(não configurado)</span>}
+                    </span>
                     <Input
                       className="border-border w-24"
                       value={discForm.carga_horaria_regular || ''}
-                      disabled={!discForm.carga_horaria_regular_habilitada}
+                      disabled={!regularConfigurado || !discForm.carga_horaria_regular_habilitada}
                       onChange={e => {
                         const digits = e.target.value.replace(/\D/g, '')
                         setDiscForm({ ...discForm, carga_horaria_regular: digits ? parseInt(digits, 10) : 0 })
@@ -725,12 +991,18 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
                 {/* Integral */}
                 <div className="rounded-lg border border-border p-3">
                   <div className="flex items-center gap-3">
-                    <Switch checked={discForm.carga_horaria_integral_habilitada} onCheckedChange={v => setDiscForm({ ...discForm, carga_horaria_integral_habilitada: v, carga_horaria_integral: v ? discForm.carga_horaria_integral : 0 })} />
-                    <span className="text-sm text-foreground flex-1">Integral</span>
+                    <Switch
+                      checked={discForm.carga_horaria_integral_habilitada}
+                      onCheckedChange={v => setDiscForm({ ...discForm, carga_horaria_integral_habilitada: v, carga_horaria_integral: v ? discForm.carga_horaria_integral : 0 })}
+                      disabled={!integralConfigurado}
+                    />
+                    <span className="text-sm text-foreground flex-1">
+                      Integral {!integralConfigurado && <span className="text-[13px] text-muted-foreground">(não configurado)</span>}
+                    </span>
                     <Input
                       className="border-border w-24"
                       value={discForm.carga_horaria_integral || ''}
-                      disabled={!discForm.carga_horaria_integral_habilitada}
+                      disabled={!integralConfigurado || !discForm.carga_horaria_integral_habilitada}
                       onChange={e => {
                         const digits = e.target.value.replace(/\D/g, '')
                         setDiscForm({ ...discForm, carga_horaria_integral: digits ? parseInt(digits, 10) : 0 })
@@ -747,16 +1019,31 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
             {/* BNCC Habilidades */}
             <div>
               <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
-                <Label className="text-foreground font-medium">Habilidades BNCC</Label>
+                <Label className="text-foreground font-medium">
+                  {ehInfantil ? 'Objetivos de Aprendizagem BNCC' : 'Habilidades BNCC'}
+                </Label>
                 <div className="flex items-center gap-2">
                   <Input className="border-border h-8 w-48 text-[13px]" placeholder="Buscar..." value={bnccSearch} onChange={e => setBnccSearch(e.target.value)} />
                   <Button variant="outline" size="xs" onClick={selectAllBncc}>Selecionar todos</Button>
                   <Button variant="outline" size="xs" onClick={clearAllBncc} className="text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive">Limpar</Button>
                 </div>
               </div>
-              {bnccHabilidades.length === 0 ? (
-                <p className="text-[15px] text-muted-foreground">{discForm.disciplina_id ? 'Nenhuma habilidade BNCC encontrada para esta disciplina.' : 'Selecione uma disciplina primeiro.'}</p>
-              ) : filteredBnccSearch ? (
+              {carregandoObjetivos ? (
+                <div className="flex items-center justify-center gap-2 py-8 text-[15px] text-muted-foreground">
+                  <span className="h-5 w-5 animate-spin rounded-full border-b-2 border-primary" />
+                  Carregando objetivos...
+                </div>
+              ) : bnccHabilidades.length === 0 ? (
+                <p className="text-[15px] text-muted-foreground">
+                  {ehInfantil
+                    ? discForm.campo_experiencia_catalogo_id
+                      ? 'Nenhum objetivo de aprendizagem encontrado para este campo e etapa.'
+                      : 'Selecione um campo de experiência primeiro.'
+                    : discForm.disciplina_id
+                      ? 'Nenhuma habilidade BNCC encontrada para esta disciplina.'
+                      : 'Selecione uma disciplina primeiro.'}
+                </p>
+              ) : filteredBnccSearch && filteredBnccSearch.length > 0 ? (
                 <div className="space-y-1 border border-border rounded-lg p-3">
                   {filteredBnccSearch.map((h: any) => (
                     <label key={h.codigo_bncc || h.codigo} className="flex items-start gap-3 py-1.5 cursor-pointer hover:bg-muted/30 px-2 rounded">
@@ -844,8 +1131,12 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
       <ConfirmDialog
         open={!!deleteDiscTarget}
         onOpenChange={(open) => { if (!open) setDeleteDiscTarget(null) }}
-        title="Remover Disciplina"
-        description={`Tem certeza que deseja remover "${deleteDiscTarget?.academico_disciplinas?.nome}"?`}
+        title={deleteDiscTarget?.campo_experiencia_catalogo_id ? 'Remover Campo de Experiência' : 'Remover Disciplina'}
+        description={`Tem certeza que deseja remover "${
+          deleteDiscTarget?.campo_experiencia_nome ||
+          deleteDiscTarget?.academico_disciplinas?.nome ||
+          'este item'
+        }"?`}
         confirmLabel="Sim, Remover"
         variant="destructive"
         onConfirm={handleDeleteDisc}
@@ -855,11 +1146,31 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
         open={showReplicarDialog}
         onOpenChange={setShowReplicarDialog}
         title="Replicar para os demais períodos"
-        description={`Todas as disciplinas do período "${replicarOrigemNome}" — com a configuração de "Não reprova por nota/frequência", a carga horária e as habilidades marcadas de cada disciplina — serão copiadas para os demais períodos da matriz, substituindo o que houver neles. Continuar?`}
+        description={
+          ehInfantil
+            ? `Todos os campos de experiência do período "${replicarOrigemNome}" — com a carga horária e os objetivos marcados de cada campo — serão copiados para os demais períodos da matriz, substituindo o que houver neles. Continuar?`
+            : `Todas as disciplinas do período "${replicarOrigemNome}" — com a configuração de "Não reprova por nota/frequência", a carga horária e as habilidades marcadas de cada disciplina — serão copiadas para os demais períodos da matriz, substituindo o que houver neles. Continuar?`
+        }
         confirmLabel="Sim, Replicar"
         variant="warning"
         onConfirm={handleReplicar}
       />
+
+      {schoolId && form.ano_letivo_id && (
+        <CatalogoCamposExperienciaDialog
+          aberto={catalogoAberto}
+          onOpenChange={open => {
+            setCatalogoAberto(open)
+            if (!open) setCatalogoVersao(versao => versao + 1)
+          }}
+          schoolId={schoolId}
+          anoLetivoId={form.ano_letivo_id}
+          pessoaId={pessoaId}
+          podeCriar={pode.criar('gestao-academica.estrutura-academica.matrizes')}
+          podeEditar={pode.editar('gestao-academica.estrutura-academica.matrizes')}
+          podeExcluir={pode.excluir('gestao-academica.estrutura-academica.matrizes')}
+        />
+      )}
     </div>
   )
 }
