@@ -35,7 +35,11 @@ import {
   Calendario,
   EventoCalendario,
 } from '@/lib/actions/calendarios'
-import { getDiasLetivosPorMes } from '@/lib/calendario-utils'
+import {
+  contarDiasLetivosNoIntervalo,
+  getDiasLetivosPorMes,
+  type FonteCalendario,
+} from '@/lib/calendario-utils'
 import { getEtapasEnsino, type EtapaEnsino } from '@/lib/actions/etapas-ensino'
 
 const monthNames = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
@@ -52,44 +56,9 @@ const GRUPOS_CALENDARIO: Array<{ titulo: string; codigos: number[] }> = [
   { titulo: 'Curso Técnico e Qualificação Profissional', codigos: [39, 40, 64, 68, 75] },
 ]
 
-function gerarDiasCalendario(inicio: string, termino: string) {
-  const dias = []
-  const current = new Date(inicio)
-  const end = new Date(termino)
-  while (current <= end) {
-    dias.push({ date: new Date(current), diaSemana: current.getDay() })
-    current.setDate(current.getDate() + 1)
-  }
-  return dias
-}
-
 function formatarData(dataStr: string) {
   const [ano, mes, dia] = dataStr.split('T')[0].split('-')
   return new Date(Number(ano), Number(mes) - 1, Number(dia)).toLocaleDateString('pt-BR')
-}
-
-function contarDiasLetivosNoIntervalo(inicio: string, termino: string, eventos: EventoCalendario[]): number {
-  let count = 0
-  const current = new Date(inicio)
-  const end = new Date(termino)
-  while (current <= end) {
-    const dw = current.getDay()
-    const isWeekend = dw === 0 || dw === 6
-    const dStr = current.toISOString().split('T')[0]
-    const ev = eventos.find(e => {
-      const ei = e.data_inicio.split('T')[0]
-      const et = e.data_termino.split('T')[0]
-      return dStr >= ei && dStr <= et
-    })
-    let isLetivo = !isWeekend
-    if (ev) {
-      if (ev.tipo === 'nao_letivo' || ev.tipo === 'recesso') isLetivo = false
-      else if (ev.tipo === 'dia_letivo') isLetivo = true
-    }
-    if (isLetivo) count++
-    current.setDate(current.getDate() + 1)
-  }
-  return count
 }
 
 interface TabCalendariosProps {
@@ -143,6 +112,28 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
   })
 
   const effectiveSchoolId = selectedSchoolId || schoolId
+
+  function fonteCalendarioAtual(): FonteCalendario | null {
+    if (!selectedCalendario) return null
+    return {
+      id: selectedCalendario.id,
+      data_inicio: selectedCalendario.data_inicio,
+      data_termino: selectedCalendario.data_termino,
+      etapas: selectedCalendario.etapas || [],
+      eventos: eventos.map(evento => ({
+        id: evento.id,
+        tipo: evento.tipo,
+        data_inicio: evento.data_inicio,
+        data_termino: evento.data_termino,
+        etapas: evento.etapas || [],
+      })),
+    }
+  }
+
+  function refsEtapasCalendario(): Set<string> | null {
+    const etapas = selectedCalendario?.etapas || []
+    return etapas.length > 0 ? new Set(etapas.map(String)) : null
+  }
 
   useEffect(() => {
     if (isSuperAdmin && allSchools.length > 0 && !selectedSchoolId) { setLoadingData(false); return }
@@ -633,10 +624,10 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
   }
 
   function renderCalendarGrid() {
-    if (!selectedCalendario) return null
+    const fonte = fonteCalendarioAtual()
+    if (!selectedCalendario || !fonte) return null
 
-    const dias = gerarDiasCalendario(selectedCalendario.data_inicio, selectedCalendario.data_termino)
-    const meses = getDiasLetivosPorMes(dias, eventos)
+    const meses = getDiasLetivosPorMes([fonte], { etapaRefs: refsEtapasCalendario() })
     const monthKeys = Object.keys(meses).sort()
 
     return (
@@ -661,7 +652,7 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
               daysArray.push(<div key={`empty-${i}`} className="h-7" />)
             }
             for (let i = 1; i <= daysInMonth; i++) {
-              const dayData = mesData.dias.find(d => d.date.getDate() === i)
+              const dayData = mesData.dias.find(d => d.data.slice(8, 10) === String(i).padStart(2, '0'))
               const dayDate = new Date(year, month - 1, i)
               const tipo = dayData?.isRecesso ? 'recesso' : dayData?.isLetivo ? 'letivo' : 'nao_letivo'
               daysArray.push(
@@ -708,9 +699,16 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
 
   function renderKpis() {
     if (!selectedCalendario) return null
-    const dias = gerarDiasCalendario(selectedCalendario.data_inicio, selectedCalendario.data_termino)
-    const meses = getDiasLetivosPorMes(dias, eventos)
-    const total = Object.values(meses).reduce((sum, m) => sum + m.totalLetivos, 0)
+    const fonte = fonteCalendarioAtual()
+    if (!fonte) return null
+
+    const etapaRefs = refsEtapasCalendario()
+    const total = contarDiasLetivosNoIntervalo(
+      [fonte],
+      selectedCalendario.data_inicio,
+      selectedCalendario.data_termino,
+      { etapaRefs }
+    )
     const periodos = eventos.filter(e => e.tipo === 'periodo_avaliativo').sort((a, b) => a.data_inicio.localeCompare(b.data_inicio))
 
     function openEditPeriodo(p: EventoCalendario) {
@@ -738,7 +736,12 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
       <div className="mb-4 grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard icon={CalendarCheck} value={total} label="Dias Letivos" />
         {periodos.map((p, i) => {
-          const diasLetivos = contarDiasLetivosNoIntervalo(p.data_inicio, p.data_termino, eventos)
+          const diasLetivos = contarDiasLetivosNoIntervalo(
+            [fonte],
+            p.data_inicio,
+            p.data_termino,
+            { etapaRefs }
+          )
           return (
             <div key={p.id} className="rounded-xl border border-border bg-card shadow-xs p-5 transition-all duration-200 hover:shadow-md hover:-translate-y-0.5">
               <div className="flex items-start justify-between">

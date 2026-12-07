@@ -19,6 +19,7 @@ import { StatusBadge } from '@/components/feedback/status-badge'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Plus, GraduationCap, Calendar, Trash2, Pencil } from 'lucide-react'
 import { getQuadrosAulas, getAnosLetivosAtivos, deleteQuadroAula } from '@/lib/actions/quadro-aulas'
+import { mensagemFaixaPermitida } from '@/lib/quadro-calendario'
 import { resolverStatusQuadro } from '@/lib/quadro-status'
 import { toast } from 'sonner'
 
@@ -245,8 +246,11 @@ export default function QuadrosAulasPage() {
                                     <StatusBadge status="warning">Fora do calendário</StatusBadge>
                                   </span>
                                 </TooltipTrigger>
-                                <TooltipContent className="max-w-[280px] whitespace-normal">
-                                  As datas deste quadro não estão dentro do calendário aplicável à etapa.
+                                <TooltipContent className="max-w-[320px] whitespace-normal">
+                                  {mensagemFaixaPermitida({
+                                    faixa: q.faixa_permitida || null,
+                                    origem: q.origem_faixa || 'sem_limite',
+                                  }) || 'As datas deste quadro não estão dentro do calendário aplicável à etapa.'}
                                 </TooltipContent>
                               </Tooltip>
                             )}

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTabParams } from '@/lib/tab-params'
 import { useAuth } from '@/components/providers/auth-provider'
@@ -21,6 +21,8 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PageContainer } from '@/components/layout/page-container'
 import { PageHeader } from '@/components/layout/page-header'
+import { PageSection } from '@/components/layout/page-section'
+import { EmptyState } from '@/components/ui/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   ArrowLeft, Plus, Pencil, Trash2, Eye, BookOpen, GraduationCap,
@@ -78,12 +80,14 @@ export default function PlanoEnsinoDetailPage() {
   const params = useTabParams()
   const router = useRouter()
   const planoId = params.id as string
-  const { schoolId } = useAuth()
+  const { schoolId, isSuperAdmin } = useAuth()
   const [pessoaId, setPessoaId] = useState<string | null>(null)
   const [plano, setPlano] = useState<any>(null)
   const [periodos, setPeriodos] = useState<number[]>([])
   const [periodoAtivo, setPeriodoAtivo] = useState(1)
   const [aulas, setAulas] = useState<PlanoAulaQuadro[]>([])
+  const [aulasPeriodo, setAulasPeriodo] = useState<number | null>(null)
+  const aulasRequestRef = useRef(0)
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
   const [editingAula, setEditingAula] = useState<PlanoAulaQuadro | null>(null)
@@ -125,6 +129,7 @@ export default function PlanoEnsinoDetailPage() {
 
   const carregarAulas = useCallback(async () => {
     if (!planoId || !plano) return
+    const requestId = ++aulasRequestRef.current
     try {
       const data = await listarPlanoAulaComQuadro(
         planoId,
@@ -133,8 +138,11 @@ export default function PlanoEnsinoDetailPage() {
         periodoAtivo,
         pessoaId
       )
+      if (requestId !== aulasRequestRef.current) return
       setAulas(data)
+      setAulasPeriodo(periodoAtivo)
     } catch {
+      if (requestId !== aulasRequestRef.current) return
       toast.error('Erro ao carregar planos de aula')
     }
   }, [planoId, plano, periodoAtivo, pessoaId])
@@ -211,8 +219,12 @@ export default function PlanoEnsinoDetailPage() {
     carregarAulas()
   }
 
+  const voltarParams = new URLSearchParams()
+  if (isSuperAdmin && plano?.school_id) voltarParams.set('escola', plano.school_id)
+  if (plano?.ano_letivo_id) voltarParams.set('ano', plano.ano_letivo_id)
+  const voltarQuery = voltarParams.toString()
   const voltarHref = plano
-    ? `/gestao-pedagogica/plano-ensino/turma/${plano.turma_id}?escola=${plano.school_id}&ano=${plano.ano_letivo_id}`
+    ? `/gestao-pedagogica/plano-ensino/turma/${plano.turma_id}${voltarQuery ? `?${voltarQuery}` : ''}`
     : '/gestao-pedagogica/plano-ensino'
 
   return (
@@ -272,91 +284,104 @@ export default function PlanoEnsinoDetailPage() {
             </TabsList>
           </div>
 
-          {periodos.map(p => (
+          {periodos.map(p => {
+            const aulasDoPeriodo = aulasPeriodo === p ? aulas : []
+            const carregandoAulas = aulasPeriodo !== p
+            return (
             <TabsContent key={p} value={String(p)}>
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-[16px] font-semibold text-foreground">Planos de Aula — {p}º Período</h3>
-                <Button onClick={abrirCriacao}>
-                  <Plus className="h-4 w-4 mr-1.5" />
-                  Criar Plano de Aula
-                </Button>
-              </div>
+              <PageSection
+                variant="flush"
+                title={`Plano de Aula - ${p}º Período`}
+                actions={
+                  <Button onClick={abrirCriacao}>
+                    <Plus className="h-4 w-4 mr-1.5" />
+                    Novo Plano de Aula
+                  </Button>
+                }
+              >
+                <div className="p-4 sm:p-6">
+                  {carregandoAulas ? (
+                    <div className="space-y-3">
+                      <Skeleton className="h-36 w-full rounded-lg" />
+                      <Skeleton className="h-36 w-full rounded-lg" />
+                    </div>
+                  ) : aulasDoPeriodo.length === 0 ? (
+                    <EmptyState
+                      icon={BookOpen}
+                      title="Nenhum Plano de Aula cadastrado"
+                      description="Use o botão “Novo Plano de Aula” no topo do card para cadastrar o primeiro plano deste período."
+                    />
+                  ) : (
+                    <div className="space-y-3">
+                      {aulasDoPeriodo.map(aula => {
+                        const qtdHabilidades = contarHabilidades(aula.bncc_fields)
+                        return (
+                          <Card key={aula.id} className="border-border overflow-hidden">
+                            <CardContent className="p-0 flex">
+                              <div className="shrink-0 w-20 sm:w-28 bg-primary/5 border-r border-border flex flex-col items-center justify-center py-4 px-1 text-center">
+                                <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Início</span>
+                                <span className="text-[15px] sm:text-[16px] font-bold text-primary tabular-nums mt-0.5">
+                                  {formatarDataCurta(aula.data_inicio)}
+                                </span>
+                                <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold mt-3">Fim</span>
+                                <span className="text-[15px] sm:text-[16px] font-bold text-primary tabular-nums mt-0.5">
+                                  {formatarDataCurta(aula.data_fim)}
+                                </span>
+                              </div>
 
-              {aulas.length === 0 && (
-                <div className="py-8 text-center text-muted-foreground">
-                  <BookOpen className="h-10 w-10 mx-auto mb-3 opacity-30" />
-                  <p>Nenhum Plano de Aula cadastrado.</p>
+                              <div className="flex-1 min-w-0 p-4">
+                                <h4 className="text-[16px] font-semibold text-foreground">{aula.tema}</h4>
+
+                                <div className="mt-2.5 flex flex-wrap gap-2">
+                                  <InfoChip icon={Layers}>{formatarPeriodos(aula.periodos)}</InfoChip>
+                                  <InfoChip icon={Clock}>
+                                    {aula.aulas_quadro == null ? '—' : `${aula.aulas_quadro} aula${aula.aulas_quadro === 1 ? '' : 's'}`}
+                                  </InfoChip>
+                                  <InfoChip icon={Hourglass}>
+                                    {aula.horas_quadro == null ? '—' : formatarMinutos(aula.horas_quadro)}
+                                  </InfoChip>
+                                  <InfoChip icon={BookOpen}>
+                                    {qtdHabilidades} habilidade{qtdHabilidades === 1 ? '' : 's'} BNCC
+                                  </InfoChip>
+                                </div>
+
+                                {aula.conteudo && (
+                                  <p className="mt-2.5 text-[14px] text-muted-foreground whitespace-pre-wrap">
+                                    {truncarTexto(aula.conteudo, 100)}
+                                  </p>
+                                )}
+
+                                <div className="mt-4 flex flex-wrap items-center gap-2">
+                                  <Button variant="outline" size="sm" className="h-9" onClick={() => setAulaDetalhe(aula)}>
+                                    <Eye className="h-3.5 w-3.5 mr-1.5" />
+                                    Visualizar plano de aula
+                                  </Button>
+                                  <Button variant="ghost" size="sm" className="h-9" onClick={() => abrirEdicao(aula)}>
+                                    <Pencil className="h-3.5 w-3.5 mr-1.5" />
+                                    Editar
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-9 text-destructive hover:text-destructive"
+                                    onClick={() => setDeleteTarget(aula)}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5 mr-1.5" />
+                                    Excluir plano de aula
+                                  </Button>
+                                </div>
+                              </div>
+                            </CardContent>
+                          </Card>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
-              )}
-
-              {aulas.length > 0 && (
-                <div className="space-y-3">
-                  {aulas.map(aula => {
-                    const qtdHabilidades = contarHabilidades(aula.bncc_fields)
-                    return (
-                      <Card key={aula.id} className="border-border overflow-hidden">
-                        <CardContent className="p-0 flex">
-                          <div className="shrink-0 w-20 sm:w-28 bg-primary/5 border-r border-border flex flex-col items-center justify-center py-4 px-1 text-center">
-                            <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Início</span>
-                            <span className="text-[15px] sm:text-[16px] font-bold text-primary tabular-nums mt-0.5">
-                              {formatarDataCurta(aula.data_inicio)}
-                            </span>
-                            <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold mt-3">Fim</span>
-                            <span className="text-[15px] sm:text-[16px] font-bold text-primary tabular-nums mt-0.5">
-                              {formatarDataCurta(aula.data_fim)}
-                            </span>
-                          </div>
-
-                          <div className="flex-1 min-w-0 p-4">
-                            <h4 className="text-[16px] font-semibold text-foreground">{aula.tema}</h4>
-
-                            <div className="mt-2.5 flex flex-wrap gap-2">
-                              <InfoChip icon={Layers}>{formatarPeriodos(aula.periodos)}</InfoChip>
-                              <InfoChip icon={Clock}>
-                                {aula.aulas_quadro == null ? '—' : `${aula.aulas_quadro} aula${aula.aulas_quadro === 1 ? '' : 's'}`}
-                              </InfoChip>
-                              <InfoChip icon={Hourglass}>
-                                {aula.horas_quadro == null ? '—' : formatarMinutos(aula.horas_quadro)}
-                              </InfoChip>
-                              <InfoChip icon={BookOpen}>
-                                {qtdHabilidades} habilidade{qtdHabilidades === 1 ? '' : 's'} BNCC
-                              </InfoChip>
-                            </div>
-
-                            {aula.conteudo && (
-                              <p className="mt-2.5 text-[14px] text-muted-foreground whitespace-pre-wrap">
-                                {truncarTexto(aula.conteudo, 100)}
-                              </p>
-                            )}
-
-                            <div className="mt-4 flex flex-wrap items-center gap-2">
-                              <Button variant="outline" size="sm" className="h-9" onClick={() => setAulaDetalhe(aula)}>
-                                <Eye className="h-3.5 w-3.5 mr-1.5" />
-                                Visualizar plano de aula
-                              </Button>
-                              <Button variant="ghost" size="sm" className="h-9" onClick={() => abrirEdicao(aula)}>
-                                <Pencil className="h-3.5 w-3.5 mr-1.5" />
-                                Editar
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-9 text-destructive hover:text-destructive"
-                                onClick={() => setDeleteTarget(aula)}
-                              >
-                                <Trash2 className="h-3.5 w-3.5 mr-1.5" />
-                                Excluir plano de aula
-                              </Button>
-                            </div>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    )
-                  })}
-                </div>
-              )}
+              </PageSection>
             </TabsContent>
-          ))}
+            )
+          })}
         </Tabs>
       )}
 

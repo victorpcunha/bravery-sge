@@ -14,6 +14,8 @@ interface DatePickerProps {
   placeholder?: string
   minDate?: string
   maxDate?: string
+  /** Datas permitidas (YYYY-MM-DD). Quando informado, apenas esses dias podem ser escolhidos. */
+  allowedDates?: string[] | null
   className?: string
   label?: string
   disabled?: boolean
@@ -22,6 +24,16 @@ interface DatePickerProps {
 
 const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
 const DAYS_WEEK = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"]
+
+function parseISOLocal(iso: string): Date {
+  const parts = iso.split('-')
+  if (parts.length !== 3) return new Date(iso)
+  return new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), 12, 0, 0)
+}
+
+function toISODate(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
 
 const sizeStyles = {
   sm: {
@@ -50,6 +62,7 @@ export function DatePicker({
   placeholder = "dd/mm/aaaa",
   minDate,
   maxDate,
+  allowedDates,
   className,
   label,
   disabled = false,
@@ -62,6 +75,52 @@ export function DatePicker({
   const [currentMonth, setCurrentMonth] = React.useState(new Date())
   const [inputValue, setInputValue] = React.useState(value ? format(new Date(value), "dd/MM/yyyy") : "")
   const [open, setOpen] = React.useState(false)
+
+  const allowedSet = React.useMemo(
+    () => (allowedDates ? new Set(allowedDates) : null),
+    [allowedDates]
+  )
+  const allowedMin = React.useMemo(
+    () => (allowedDates && allowedDates.length > 0 ? [...allowedDates].sort()[0] : null),
+    [allowedDates]
+  )
+  const allowedMax = React.useMemo(
+    () => (allowedDates && allowedDates.length > 0 ? [...allowedDates].sort().at(-1) ?? null : null),
+    [allowedDates]
+  )
+  const effectiveMin = allowedMin && minDate ? (allowedMin > minDate ? allowedMin : minDate) : (allowedMin || minDate)
+  const effectiveMax = allowedMax && maxDate ? (allowedMax < maxDate ? allowedMax : maxDate) : (allowedMax || maxDate)
+
+  const isDateAllowed = (iso: string) => {
+    if (effectiveMin && iso < effectiveMin) return false
+    if (effectiveMax && iso > effectiveMax) return false
+    if (allowedSet && !allowedSet.has(iso)) return false
+    return true
+  }
+
+  const mesTemDataPermitida = (mesRef: Date) => {
+    const prefixo = `${mesRef.getFullYear()}-${String(mesRef.getMonth() + 1).padStart(2, '0')}`
+    if (allowedSet) {
+      if (allowedSet.size === 0) return false
+      for (const iso of allowedSet) {
+        if (iso.startsWith(prefixo)) return true
+      }
+      return false
+    }
+    const inicioMes = `${prefixo}-01`
+    const fimMes = `${prefixo}-${String(getDaysInMonth(mesRef)).padStart(2, '0')}`
+    if (effectiveMin && fimMes < effectiveMin) return false
+    if (effectiveMax && inicioMes > effectiveMax) return false
+    return true
+  }
+
+  const handleOpenChange = (next: boolean) => {
+    if (disabled) return
+    setOpen(next)
+    if (next && !date && allowedMin) {
+      setCurrentMonth(parseISOLocal(allowedMin))
+    }
+  }
 
   React.useEffect(() => {
     if (!value) {
@@ -122,9 +181,17 @@ export function DatePicker({
         
         if (isValid(parsed)) {
           const formatted = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-          if (maxDate && formatted > maxDate) {
+
+          if (!isDateAllowed(formatted)) {
+            if (!value) {
+              setInputValue("")
+            } else {
+              const [anoAtual, mesAtual, diaAtual] = value.slice(0, 10).split('-')
+              setInputValue(`${diaAtual}/${mesAtual}/${anoAtual}`)
+            }
             return
           }
+
           setDate(parsed)
           setCurrentMonth(parsed)
           // Format as ISO string with local date
@@ -184,16 +251,8 @@ export function DatePicker({
         new Date().getMonth() === currentMonth.getMonth() &&
         new Date().getFullYear() === currentMonth.getFullYear()
       
-      const parseISOLocal = (iso: string): Date => {
-        const parts = iso.split('-')
-        if (parts.length !== 3) return new Date(iso)
-        return new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), 12, 0, 0)
-      }
-      const minDateObj = minDate ? parseISOLocal(minDate) : null
-      const maxDateObj = maxDate ? parseISOLocal(maxDate) : null
       const diaLocal = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), day, 12, 0, 0)
-      const isDisabled = (minDateObj ? diaLocal < minDateObj : false)
-        || (maxDateObj ? diaLocal > maxDateObj : false)
+      const isDisabled = !isDateAllowed(toISODate(diaLocal))
       
     return (
       <button
@@ -222,9 +281,9 @@ export function DatePicker({
           {label}
         </label>
       )}
-      <Popover open={disabled ? false : open} onOpenChange={disabled ? undefined : setOpen}>
+      <Popover open={disabled ? false : open} onOpenChange={disabled ? undefined : handleOpenChange}>
         <PopoverTrigger asChild>
-          <div className="relative">
+          <div className="relative cursor-pointer">
             <Input
               value={inputValue}
               onChange={handleInputChange}
@@ -232,18 +291,19 @@ export function DatePicker({
               disabled={disabled}
               className={cn(
                 sizeCls.input,
-                "border-2 border-border focus:border-primary focus:ring-primary/20 bg-card cursor-text",
+                "cursor-pointer",
                 disabled && "bg-muted text-muted-foreground cursor-not-allowed"
               )}
             />
             <button
               type="button"
               disabled={disabled}
+              aria-label="Abrir calendário"
               className={cn(
                 "absolute right-2 top-1/2 -translate-y-1/2 p-1",
                 disabled ? "text-muted-foreground cursor-not-allowed" : "text-muted-foreground hover:text-primary cursor-pointer"
               )}
-              onClick={() => !disabled && setOpen(!open)}
+              onClick={() => handleOpenChange(!open)}
             >
               <svg xmlns="http://www.w3.org/2000/svg" className={sizeCls.icon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <rect width="18" height="18" x="3" y="4" rx="2" ry="2"/>
@@ -255,7 +315,7 @@ export function DatePicker({
           </div>
         </PopoverTrigger>
         <PopoverContent 
-          className={cn("bg-card border-2 border-border rounded-xl shadow-xl max-w-[calc(100vw-2rem)]", sizeCls.popover)} 
+          className={cn("bg-card border border-border rounded-xl shadow-md max-w-[calc(100vw-2rem)]", sizeCls.popover)} 
           align="start" 
           side="bottom"
           sideOffset={8}
@@ -266,7 +326,8 @@ export function DatePicker({
             <button
               type="button"
               onClick={handlePrevMonth}
-              className={cn(sizeCls.headerBtn, "flex items-center justify-center rounded-md hover:bg-muted transition-colors cursor-pointer text-muted-foreground hover:text-primary")}
+              disabled={!mesTemDataPermitida(subMonths(currentMonth, 1))}
+              className={cn(sizeCls.headerBtn, "flex items-center justify-center rounded-md transition-colors text-muted-foreground enabled:hover:bg-muted enabled:hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed")}
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -276,7 +337,8 @@ export function DatePicker({
             <button
               type="button"
               onClick={handleNextMonth}
-              className={cn(sizeCls.headerBtn, "flex items-center justify-center rounded-md hover:bg-muted transition-colors cursor-pointer text-muted-foreground hover:text-primary")}
+              disabled={!mesTemDataPermitida(addMonths(currentMonth, 1))}
+              className={cn(sizeCls.headerBtn, "flex items-center justify-center rounded-md transition-colors text-muted-foreground enabled:hover:bg-muted enabled:hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed")}
             >
               <ChevronRight className="h-4 w-4" />
             </button>

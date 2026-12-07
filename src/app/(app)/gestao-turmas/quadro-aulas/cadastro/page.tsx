@@ -19,7 +19,7 @@ import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { StatusBadge } from '@/components/feedback/status-badge'
 import { CelulaAulaPopover, type CelulaAula } from '@/components/quadro-aulas/celula-aula-popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { formatarDataBR, normalizarHorario, temDiaSemana, validarFaixaQuadro } from '@/lib/quadro-calendario'
+import { formatarDataBR, mensagemFaixaPermitida, normalizarHorario, temDiaSemana, validarFaixaQuadro } from '@/lib/quadro-calendario'
 import { toast } from 'sonner'
 import {
   Plus, Trash2, Save, Clock, Loader2, GraduationCap, ChevronLeft, Lightbulb, Info, AlertTriangle,
@@ -702,6 +702,10 @@ function CadastroForm() {
   const minDataFinal = dataInicial && faixaInicio
     ? (dataInicial > faixaInicio ? dataInicial : faixaInicio)
     : dataInicial || faixaInicio
+  const mensagemFaixa = mensagemFaixaPermitida({
+    faixa: contextoCalendario?.faixa || null,
+    origem: contextoCalendario?.origem || 'sem_limite',
+  })
 
   const sabadosNoPeriodo = temSabadoTurma && dataInicial && dataFinal
     ? (contextoCalendario?.sabadosLetivos ?? []).filter(data => data >= dataInicial && data <= dataFinal)
@@ -890,6 +894,18 @@ function CadastroForm() {
         description="Ano letivo, turma, vigência e tempo de aula"
         className="mb-6"
       >
+        {isEditing && (dataInicialFora || dataFinalFora) && (
+          <div role="alert" className="mb-4 rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-[13px] text-foreground">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="h-4 w-4 text-warning mt-0.5 shrink-0" />
+              <div>
+                <p className="font-medium">As datas deste quadro estão fora do calendário vigente da etapa.</p>
+                {mensagemFaixa && <p className="text-muted-foreground mt-0.5">{mensagemFaixa}</p>}
+                <p className="text-muted-foreground mt-0.5">Ajuste as datas para salvar.</p>
+              </div>
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
           <div>
             <Label className="text-[14px] font-medium mb-1 block">Ano Letivo</Label>
@@ -920,9 +936,7 @@ function CadastroForm() {
             />
             {dataInicialFora && (
               <p className="text-[11px] text-destructive mt-1">
-                {contextoCalendario?.origem === 'calendario'
-                  ? 'Data fora do calendário da etapa'
-                  : 'Data fora do ano letivo'}
+                {mensagemFaixa || 'Data fora do intervalo permitido.'}
               </p>
             )}
           </div>
@@ -936,9 +950,7 @@ function CadastroForm() {
             />
             {dataFinalFora && (
               <p className="text-[11px] text-destructive mt-1">
-                {contextoCalendario?.origem === 'calendario'
-                  ? 'Data fora do calendário da etapa'
-                  : 'Data fora do ano letivo'}
+                {mensagemFaixa || 'Data fora do intervalo permitido.'}
               </p>
             )}
           </div>
@@ -957,11 +969,9 @@ function CadastroForm() {
           </div>
         </div>
 
-        {contextoCalendario?.faixa && (
+        {mensagemFaixa && (
           <p className="mt-3 text-[12px] text-muted-foreground">
-            Selecione uma data entre {formatarDataBR(contextoCalendario.faixa.inicio)} e {formatarDataBR(contextoCalendario.faixa.fim)}, conforme {contextoCalendario.origem === 'calendario'
-              ? 'o calendário da etapa'
-              : 'o ano letivo (não há calendário específico para a etapa)'}.
+            {mensagemFaixa}
           </p>
         )}
 

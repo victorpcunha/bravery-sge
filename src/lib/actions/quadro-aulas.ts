@@ -4,20 +4,17 @@ import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoria } from '@/lib/auditoria'
 import {
   chaveHorario,
-  eventoAplicavel,
   indiceDiaSemana,
-  listarSabadosLetivos,
   normalizarData,
   normalizarHorario,
   quadroForaDoCalendario,
   resolverFaixaAplicavel,
-  temDiaSemana,
   validarFaixaQuadro,
   type AnoLetivoFaixa,
   type CalendarioFaixa,
-  type EventoFaixa,
   type OrigemFaixa,
 } from '@/lib/quadro-calendario'
+import { carregarContextoCalendarioTurma } from '@/lib/calendario-turma'
 import { garantirTurmaAberta } from './garantir-turma-aberta'
 import { getAtividadeByCodigo } from '@/data/censo/atividades-complementares'
 
@@ -102,6 +99,8 @@ export type QuadroListagem = QuadroAula & {
   } | null
   academico_anos_letivos?: { descricao?: string | null } | null
   calendario_inconsistente: boolean
+  faixa_permitida: { inicio: string; fim: string } | null
+  origem_faixa: OrigemFaixa
 }
 
 // ------- Listagem -------
@@ -193,6 +192,8 @@ export async function getQuadrosAulas(schoolId: string | null, anoLetivoId?: str
           quadro.data_final,
           resolucao
         ),
+        faixa_permitida: resolucao.faixa,
+        origem_faixa: resolucao.origem,
       }
     }) as QuadroListagem[]
   } catch (e: any) {
@@ -798,93 +799,17 @@ export async function getContextoCalendarioTurma(
   turmaId: string,
   schoolId?: string | null
 ): Promise<ContextoCalendarioTurma> {
-  const { data: turma, error } = await supabase
-    .from('turmas')
-    .select('id, school_id, ano_letivo_id, etapa_ensino_id, dias_funcionamento')
-    .eq('id', turmaId)
-    .maybeSingle()
-
-  if (error) throw error
-  if (!turma || (schoolId && turma.school_id !== schoolId)) {
-    throw new Error('Turma não encontrada')
-  }
-
-  const etapaIds = new Set<string>()
-  if (turma.etapa_ensino_id) etapaIds.add(String(turma.etapa_ensino_id))
-
-  const { data: multi, error: multiError } = await supabase
-    .from('turmas_multietapa')
-    .select('etapa_ensino_id')
-    .eq('turma_id', turmaId)
-  if (multiError) throw multiError
-  for (const item of multi || []) {
-    if (item.etapa_ensino_id) etapaIds.add(String(item.etapa_ensino_id))
-  }
-
-  const etapaRefs = new Set<string>([...etapaIds])
-  if (etapaIds.size > 0) {
-    const { data: etapas, error: etapasError } = await supabase
-      .from('academico_etapas_ensino')
-      .select('id, etapa_codigo')
-      .in('id', [...etapaIds])
-    if (etapasError) throw etapasError
-    for (const etapa of etapas || []) {
-      etapaRefs.add(String(etapa.id))
-      if (etapa.etapa_codigo != null) etapaRefs.add(String(etapa.etapa_codigo))
-    }
-  }
-
-  const anoLetivoId = turma.ano_letivo_id ? String(turma.ano_letivo_id) : null
-
-  let anoLetivo: AnoLetivoFaixa = null
-  if (anoLetivoId) {
-    const { data: ano, error: anoError } = await supabase
-      .from('academico_anos_letivos')
-      .select('data_inicio, data_termino')
-      .eq('id', anoLetivoId)
-      .maybeSingle()
-    if (anoError) throw anoError
-    anoLetivo = ano ? { data_inicio: ano.data_inicio, data_termino: ano.data_termino } : null
-  }
-
-  let calendarios: CalendarioFaixa[] = []
-  if (anoLetivoId) {
-    const { data, error: calendariosError } = await supabase
-      .from('academico_calendarios')
-      .select('id, data_inicio, data_termino, etapas')
-      .eq('ano_letivo_id', anoLetivoId)
-    if (calendariosError) throw calendariosError
-    calendarios = (data || []) as CalendarioFaixa[]
-  }
-
-  const aplicaveis = calendarios.filter(calendario => eventoAplicavel(calendario, etapaRefs))
-  const resolucao = resolverFaixaAplicavel(calendarios, anoLetivo, etapaRefs)
-
-  let eventos: EventoFaixa[] = []
-  const calendarioIds = aplicaveis.map(calendario => calendario.id).filter(Boolean) as string[]
-  if (calendarioIds.length > 0) {
-    const { data, error: eventosError } = await supabase
-      .from('academico_calendario_eventos')
-      .select('data_inicio, data_termino, etapas')
-      .in('calendario_id', calendarioIds)
-      .eq('tipo', 'dia_letivo')
-    if (eventosError) throw eventosError
-    eventos = (data || []) as EventoFaixa[]
-  }
-
-  const diasFuncionamento = Array.isArray(turma.dias_funcionamento)
-    ? turma.dias_funcionamento.map((dia: string) => String(dia))
-    : []
+  const contexto = await carregarContextoCalendarioTurma(turmaId, schoolId)
 
   return {
-    turmaId,
-    schoolId: turma.school_id || null,
-    anoLetivoId,
-    etapaIds: [...etapaIds],
-    faixa: resolucao.faixa,
-    origem: resolucao.origem,
-    temSabadoTurma: temDiaSemana(diasFuncionamento, 6),
-    sabadosLetivos: listarSabadosLetivos(eventos, etapaRefs, resolucao.faixa),
+    turmaId: contexto.turma.id,
+    schoolId: contexto.turma.school_id || null,
+    anoLetivoId: contexto.turma.ano_letivo_id ? String(contexto.turma.ano_letivo_id) : null,
+    etapaIds: contexto.etapaIds,
+    faixa: contexto.faixa,
+    origem: contexto.origem,
+    temSabadoTurma: contexto.temSabadoTurma,
+    sabadosLetivos: contexto.sabadosLetivos,
   }
 }
 

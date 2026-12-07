@@ -38,6 +38,7 @@ type Props = {
   alunos: AlunoMatriculado[]
   disciplinas: DisciplinaItem[]
   readOnly?: boolean
+  onFrequenciaChange?: () => void
 }
 
 const STATUS_LIST: { value: FrequenciaAula['status']; label: string; icon: React.ReactNode; classes: string }[] = [
@@ -46,7 +47,7 @@ const STATUS_LIST: { value: FrequenciaAula['status']; label: string; icon: React
   { value: 'FJ', label: 'Justificado', icon: <AlertTriangle className="h-3.5 w-3.5" />, classes: 'bg-warning text-white hover:bg-warning/90' },
 ]
 
-export default function FrequenciaPorAula({ turmaId, alunos, disciplinas, readOnly = false }: Props) {
+export default function FrequenciaPorAula({ turmaId, alunos, disciplinas, readOnly = false, onFrequenciaChange }: Props) {
   const hoje = new Date()
   const hojeStr = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`
   const [ano, setAno] = useState(hoje.getFullYear())
@@ -142,6 +143,7 @@ export default function FrequenciaPorAula({ turmaId, alunos, disciplinas, readOn
         return next
       })
       recarregarEstatisticas()
+      onFrequenciaChange?.()
     } catch {
       toast.error('Erro ao registrar frequência')
     } finally {
@@ -185,6 +187,7 @@ export default function FrequenciaPorAula({ turmaId, alunos, disciplinas, readOn
       })
       toast.success(status === 'P' ? 'Todos marcados como presente' : status === 'F' ? 'Todos marcados como ausente' : 'Frequências removidas')
       recarregarEstatisticas()
+      onFrequenciaChange?.()
     } catch {
       toast.error('Erro ao marcar frequência em lote')
     }

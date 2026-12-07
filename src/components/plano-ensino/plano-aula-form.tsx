@@ -1,10 +1,12 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import {
   criarPlanoAula,
   editarPlanoAula,
   calcularAulasDoQuadro,
+  getContextoDatasPlanoAula,
+  type ContextoDatasPlanoAula,
   type PlanoAula,
   type PlanoEnsinoDisciplina,
   type AulasQuadroDisciplina,
@@ -16,8 +18,10 @@ import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
+import { DatePicker } from '@/components/ui/date-picker'
 import { FormCard } from '@/components/layout/form-card'
 import { ClickablePill } from '@/components/ui/clickable-pill'
+import { formatarDataBR } from '@/lib/quadro-calendario'
 import { Loader2, Save, X, CalendarDays, Clock } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -53,6 +57,25 @@ function formatarMinutos(minutos: number) {
   return `${h}h${String(m).padStart(2, '0')}`
 }
 
+function filtrarDiasPermitidos(
+  contexto: ContextoDatasPlanoAula | null,
+  selecionados: number[]
+): string[] {
+  if (!contexto) return []
+  if (contexto.periodos.length === 0) return contexto.diasLetivos
+
+  const janelas = contexto.periodos.filter(
+    p => selecionados.includes(p.numero) && !!p.data_inicio && !!p.data_termino
+  )
+  if (janelas.length === 0) return []
+
+  return contexto.diasLetivos.filter(dia =>
+    janelas.some(j => dia >= (j.data_inicio as string) && dia <= (j.data_termino as string))
+  )
+}
+
+const bnccPillClass = 'h-auto min-h-9 w-full justify-start whitespace-normal text-left py-1.5'
+
 export function PlanoAulaForm({
   planoId,
   turmaId,
@@ -82,6 +105,8 @@ export function PlanoAulaForm({
 
   const [aulasQuadro, setAulasQuadro] = useState<{ porDisciplina: AulasQuadroDisciplina[]; total_aulas: number; total_minutos: number } | null>(null)
   const [calculando, setCalculando] = useState(false)
+  const [datasContexto, setDatasContexto] = useState<ContextoDatasPlanoAula | null>(null)
+  const [erroDatas, setErroDatas] = useState(false)
 
   useEffect(() => {
     setTema(editingAula?.tema || '')
@@ -120,6 +145,24 @@ export function PlanoAulaForm({
     return () => { cancel = true; clearTimeout(timer) }
   }, [dataInicio, dataFim, turmaId, disciplinas, pessoaId])
 
+  useEffect(() => {
+    if (!turmaId) return
+    let ativo = true
+    getContextoDatasPlanoAula(turmaId, pessoaId)
+      .then(ctx => {
+        if (!ativo) return
+        setDatasContexto(ctx)
+        setErroDatas(false)
+      })
+      .catch(() => { if (ativo) setErroDatas(true) })
+    return () => { ativo = false }
+  }, [turmaId, pessoaId])
+
+  const diasPermitidos = useMemo(
+    () => filtrarDiasPermitidos(datasContexto, selectedPeriodos),
+    [datasContexto, selectedPeriodos]
+  )
+
   const selectedN1Ids = selectedBncc
     .filter(x => ['unidade_tematica', 'campo_experiencia', 'area_conhecimento'].includes(x.tipo))
     .map(x => x.id)
@@ -128,9 +171,19 @@ export function PlanoAulaForm({
     .map(x => x.id)
 
   const togglePeriodo = (p: number) => {
-    setSelectedPeriodos(prev =>
-      prev.includes(p) ? prev.filter(x => x !== p) : [...prev, p]
-    )
+    const next = selectedPeriodos.includes(p)
+      ? selectedPeriodos.filter(x => x !== p)
+      : [...selectedPeriodos, p]
+    setSelectedPeriodos(next)
+
+    const permitidos = new Set(filtrarDiasPermitidos(datasContexto, next))
+    if (dataInicio && !permitidos.has(dataInicio)) setDataInicio('')
+    if (dataFim && !permitidos.has(dataFim)) setDataFim('')
+  }
+
+  const handleDataInicio = (v: string) => {
+    setDataInicio(v)
+    if (v && dataFim && v > dataFim) setDataFim('')
   }
 
   const toggleBnccItem = (item: BnccItem) => {
@@ -147,6 +200,24 @@ export function PlanoAulaForm({
   const isInfantil = etapaTipo === 'infantil'
   const isFundamental = ['fundamental_inicial', 'fundamental_final', 'fundamental_outros', 'eja'].includes(etapaTipo)
   const isMedio = etapaTipo === 'medio'
+
+  const temJanelaSelecionada = (datasContexto?.periodos || []).some(
+    p => selectedPeriodos.includes(p.numero) && !!p.data_inicio && !!p.data_termino
+  )
+  const mensagemDatas = erroDatas
+    ? 'Não foi possível carregar as datas do calendário desta turma.'
+    : !datasContexto
+      ? 'Carregando as datas disponíveis...'
+      : datasContexto.diasLetivos.length === 0
+        ? 'O calendário da etapa desta turma não possui dias letivos configurados.'
+        : datasContexto.periodos.length > 0 && !temJanelaSelecionada
+          ? 'Os períodos selecionados não possuem datas no calendário da etapa.'
+          : diasPermitidos.length > 0
+            ? `Datas limitadas aos dias letivos do calendário da etapa nos períodos selecionados (${formatarDataBR(diasPermitidos[0])} a ${formatarDataBR(diasPermitidos[diasPermitidos.length - 1])}).`
+            : 'Nenhuma data disponível para os períodos selecionados.'
+
+  const datasDesabilitadas = !!erroDatas || !datasContexto || diasPermitidos.length === 0
+  const faixaAno = datasContexto?.faixaAnoLetivo ?? null
 
   const handleSave = async () => {
     if (!tema.trim()) {
@@ -287,50 +358,74 @@ export function PlanoAulaForm({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <Label htmlFor="plano-aula-data-inicio" className="text-[14px] font-medium">Data Inicial *</Label>
-              <Input id="plano-aula-data-inicio" type="date" value={dataInicio} onChange={e => setDataInicio(e.target.value)} aria-required="true" className="mt-1 h-10" />
-            </div>
-            <div>
-              <Label htmlFor="plano-aula-data-fim" className="text-[14px] font-medium">Data Final *</Label>
-              <Input id="plano-aula-data-fim" type="date" value={dataFim} onChange={e => setDataFim(e.target.value)} aria-required="true" className="mt-1 h-10" />
-            </div>
+            <DatePicker
+              label="Data Inicial *"
+              value={dataInicio}
+              onChange={handleDataInicio}
+              placeholder="dd/mm/aaaa"
+              allowedDates={diasPermitidos}
+              minDate={faixaAno?.inicio}
+              maxDate={dataFim || faixaAno?.fim}
+              disabled={datasDesabilitadas}
+            />
+            <DatePicker
+              label="Data Final *"
+              value={dataFim}
+              onChange={setDataFim}
+              placeholder="dd/mm/aaaa"
+              allowedDates={diasPermitidos}
+              minDate={dataInicio || faixaAno?.inicio}
+              maxDate={faixaAno?.fim}
+              disabled={datasDesabilitadas}
+            />
           </div>
 
+          <p className="text-[12px] text-muted-foreground">{mensagemDatas}</p>
+
           {dataInicio && dataFim && (
-            <div className="rounded-lg border border-border bg-muted/30 p-3">
-              <div className="flex items-center justify-between mb-2">
-                <p className="text-[13px] font-semibold text-foreground flex items-center gap-1.5">
+            <div className="rounded-lg border border-border bg-muted/30 p-4">
+              <div className="flex items-center justify-between mb-3 gap-2">
+                <p className="text-[14px] font-semibold text-foreground flex items-center gap-1.5">
                   <CalendarDays className="h-4 w-4 text-primary/70" />
-                  Aulas no período
+                  Aulas no Período
                 </p>
                 {calculando && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
               </div>
               {calculando && !aulasQuadro ? (
                 <p className="text-[13px] text-muted-foreground">Calculando...</p>
               ) : aulasQuadro && aulasQuadro.porDisciplina.length > 0 ? (
-                <div className="space-y-1">
-                  {aulasQuadro.porDisciplina.map(item => {
-                    const disc = disciplinas.find(d => d.matriz_disciplina_id === item.matriz_disciplina_id)
-                    return (
-                      <div key={item.matriz_disciplina_id} className="flex items-center justify-between text-[13px] gap-2">
-                        <span className="font-medium text-foreground truncate">{disc?.nome || 'Disciplina'}</span>
-                        <span className="text-muted-foreground tabular-nums shrink-0">
-                          {item.total_aulas} aula{item.total_aulas === 1 ? '' : 's'}
-                          {item.total_minutos > 0 ? ` · ${formatarMinutos(item.total_minutos)}` : ''}
-                        </span>
-                      </div>
-                    )
-                  })}
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="rounded-md border border-border bg-card px-3 py-2.5">
+                      <p className="text-[10px] sm:text-[11px] uppercase tracking-wider text-muted-foreground font-semibold">Aulas</p>
+                      <p className="text-[24px] sm:text-[28px] font-bold leading-none text-foreground tabular-nums mt-1">
+                        {aulasQuadro.total_aulas}
+                      </p>
+                    </div>
+                    <div className="rounded-md border border-border bg-card px-3 py-2.5">
+                      <p className="text-[10px] sm:text-[11px] uppercase tracking-wider text-muted-foreground font-semibold">Carga horária</p>
+                      <p className="text-[24px] sm:text-[28px] font-bold leading-none text-foreground tabular-nums mt-1">
+                        {formatarMinutos(aulasQuadro.total_minutos)}
+                      </p>
+                    </div>
+                  </div>
                   {aulasQuadro.porDisciplina.length > 1 && (
-                    <div className="flex items-center justify-between text-[13px] border-t border-border pt-1.5 mt-1.5 gap-2">
-                      <span className="font-semibold text-foreground">Total</span>
-                      <span className="font-semibold text-foreground tabular-nums">
-                        {aulasQuadro.total_aulas} aulas · {formatarMinutos(aulasQuadro.total_minutos)}
-                      </span>
+                    <div className="space-y-1">
+                      {aulasQuadro.porDisciplina.map(item => {
+                        const disc = disciplinas.find(d => d.matriz_disciplina_id === item.matriz_disciplina_id)
+                        return (
+                          <div key={item.matriz_disciplina_id} className="flex items-center justify-between text-[13px] gap-2">
+                            <span className="font-medium text-foreground truncate">{disc?.nome || 'Disciplina'}</span>
+                            <span className="text-muted-foreground tabular-nums shrink-0">
+                              {item.total_aulas} aula{item.total_aulas === 1 ? '' : 's'}
+                              {item.total_minutos > 0 ? ` · ${formatarMinutos(item.total_minutos)}` : ''}
+                            </span>
+                          </div>
+                        )
+                      })}
                     </div>
                   )}
-                  <p className="text-[12px] text-muted-foreground mt-1.5">
+                  <p className="text-[12px] text-muted-foreground">
                     Baseado no Quadro de Aulas ativo no período informado.
                   </p>
                 </div>
@@ -363,13 +458,14 @@ export function PlanoAulaForm({
               <>
                 <div>
                   <Label className="text-[14px] font-medium text-muted-foreground">Campos de Experiência *</Label>
-                  <div className="flex flex-wrap gap-2 mt-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 mt-2">
                     {bnccData.campos_experiencia?.map((c: any) => (
                       <ClickablePill
                         key={c.id}
                         label={`${c.sigla} — ${c.nome}`}
                         active={isBnccSelected('campo_experiencia', c.id)}
                         onClick={() => toggleBnccItem({ tipo: 'campo_experiencia', id: c.id, nome: c.sigla + ' - ' + c.nome })}
+                        className={bnccPillClass}
                       />
                     ))}
                   </div>
@@ -406,13 +502,14 @@ export function PlanoAulaForm({
               <>
                 <div>
                   <Label className="text-[14px] font-medium text-muted-foreground">Unidades Temáticas *</Label>
-                  <div className="flex flex-wrap gap-2 mt-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 mt-2">
                     {unidadesFiltradas.map((u: any) => (
                       <ClickablePill
                         key={u.id}
                         label={u.unidade_tematica}
                         active={isBnccSelected('unidade_tematica', u.id)}
                         onClick={() => toggleBnccItem({ tipo: 'unidade_tematica', id: u.id, nome: u.unidade_tematica })}
+                        className={bnccPillClass}
                       />
                     ))}
                   </div>
@@ -420,7 +517,7 @@ export function PlanoAulaForm({
                 {selectedN1Ids.length > 0 && (
                   <div>
                     <Label className="text-[14px] font-medium text-muted-foreground">Objetos de Conhecimento *</Label>
-                    <div className="flex flex-wrap gap-2 mt-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 mt-2">
                       {objetosFiltrados
                         ?.filter((o: any) => selectedN1Ids.includes(o.unidade_tematica_id))
                         .map((o: any) => (
@@ -430,6 +527,7 @@ export function PlanoAulaForm({
                             title={o.objeto_conhecimento}
                             active={isBnccSelected('objeto_conhecimento', o.id)}
                             onClick={() => toggleBnccItem({ tipo: 'objeto_conhecimento', id: o.id, nome: o.objeto_conhecimento })}
+                            className={bnccPillClass}
                           />
                         ))}
                     </div>
@@ -465,13 +563,14 @@ export function PlanoAulaForm({
               <>
                 <div>
                   <Label className="text-[14px] font-medium text-muted-foreground">Áreas de Conhecimento *</Label>
-                  <div className="flex flex-wrap gap-2 mt-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 mt-2">
                     {bnccData.areas_conhecimento?.map((a: any) => (
                       <ClickablePill
                         key={a.id}
                         label={a.nome}
                         active={isBnccSelected('area_conhecimento', a.id)}
                         onClick={() => toggleBnccItem({ tipo: 'area_conhecimento', id: a.id, nome: a.nome })}
+                        className={bnccPillClass}
                       />
                     ))}
                   </div>
@@ -479,7 +578,7 @@ export function PlanoAulaForm({
                 {selectedN1Ids.length > 0 && (
                   <div>
                     <Label className="text-[14px] font-medium text-muted-foreground">Competências Específicas *</Label>
-                    <div className="flex flex-wrap gap-2 mt-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 mt-2">
                       {bnccData.competencias
                         ?.filter((c: any) => selectedN1Ids.includes(c.area_id))
                         .map((c: any) => (
@@ -489,6 +588,7 @@ export function PlanoAulaForm({
                             title={c.descricao}
                             active={isBnccSelected('competencia', c.id)}
                             onClick={() => toggleBnccItem({ tipo: 'competencia', id: c.id, codigo: c.codigo, descricao: c.descricao })}
+                            className={bnccPillClass}
                           />
                         ))}
                     </div>

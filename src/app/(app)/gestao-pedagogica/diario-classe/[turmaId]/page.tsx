@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo, useCallback, Fragment } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef, Fragment } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTabParams } from '@/lib/tab-params'
 import { useAuth } from '@/components/providers/auth-provider'
@@ -34,6 +34,11 @@ const turnoBadgeStyles: Record<string, string> = {
   Vespertino: 'bg-warning/10 text-warning border-warning/20',
   Noturno: 'bg-accent/10 text-accent border-accent/20',
   Integral: 'bg-success/10 text-success border-success/20',
+}
+
+function anoInicialDe(descricao?: string | null): number | undefined {
+  const match = descricao?.match(/\d{4}/)
+  return match ? Number(match[0]) : undefined
 }
 
 export default function TurmaDiarioPage() {
@@ -165,6 +170,43 @@ export default function TurmaDiarioPage() {
   const temNota = isTipoAtivo('numerico')
   const quantidadePeriodosNumerico = metodo?.quantidade_periodos_numerico || 4
   const frecuenciaMinima = Number(metodo?.frecuencia_minima) || 75
+
+  const refreshFrequenciasTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const refreshFrequenciasRequestRef = useRef(0)
+
+  const atualizarFrequencias = useCallback(async () => {
+    if (!turmaId || !criterioFrequencia) return
+
+    const requestId = ++refreshFrequenciasRequestRef.current
+    try {
+      const frequencias = await getFrequenciasAlunosTurma(turmaId, criterioFrequencia, pessoaId)
+      if (refreshFrequenciasRequestRef.current !== requestId) return
+
+      const freqMap = new Map(frequencias.map(f => [f.aluno_id, f.frequencia]))
+      setAlunos(prev => prev.map(aluno => ({
+        ...aluno,
+        frequencia: freqMap.get(aluno.id) ?? null,
+      })))
+    } catch {
+      // A próxima atualização (ou recarga da tela) corrige o valor.
+    }
+  }, [turmaId, criterioFrequencia, pessoaId])
+
+  const agendarAtualizacaoFrequencias = useCallback(() => {
+    if (refreshFrequenciasTimerRef.current) clearTimeout(refreshFrequenciasTimerRef.current)
+    refreshFrequenciasTimerRef.current = setTimeout(() => {
+      refreshFrequenciasTimerRef.current = null
+      void atualizarFrequencias()
+    }, 250)
+  }, [atualizarFrequencias])
+
+  useEffect(() => () => {
+    if (refreshFrequenciasTimerRef.current) clearTimeout(refreshFrequenciasTimerRef.current)
+  }, [])
+
+  const textoFrequencia = criterioFrequencia === 'por_aula'
+    ? 'Percentual calculado com base nos lançamentos de frequência de todas as disciplinas que o aluno cursa, ao longo de todo o ano letivo, de acordo com o período ativo da matrícula.'
+    : 'Percentual calculado com base nos lançamentos de presença, falta e justificativa em cada dia letivo da turma, ao longo de todo o ano letivo, de acordo com o período ativo da matrícula.'
 
   const turmaFechada = turmaInfo?.fechada === true
   const readOnly = turmaFechada
@@ -398,13 +440,9 @@ export default function TurmaDiarioPage() {
                                     <Info className="h-3.5 w-3.5" />
                                   </button>
                                 </TooltipTrigger>
-                                <TooltipContent side="bottom" sideOffset={6} className="max-w-[260px] text-left">
+                                <TooltipContent side="bottom" sideOffset={6} className="max-w-[300px] text-left">
                                   <p className="text-[12px] leading-relaxed">
-                                    Percentual calculado com base nos lançamentos de frequência de
-                                    <span className="font-semibold"> todas as disciplinas </span>
-                                    que o aluno cursa, ao longo de
-                                    <span className="font-semibold"> todo o ano letivo</span>,
-                                    de acordo com o período ativo da matrícula.
+                                    {textoFrequencia}
                                   </p>
                                 </TooltipContent>
                               </Tooltip>
@@ -508,9 +546,16 @@ export default function TurmaDiarioPage() {
                 variant="flush"
               >
                 {criterioFrequencia === 'por_aula' ? (
-                  <FrequenciaPorAula turmaId={turmaId} alunos={alunos} disciplinas={disciplinas} readOnly={readOnly} />
+                  <FrequenciaPorAula turmaId={turmaId} alunos={alunos} disciplinas={disciplinas} readOnly={readOnly} onFrequenciaChange={agendarAtualizacaoFrequencias} />
                 ) : (
-                  <FrequenciaPorDia turmaId={turmaId} alunos={alunos} disciplinas={disciplinas} readOnly={readOnly} />
+                  <FrequenciaPorDia
+                    key={`${turmaId}-${turmaInfo?.ano_letivo_descricao || 'sem-ano'}`}
+                    turmaId={turmaId}
+                    alunos={alunos}
+                    readOnly={readOnly}
+                    anoInicial={anoInicialDe(turmaInfo?.ano_letivo_descricao)}
+                    onFrequenciaChange={agendarAtualizacaoFrequencias}
+                  />
                 )}
               </PageSection>
                 </Fragment>

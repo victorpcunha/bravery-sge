@@ -15,6 +15,7 @@ export type AnoLetivoFaixa = {
 } | null
 
 export type EventoFaixa = {
+  tipo?: string
   data_inicio: string | null
   data_termino: string | null
   etapas?: string[] | null
@@ -151,6 +152,7 @@ export function listarSabadosLetivos(
   const sabados = new Set<string>()
 
   for (const evento of eventos) {
+    if (evento.tipo && evento.tipo !== 'dia_letivo') continue
     if (!eventoAplicavel(evento, etapaRefs)) continue
     const inicio = normalizarData(evento.data_inicio)
     const fim = normalizarData(evento.data_termino)
@@ -164,6 +166,16 @@ export function listarSabadosLetivos(
   }
 
   return [...sabados].sort()
+}
+
+export function mensagemFaixaPermitida(resolucao: ResolucaoFaixa): string | null {
+  if (!resolucao.faixa) return null
+
+  const intervalo = `${formatarDataBR(resolucao.faixa.inicio)} e ${formatarDataBR(resolucao.faixa.fim)}`
+  if (resolucao.origem === 'calendario') {
+    return `Selecione uma data entre ${intervalo}, conforme o calendário da etapa.`
+  }
+  return `Selecione uma data entre ${intervalo}, conforme o ano letivo (não há calendário específico para a etapa).`
 }
 
 export function validarFaixaQuadro(
@@ -185,11 +197,7 @@ export function validarFaixaQuadro(
   if (!resolucao.faixa) return null
 
   if (inicio < resolucao.faixa.inicio || fim > resolucao.faixa.fim) {
-    const intervalo = `${formatarDataBR(resolucao.faixa.inicio)} e ${formatarDataBR(resolucao.faixa.fim)}`
-    if (resolucao.origem === 'calendario') {
-      return `Selecione uma data entre ${intervalo}, conforme o calendário da etapa.`
-    }
-    return `Selecione uma data entre ${intervalo}, conforme o ano letivo (não há calendário específico para a etapa).`
+    return mensagemFaixaPermitida(resolucao)
   }
 
   return null

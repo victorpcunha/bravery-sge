@@ -371,6 +371,25 @@ Sistema de Gestão Escolar completo: turmas, quadro de aulas, indicadores de ava
   - **Aulas Extras como exceção**: data com ao menos uma aula extra ativa substitui a grade daquele sábado; data extra vazia segue a grade; card mostra badges “Substitui a grade”/“Segue a grade” (sem `ConfirmDialog` de duplicidade)
   - **Frequência**: `quadro-aulas-consulta.ts` resolve disciplina grade/extra, valida a turma e fornece horários ativos (grade + extras) para Boletim/Rendimento; `getEstatisticasFrequencia` inclui extras e sábados letivos; `saveExtrasDoQuadro` preserva IDs e bloqueia alteração/remoção com frequência; badge “Extra” na Frequência por Aula
   - **Verificado**: `npx tsc --noEmit` limpo + `npx next build` verde (56 rotas); auditoria de dados: 0 frequências órfãs e 0 datas com grade+extra; 0 migrations nesta correção
+- **Diário de Classe — Dias Letivos do Calendário da Etapa e KPIs (spec 047, implementada 2026-12-06)**:
+  - Spec/plan/research/data-model/contracts/quickstart/tasks em `specs/047-diario-frequencia-calendario/`
+  - **Cálculo único**: `src/lib/calendario-utils.ts` reescrito como fonte canônica (`classificarDia`, `listarDiasLetivos`, `contarDiasLetivosNoIntervalo`, `getDiasLetivosPorMes`, `getTotaisPeriodos`), usado por Calendários e Diário; precedência `recesso/nao_letivo > dia_letivo > padrão` e datas como strings `YYYY-MM-DD`
+  - **Contexto server-side**: `src/lib/calendario-turma.ts` (`carregarContextoCalendarioTurma`) resolve etapas/multietapa, calendários aplicáveis, eventos, períodos, faixa, dias de funcionamento e sábados letivos; `getContextoCalendarioTurma` delega a ele
+  - **Frequência por Dia**: lista exatamente os dias letivos do mês aplicáveis à turma (calendário ∩ dias de funcionamento), sem corte; KPIs “Dias letivos no mês” (= lista) e “Total do período” (soma dos períodos avaliativos) usam a mesma regra de Calendários; “Dias c/ Registro”/“Pendentes” derivados dos registros do mês; nota explica diferença de sábado não configurado
+  - **Estados vazios**: `sem_calendario`, `sem_dias_no_calendario`, `sem_dias_aplicaveis` e `sem_funcionamento`, com atalhos para Calendários/Turmas; mensagem literal “Nenhum dia letivo encontrado para este mês” só no caso real
+  - **Registros órfãos**: dias com frequência fora do calendário atual são preservados e sinalizados em banner, sem entrar na lista/KPIs
+  - **Quadro de Aulas**: `mensagemFaixaPermitida` centralizada, bloqueio de `minDate`/`maxDate` no input digitado, mensagens por campo, banner de edição para quadro legado fora da faixa e tooltip da listagem com o intervalo; servidor continua recusando datas inválidas
+  - **Ajuste pós-QA (aba Alunos)**: tooltip da coluna “Frequência” condicionado ao critério (`por_aula` mantém o texto de disciplinas; `por_dia` descreve os lançamentos por dia letivo); a coluna passa a atualizar após lançamentos em Frequência por Dia/Aula via callback debounced (250 ms, single-flight) que mescla apenas `frequencia` no estado de alunos
+  - Notas: 0 migrations; 0 novas deps npm; `npx tsc --noEmit` + `npx next build` verdes (56 rotas); QA manual do quickstart pendente de ambiente
+- **Plano de Ensino — Fluxo de Acesso e Organização das Telas (spec 048, implementada 2026-12-07)**:
+  - Spec/plan/research/data-model/contracts/quickstart/tasks em `specs/048-plano-ensino-fluxo-telas/`
+  - **Listagem** (`plano-ensino/page.tsx`): removido o botão "Novo Plano de Ensino" do card Turmas; a única ação por turma é "Acessar Plano de Ensino" (preserva `escola` p/ superadmin e `ano`)
+  - **Tela da turma** (`turma/[turmaId]/page.tsx`): um único `PageSection variant="flush"` "Plano de Ensino" com o botão "Novo plano de ensino" no topo direito em todos os estados (loading, vazio, filtro sem resultado, grade); estado vazio não duplica a ação
+  - **Cadastro** (`criar/page.tsx`): lê `turma`/`ano`/`escola` via `useTabSearchParams`; Ano Letivo e Turma são `Input disabled` (`aria-label "... (fixo)"`) com texto de apoio; sem contexto → `EmptyState` "Selecione uma turma"; checkbox/subcards substituídos por `ClickablePill` ("Plano interdisciplinar" + disciplinas só com nome); ação "Criar Plano" redireciona ao plano criado
+  - **Tela do plano** (`[id]/page.tsx`): cada período é um `PageSection` card com título "Plano de Aula - Nº Período" e "Novo Plano de Aula" no topo direito; estado vazio via `EmptyState` sem ação; `voltarHref` inclui `escola` só p/ superadmin, preservando a entrada da turma (filtros)
+  - **Action**: `getTurmaEtapaEnsino` agora retorna `{ etapa_id, nome }` (mesma consulta); cadastro deixa de chamar `listarTurmasDiario`
+  - **Ajuste pós-QA (Plano de Aula)**: Data Inicial/Final usam o `DatePicker` oficial (popover por mês, abre no campo ou no ícone); `DatePicker` ganhou `allowedDates` (dias permitidos) e navegação limitada ao intervalo; nova action `getContextoDatasPlanoAula` resolve dias letivos do calendário da etapa ∩ funcionamento, períodos avaliativos ordenados (regra do Boletim) e a faixa do ano letivo; selecionar apenas 1 período limita as datas àquele período e trocar períodos limpa datas fora da nova janela; bloco "Aulas no Período" destaca total de aulas e carga horária; pills da BNCC em grade 4/3/2/1 colunas (xl/lg/sm/base) com rótulos longos sem corte
+  - 0 migrations; 0 novas deps; `tsc` + `next build` verdes (56 rotas); eslint sem novos achados (form e action mantêm 23+17 achados pré-existentes); QA manual do quickstart pendente de ambiente
 
 ## Known Issues
 - All server actions use `'use server'` + `getSupabaseAdmin()` (service_role, bypass RLS)
@@ -556,10 +575,10 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/046-quadro-aulas-refinamento/plan.md
-Feature: Quadro de Aulas — Refinamento
-Spec: specs/046-quadro-aulas-refinamento/spec.md
-Data model: specs/046-quadro-aulas-refinamento/data-model.md
-Quickstart: specs/046-quadro-aulas-refinamento/quickstart.md
-Contracts: specs/046-quadro-aulas-refinamento/contracts/quadro-aulas-actions.md
+Current plan: specs/048-plano-ensino-fluxo-telas/plan.md
+Feature: Plano de Ensino — Fluxo de Acesso e Organização das Telas
+Spec: specs/048-plano-ensino-fluxo-telas/spec.md
+Data model: specs/048-plano-ensino-fluxo-telas/data-model.md
+Quickstart: specs/048-plano-ensino-fluxo-telas/quickstart.md
+Contracts: specs/048-plano-ensino-fluxo-telas/contracts/plano-ensino-fluxo-ui.md
 <!-- SPECKIT END -->

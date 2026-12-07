@@ -3,6 +3,8 @@
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoria } from '@/lib/auditoria'
 import { pessoaUsaVinculoTurma } from './perfis'
+import { carregarContextoCalendarioTurma } from '@/lib/calendario-turma'
+import { listarDiasLetivos } from '@/lib/calendario-utils'
 
 const supabase = getSupabaseAdmin()
 
@@ -564,6 +566,59 @@ export async function listarPeriodosPlanoEnsino(turmaId: string) {
   return { quantidade_periodos: 4, periodos: [1, 2, 3, 4] }
 }
 
+// ─── Datas permitidas do Plano de Aula ───
+
+export type JanelaPeriodoPlanoAula = {
+  numero: number
+  nome: string
+  data_inicio: string | null
+  data_termino: string | null
+}
+
+export type ContextoDatasPlanoAula = {
+  /** Dias letivos do calendário da etapa aplicáveis à turma (YYYY-MM-DD). */
+  diasLetivos: string[]
+  /** Períodos avaliativos do calendário, ordenados como no Boletim (1-based). */
+  periodos: JanelaPeriodoPlanoAula[]
+  /** Faixa do ano letivo da turma (fallback: faixa do calendário). */
+  faixaAnoLetivo: { inicio: string; fim: string } | null
+}
+
+export async function getContextoDatasPlanoAula(
+  turmaId: string,
+  pessoaId?: string | null
+): Promise<ContextoDatasPlanoAula> {
+  await validarPermRead(RESOURCE, pessoaId)
+
+  const [{ quantidade_periodos }, contexto] = await Promise.all([
+    listarPeriodosPlanoEnsino(turmaId),
+    carregarContextoCalendarioTurma(turmaId),
+  ])
+
+  const diasLetivos = listarDiasLetivos(contexto.fontes, {
+    etapaRefs: contexto.etapaRefs,
+    diasFuncionamento: contexto.diasFuncionamentoIndices,
+  })
+
+  const periodos = [...contexto.periodos]
+    .sort((a, b) => String(a.data_inicio).localeCompare(String(b.data_inicio)))
+    .slice(0, quantidade_periodos)
+    .map((periodo, index) => ({
+      numero: index + 1,
+      nome: periodo.descricao,
+      data_inicio: periodo.data_inicio,
+      data_termino: periodo.data_termino,
+    }))
+
+  const ano = contexto.anoLetivo
+  const faixaAnoLetivo =
+    ano?.data_inicio && ano?.data_termino
+      ? { inicio: ano.data_inicio, fim: ano.data_termino }
+      : contexto.faixa
+
+  return { diasLetivos, periodos, faixaAnoLetivo }
+}
+
 // ─── FASE 4: Planos de Aula ───
 
 export async function listarPlanoAula(planoEnsinoId: string, periodo?: number) {
@@ -740,12 +795,15 @@ export async function excluirPlanoAula(id: string, pessoaId?: string | null) {
 export async function getTurmaEtapaEnsino(turmaId: string) {
   const { data } = await supabase
     .from('turmas')
-    .select('etapa_ensino_id')
+    .select('etapa_ensino_id, nome')
     .eq('id', turmaId)
     .maybeSingle()
 
+  const turma = data as { etapa_ensino_id?: string | null; nome?: string | null } | null
+
   return {
-    etapa_id: (data as any)?.etapa_ensino_id || '',
+    etapa_id: turma?.etapa_ensino_id || '',
+    nome: turma?.nome || '',
   }
 }
 

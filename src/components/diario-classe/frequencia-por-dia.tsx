@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import Link from 'next/link'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
 import {
@@ -8,8 +9,7 @@ import {
   registrarFrequenciaDiaLote,
   listarFrequenciasDia,
   getDiasLetivosDaTurma,
-  getEstatisticasFrequencia,
-  type EstatisticasFrequencia,
+  type DiasLetivosTurmaResultado,
   type AlunoMatriculado,
   type FrequenciaDia,
 } from '@/lib/actions/diario-classe'
@@ -17,17 +17,20 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { EmptyState } from '@/components/ui/empty-state'
 import { Check, X, AlertTriangle, CalendarDays, Info, Users } from 'lucide-react'
 import SeletorMes from './seletor-mes'
 import ListaPresencaMobile, { type AlunoPresencaRow } from './lista-presenca-mobile'
+import { formatarDataBR } from '@/lib/quadro-calendario'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 
 type Props = {
   turmaId: string
   alunos: AlunoMatriculado[]
-  disciplinas?: any[]
   readOnly?: boolean
+  anoInicial?: number
+  onFrequenciaChange?: () => void
 }
 
 const STATUS_LIST: { value: FrequenciaDia['status']; label: string; icon: React.ReactNode; classes: string }[] = [
@@ -36,66 +39,79 @@ const STATUS_LIST: { value: FrequenciaDia['status']; label: string; icon: React.
   { value: 'FJ', label: 'Justificado', icon: <AlertTriangle className="h-3.5 w-3.5" />, classes: 'bg-warning text-white hover:bg-warning/90' },
 ]
 
-export default function FrequenciaPorDia({ turmaId, alunos, disciplinas, readOnly = false }: Props) {
-  const { user, schoolId } = useAuth()
+export default function FrequenciaPorDia({ turmaId, alunos, readOnly = false, anoInicial, onFrequenciaChange }: Props) {
+  const { schoolId } = useAuth()
   const hoje = new Date()
   const hojeStr = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`
-  const [ano, setAno] = useState(hoje.getFullYear())
+  const [ano, setAno] = useState(() => anoInicial ?? hoje.getFullYear())
   const [mes, setMes] = useState(hoje.getMonth() + 1)
-  const [dias, setDias] = useState<number[]>([])
+  const [resultado, setResultado] = useState<DiasLetivosTurmaResultado | null>(null)
   const [frequencias, setFrequencias] = useState<Map<string, FrequenciaDia['status']>>(new Map())
   const [loading, setLoading] = useState(true)
-  const [estatisticas, setEstatisticas] = useState<EstatisticasFrequencia | null>(null)
+  const [erro, setErro] = useState(false)
   const [salvando, setSalvando] = useState<Set<string>>(new Set())
-  const [semCalendario, setSemCalendario] = useState(false)
   const [popoverOpen, setPopoverOpen] = useState<string | null>(null)
   const [diaSel, setDiaSel] = useState<number | null>(null)
+  const requestRef = useRef(0)
 
   const { pessoaId } = usePermissoes(schoolId || '')
 
   const carregar = useCallback(async () => {
+    const requestId = ++requestRef.current
     setLoading(true)
-    setSemCalendario(false)
+    setErro(false)
+    setResultado(null)
     try {
-      const diasLetivos = await getDiasLetivosDaTurma(turmaId, ano, mes)
-      if (diasLetivos.length === 0) {
-        setSemCalendario(true)
-        setDias([])
-        setFrequencias(new Map())
-        return
-      }
-      setDias(diasLetivos)
+      const [resultadoDias, lista] = await Promise.all([
+        getDiasLetivosDaTurma(turmaId, ano, mes, pessoaId, schoolId),
+        listarFrequenciasDia(turmaId, ano, mes, pessoaId),
+      ])
+      if (requestRef.current !== requestId) return
 
-      const lista = await listarFrequenciasDia(turmaId, ano, mes, pessoaId)
+      setResultado(resultadoDias)
+
       const map = new Map<string, FrequenciaDia['status']>()
       lista.forEach(f => {
+        if (!f.status) return
         const parts = f.dia_letivo.split('-')
         const dia = parseInt(parts[2], 10)
-        const key = `${f.aluno_id}_${dia}`
-        map.set(key, f.status)
+        map.set(`${f.aluno_id}_${dia}`, f.status)
       })
       setFrequencias(map)
     } catch {
-      toast.error('Erro ao carregar dias letivos')
+      if (requestRef.current === requestId) {
+        setErro(true)
+        toast.error('Erro ao carregar dias letivos')
+      }
     } finally {
-      setLoading(false)
+      if (requestRef.current === requestId) setLoading(false)
     }
-  }, [turmaId, ano, mes])
+  }, [turmaId, ano, mes, pessoaId, schoolId])
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { carregar() }, [carregar])
 
-  useEffect(() => {
-    if (!turmaId) return
-    getEstatisticasFrequencia(turmaId, undefined, pessoaId)
-      .then(setEstatisticas)
-      .catch(() => {})
-  }, [turmaId, pessoaId])
+  const dias = useMemo(() => resultado?.dias ?? [], [resultado])
+  const datas = useMemo(() => resultado?.datas ?? [], [resultado])
 
-  const recarregarEstatisticas = useCallback(() => {
-    getEstatisticasFrequencia(turmaId, undefined, pessoaId)
-      .then(setEstatisticas)
-      .catch(() => {})
-  }, [turmaId, pessoaId])
+  const datasComRegistro = useMemo(() => {
+    const set = new Set<string>()
+    frequencias.forEach((_, key) => {
+      const dia = key.slice(key.lastIndexOf('_') + 1)
+      set.add(`${ano}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`)
+    })
+    return set
+  }, [frequencias, ano, mes])
+
+  const diasRegistrados = useMemo(
+    () => datas.filter(data => datasComRegistro.has(data)).length,
+    [datas, datasComRegistro]
+  )
+  const diasPendentes = Math.max((resultado?.totalMes ?? 0) - diasRegistrados, 0)
+  const registrosForaDoCalendario = useMemo(() => {
+    const datasSet = new Set(datas)
+    return [...datasComRegistro].filter(data => !datasSet.has(data)).sort()
+  }, [datas, datasComRegistro])
 
   const handleRegistrar = async (alunoId: string, dia: number, status: FrequenciaDia['status'] | null) => {
     if (readOnly) return
@@ -113,7 +129,7 @@ export default function FrequenciaPorDia({ turmaId, alunos, disciplinas, readOnl
         else { next.delete(key) }
         return next
       })
-      recarregarEstatisticas()
+      onFrequenciaChange?.()
     } catch {
       toast.error('Erro ao registrar frequência')
     } finally {
@@ -154,7 +170,7 @@ export default function FrequenciaPorDia({ turmaId, alunos, disciplinas, readOnl
         return next
       })
       toast.success(status === 'P' ? 'Todos presentes' : status === 'F' ? 'Todos ausentes' : 'Registros removidos')
-      recarregarEstatisticas()
+      onFrequenciaChange?.()
     } catch {
       toast.error('Erro ao marcar frequência')
     }
@@ -189,6 +205,7 @@ export default function FrequenciaPorDia({ turmaId, alunos, disciplinas, readOnl
 
   const diaStrDe = (dia: number) => `${ano}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`
 
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (dias.length === 0) {
       setDiaSel(null)
@@ -200,6 +217,7 @@ export default function FrequenciaPorDia({ turmaId, alunos, disciplinas, readOnl
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dias, ano, mes])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const periodoAlunoDia = (aluno: (typeof alunosVisiveis)[number], diaStr: string): string | null => {
     if (aluno.data_matricula && diaStr < aluno.data_matricula) return 'Aluno ainda não matriculado nesta data'
@@ -229,37 +247,138 @@ export default function FrequenciaPorDia({ turmaId, alunos, disciplinas, readOnl
       })()
     : false
 
+  function renderEstadoVazio(motivo: DiasLetivosTurmaResultado['motivo']) {
+    const acaoCalendarios = (
+      <Button asChild>
+        <Link href="/gestao-academica/estrutura-academica">Abrir Calendários</Link>
+      </Button>
+    )
+    const acaoTurma = (
+      <Button asChild variant="outline">
+        <Link href="/gestao-turmas/turmas">Ajustar turma</Link>
+      </Button>
+    )
+
+    if (motivo === 'sem_calendario') {
+      return (
+        <EmptyState
+          icon={CalendarDays}
+          title="Calendário da etapa não configurado"
+          description="Configure o calendário da etapa para que os dias letivos apareçam no Diário de Classe."
+          action={acaoCalendarios}
+        />
+      )
+    }
+
+    if (motivo === 'sem_funcionamento') {
+      return (
+        <EmptyState
+          icon={AlertTriangle}
+          title="Dias de funcionamento da turma não configurados"
+          description="Ajuste os dias de funcionamento da turma para registrar a frequência."
+          action={acaoTurma}
+        />
+      )
+    }
+
+    if (motivo === 'sem_dias_aplicaveis') {
+      return (
+        <EmptyState
+          icon={CalendarDays}
+          title="Nenhum dia letivo aplicável à turma neste mês"
+          description="O calendário possui dias letivos, mas nenhum coincide com os dias de funcionamento da turma."
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              {acaoCalendarios}
+              {acaoTurma}
+            </div>
+          }
+        />
+      )
+    }
+
+    return (
+      <EmptyState
+        icon={CalendarDays}
+        title="Nenhum dia letivo encontrado para este mês"
+        description="O calendário da etapa não possui dias letivos neste mês."
+        action={acaoCalendarios}
+      />
+    )
+  }
+
+  const motivo = resultado?.motivo
+  const totalMes = resultado?.totalMes ?? 0
+  const totalCalendarioMes = resultado?.totalCalendarioMes ?? 0
+  const totalPeriodo = resultado?.totalPeriodo ?? 0
+  const temPeriodos = resultado?.temPeriodos ?? false
+  const diferencaCalendario = totalCalendarioMes - totalMes
+
   return (
     <div className="min-w-0 max-w-full p-4 sm:p-6 space-y-5">
       <div className="flex items-center">
-        <SeletorMes ano={ano} mes={mes} onChange={(a, m) => { setAno(a); setMes(m) }} />
+        <SeletorMes
+          ano={ano}
+          mes={mes}
+          onChange={(a, m) => { setAno(a); setMes(m) }}
+        />
       </div>
 
-      {estatisticas && (
+      {resultado && (
         <div className="flex flex-wrap gap-3">
           <div className="rounded-md border border-border bg-card px-3 py-2 text-center whitespace-nowrap">
-            <div className="text-base font-bold text-foreground tabular-nums">{estatisticas.totalDiasLetivos}</div>
+            <div className="text-base font-bold text-foreground tabular-nums">{totalMes}</div>
             <div className="text-[11px] text-muted-foreground mt-0.5">Dias Letivos no mês</div>
           </div>
           <div className="rounded-md border border-border bg-card px-3 py-2 text-center whitespace-nowrap">
-            <div className="text-base font-bold text-success tabular-nums">{estatisticas.diasRegistrados}</div>
+            <div className="text-base font-bold text-primary tabular-nums">{totalPeriodo}</div>
+            <div className="text-[11px] text-muted-foreground mt-0.5">Total do período</div>
+            <div className="text-[10px] text-muted-foreground/80 mt-0.5">
+              {temPeriodos ? 'Soma dos bimestres' : 'Total do calendário'}
+            </div>
+          </div>
+          <div className="rounded-md border border-border bg-card px-3 py-2 text-center whitespace-nowrap">
+            <div className="text-base font-bold text-success tabular-nums">{diasRegistrados}</div>
             <div className="text-[11px] text-muted-foreground mt-0.5">Dias c/ Registro</div>
           </div>
           <div className="rounded-md border border-border bg-card px-3 py-2 text-center whitespace-nowrap">
-            <div className="text-base font-bold text-warning tabular-nums">{estatisticas.diasPendentes}</div>
+            <div className="text-base font-bold text-warning tabular-nums">{diasPendentes}</div>
             <div className="text-[11px] text-muted-foreground mt-0.5">Dias Pendentes</div>
           </div>
         </div>
       )}
 
-      {semCalendario ? (
-        <div className="py-12 text-center text-muted-foreground">
-          <CalendarDays className="h-10 w-10 mx-auto mb-3 opacity-30" />
-          <p className="text-sm">Nenhum dia letivo encontrado para este mês.</p>
-          <p className="text-xs mt-1">Configure o calendário escolar em Gestão Acadêmica.</p>
+      {diferencaCalendario > 0 && motivo === 'ok' && (
+        <p className="text-[13px] text-muted-foreground">
+          {diferencaCalendario} dia(s) letivo(s) do calendário não fazem parte dos dias de funcionamento da turma.
+        </p>
+      )}
+
+      {!loading && registrosForaDoCalendario.length > 0 && (
+        <div role="status" className="rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-[13px] text-foreground">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="h-4 w-4 text-warning mt-0.5 shrink-0" />
+            <div>
+              <p className="font-medium">Existem registros de frequência fora do calendário atual.</p>
+              <p className="text-muted-foreground mt-0.5">
+                {registrosForaDoCalendario.map(data => formatarDataBR(data)).join(', ')}. Os registros foram preservados e não são editáveis.
+              </p>
+            </div>
+          </div>
         </div>
-      ) : loading ? (
+      )}
+
+      {loading ? (
         <div className="py-8 text-center text-muted-foreground text-sm">Carregando dias letivos...</div>
+      ) : erro ? (
+        <EmptyState
+          icon={AlertTriangle}
+          title="Não foi possível carregar os dias letivos"
+          description="Tente novamente em alguns instantes."
+          action={<Button onClick={carregar}>Recarregar</Button>}
+        />
+      ) : motivo && motivo !== 'ok' ? (
+        renderEstadoVazio(motivo)
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg bg-muted/40 border border-border px-4 py-2.5 text-xs text-muted-foreground">
@@ -354,7 +473,7 @@ export default function FrequenciaPorDia({ turmaId, alunos, disciplinas, readOnl
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {alunosVisiveis.map((aluno, idx) => (
+                {alunosVisiveis.map((aluno) => (
                   <TableRow key={aluno.id} className="hover:bg-muted/30 transition-colors">
                     <TableCell className="sticky left-0 bg-card py-2 px-3 text-sm font-medium z-10">
                       {aluno.nome_completo}

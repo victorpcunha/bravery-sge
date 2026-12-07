@@ -19,7 +19,7 @@ import { FilterBar, FilterField } from '@/components/layout/filter-bar'
 import { EmptyState } from '@/components/ui/empty-state'
 import { StatusBadge } from '@/components/feedback/status-badge'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ArrowLeft, BookOpen, Plus, GraduationCap, FileText, ChevronRight, Clock, SearchX } from 'lucide-react'
+import { ArrowLeft, BookOpen, GraduationCap, FileText, ChevronRight, Clock, SearchX } from 'lucide-react'
 import { toast } from 'sonner'
 
 function formatarDataBR(iso?: string | null) {
@@ -120,14 +120,6 @@ export default function PlanoEnsinoPage() {
       return { ...t, totalPlanos: agg?.total || 0, ultimaAtualizacao: agg?.ultima || null }
     })
   }, [turmas, planos])
-
-  const goCriar = () => {
-    const params = new URLSearchParams()
-    if (isSuperAdmin && selectedSchoolId) params.set('escola', selectedSchoolId)
-    if (anoLetivoId) params.set('ano', anoLetivoId)
-    const qs = params.toString()
-    router.push(`/gestao-pedagogica/plano-ensino/criar${qs ? `?${qs}` : ''}`)
-  }
 
   const abrirTurma = (turmaId: string) => {
     const params = new URLSearchParams()
@@ -239,12 +231,6 @@ export default function PlanoEnsinoPage() {
           variant="flush"
           title="Turmas"
           description={`${turmasCards.length} turma(s) encontrada(s)`}
-          actions={
-            <Button onClick={goCriar} disabled={isSuperAdmin && !selectedSchoolId}>
-              <Plus className="h-4 w-4 mr-1.5" />
-              Novo Plano de Ensino
-            </Button>
-          }
         >
           <div className="p-4 sm:p-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

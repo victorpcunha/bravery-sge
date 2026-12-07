@@ -279,18 +279,26 @@ function TurmaPlanosContent() {
         </FilterBar>
       </PageSection>
 
-      {loading && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[1, 2, 3].map(i => (
-            <Skeleton key={i} className="h-52 w-full rounded-lg" />
-          ))}
-        </div>
-      )}
-
-      {!loading && planos.length === 0 && (
-        <PageSection variant="flush" title="Plano de Ensino">
-          <div className="p-6">
-            {temFiltros ? (
+      <PageSection
+        variant="flush"
+        title="Plano de Ensino"
+        description={!loading && planos.length > 0 ? `${planos.length} plano(s) encontrado(s)` : undefined}
+        actions={
+          <Button onClick={goCriar} disabled={!anoLetivoId}>
+            <Plus className="h-4 w-4 mr-1.5" />
+            Novo plano de ensino
+          </Button>
+        }
+      >
+        <div className="p-4 sm:p-6">
+          {loading ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {[1, 2, 3].map(i => (
+                <Skeleton key={i} className="h-52 w-full rounded-lg" />
+              ))}
+            </div>
+          ) : planos.length === 0 ? (
+            temFiltros ? (
               <EmptyState
                 icon={SearchX}
                 title="Nenhum plano com esses filtros"
@@ -305,32 +313,14 @@ function TurmaPlanosContent() {
               <EmptyState
                 icon={FileText}
                 title="Nenhum Plano de Ensino encontrado"
-                description={turmaNome ? `A turma ${turmaNome} ainda não possui planos de ensino. Crie o primeiro plano para começar.` : 'Crie um novo plano para começar o planejamento pedagógico'}
-                action={
-                  <Button onClick={goCriar}>
-                    <Plus className="h-4 w-4 mr-1.5" />
-                    Criar Plano de Ensino
-                  </Button>
+                description={
+                  turmaNome
+                    ? `A turma ${turmaNome} ainda não possui planos de ensino. Use "Novo plano de ensino" no topo do card para criar o primeiro.`
+                    : 'Use "Novo plano de ensino" no topo do card para começar o planejamento pedagógico.'
                 }
               />
-            )}
-          </div>
-        </PageSection>
-      )}
-
-      {!loading && planos.length > 0 && (
-        <PageSection
-          variant="flush"
-          title="Plano de Ensino"
-          description={`${planos.length} plano(s) encontrado(s)`}
-          actions={
-            <Button onClick={goCriar}>
-              <Plus className="h-4 w-4 mr-1.5" />
-              Novo Plano de Ensino
-            </Button>
-          }
-        >
-          <div className="p-4 sm:p-6">
+            )
+          ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {planos.map(plano => {
                 const disciplinaDestaque = plano.disciplinas?.[0]?.nome || plano.etapa_nome || 'Plano de Ensino'
@@ -409,9 +399,9 @@ function TurmaPlanosContent() {
                 )
               })}
             </div>
-          </div>
-        </PageSection>
-      )}
+          )}
+        </div>
+      </PageSection>
     </PageContainer>
   )
 }

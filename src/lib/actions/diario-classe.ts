@@ -4,12 +4,18 @@ import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoriaAgregada } from '@/lib/auditoria'
 import { verificarTurmaFechada } from './fechamento-turma'
 import { pessoaUsaVinculoTurma } from './perfis'
-import { getContextoCalendarioTurma } from './quadro-aulas'
+import { carregarContextoCalendarioTurma } from '@/lib/calendario-turma'
 import {
   carregarExtrasDoPeriodo,
   carregarHorariosAtivosPorQuadro,
   resolverDisciplinaDoHorario,
 } from './quadro-aulas-consulta'
+import {
+  classificarDia,
+  contarDiasLetivosNoIntervalo,
+  listarDiasLetivosDoMes,
+  type EventoDia,
+} from '@/lib/calendario-utils'
 
 const supabase = getSupabaseAdmin()
 
@@ -18,32 +24,9 @@ async function contextoTurmaAuditoria(turmaId: string): Promise<{ school_id?: st
   return data || {}
 }
 
-type TipoDiaCalendario = 'dia_letivo' | 'nao_letivo' | 'periodo_avaliativo' | null
-
-function resolverTipoDia(
-  eventos: Array<{ data_inicio: string | null; data_termino: string | null; tipo: string }>,
-  dataStr: string
-): TipoDiaCalendario {
-  let temLetivo = false
-  let temPeriodo = false
-
-  for (const evento of eventos) {
-    const inicio = String(evento.data_inicio || '').slice(0, 10)
-    const fim = String(evento.data_termino || '').slice(0, 10)
-    if (!inicio || !fim || dataStr < inicio || dataStr > fim) continue
-    if (evento.tipo === 'recesso' || evento.tipo === 'nao_letivo') return 'nao_letivo'
-    if (evento.tipo === 'dia_letivo') temLetivo = true
-    else if (evento.tipo === 'periodo_avaliativo') temPeriodo = true
-  }
-
-  if (temLetivo) return 'dia_letivo'
-  if (temPeriodo) return 'periodo_avaliativo'
-  return null
-}
-
 async function carregarSabadosLetivosDaTurma(turmaId: string): Promise<Set<string> | null> {
   try {
-    const contexto = await getContextoCalendarioTurma(turmaId)
+    const contexto = await carregarContextoCalendarioTurma(turmaId)
     return new Set(contexto.sabadosLetivos)
   } catch {
     return null
@@ -766,49 +749,113 @@ export async function getMetodoAvaliacaoDaTurma(turmaId: string) {
   }
 }
 
-export async function getDiasLetivosDaTurma(turmaId: string, ano: number, mes: number) {
-  try {
-    const { data: turma } = await supabase
-      .from('turmas')
-      .select('school_id, ano_letivo_id')
-      .eq('id', turmaId)
-      .maybeSingle()
+export type MotivoDiasLetivos =
+  | 'ok'
+  | 'sem_calendario'
+  | 'sem_dias_no_calendario'
+  | 'sem_dias_aplicaveis'
+  | 'sem_funcionamento'
 
-    if (!turma) return gerarDiasUteis(ano, mes)
+export type DiasLetivosTurmaResultado = {
+  dias: number[]
+  datas: string[]
+  totalMes: number
+  totalCalendarioMes: number
+  totalPeriodo: number
+  temPeriodos: boolean
+  motivo: MotivoDiasLetivos
+  faixa: { inicio: string; fim: string } | null
+  origem: 'calendario' | 'ano_letivo' | 'sem_limite'
+}
 
-    const { data: calendarios } = await supabase
-      .from('academico_calendarios')
-      .select('id, data_inicio, data_termino')
-      .eq('ano_letivo_id', turma.ano_letivo_id)
+export async function getDiasLetivosDaTurma(
+  turmaId: string,
+  ano: number,
+  mes: number,
+  pessoaId?: string | null,
+  schoolId?: string | null
+): Promise<DiasLetivosTurmaResultado> {
+  await validarPermRead('gestao-pedagogica.diario-classe.frequencia', pessoaId)
 
-    const eventos = calendarios?.length
-      ? await supabase
-          .from('academico_calendario_eventos')
-          .select('*')
-          .in('calendario_id', calendarios.map(c => c.id))
-          .then(r => r.data || [])
-      : []
+  if (!Number.isInteger(ano) || !Number.isInteger(mes) || mes < 1 || mes > 12) {
+    throw new Error('Mês inválido')
+  }
 
-    const primeiroDia = new Date(ano, mes - 1, 1)
-    const ultimoDia = new Date(ano, mes, 0)
-    const dias: number[] = []
+  const contexto = await carregarContextoCalendarioTurma(turmaId, schoolId)
 
-    for (let d = new Date(primeiroDia); d <= ultimoDia; d.setDate(d.getDate() + 1)) {
-      const diaStr = `${ano}-${String(mes).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-      const diaSemana = d.getDay()
-
-      if (diaSemana === 0) continue
-
-      const tipo = resolverTipoDia(eventos as Array<{ data_inicio: string | null; data_termino: string | null; tipo: string }>, diaStr)
-      if (tipo === 'nao_letivo') continue
-      if (diaSemana === 6 && tipo !== 'dia_letivo') continue
-
-      dias.push(d.getDate())
+  if (contexto.fontes.length === 0) {
+    return {
+      dias: [],
+      datas: [],
+      totalMes: 0,
+      totalCalendarioMes: 0,
+      totalPeriodo: 0,
+      temPeriodos: false,
+      motivo: 'sem_calendario',
+      faixa: contexto.faixa,
+      origem: contexto.origem,
     }
+  }
 
-    return dias
-  } catch {
-    return gerarDiasUteis(ano, mes)
+  if (contexto.diasFuncionamentoIndices.length === 0) {
+    return {
+      dias: [],
+      datas: [],
+      totalMes: 0,
+      totalCalendarioMes: 0,
+      totalPeriodo: 0,
+      temPeriodos: false,
+      motivo: 'sem_funcionamento',
+      faixa: contexto.faixa,
+      origem: contexto.origem,
+    }
+  }
+
+  const opcoes = {
+    etapaRefs: contexto.etapaRefs,
+    diasFuncionamento: contexto.diasFuncionamentoIndices,
+  }
+
+  const datas = listarDiasLetivosDoMes(contexto.fontes, ano, mes, opcoes)
+  const totalCalendarioMes = listarDiasLetivosDoMes(contexto.fontes, ano, mes, {
+    etapaRefs: contexto.etapaRefs,
+    diasFuncionamento: null,
+  }).length
+
+  const temPeriodos = contexto.periodos.length > 0
+  let totalPeriodo = 0
+  if (temPeriodos) {
+    totalPeriodo = contexto.periodos.reduce(
+      (soma, periodo) =>
+        soma + contarDiasLetivosNoIntervalo(contexto.fontes, periodo.data_inicio, periodo.data_termino, opcoes),
+      0
+    )
+  } else if (contexto.faixa) {
+    totalPeriodo = contarDiasLetivosNoIntervalo(
+      contexto.fontes,
+      contexto.faixa.inicio,
+      contexto.faixa.fim,
+      opcoes
+    )
+  }
+
+  const motivo: MotivoDiasLetivos =
+    datas.length > 0
+      ? 'ok'
+      : totalCalendarioMes === 0
+        ? 'sem_dias_no_calendario'
+        : 'sem_dias_aplicaveis'
+
+  return {
+    dias: datas.map(data => Number(data.slice(8, 10))),
+    datas,
+    totalMes: datas.length,
+    totalCalendarioMes,
+    totalPeriodo,
+    temPeriodos,
+    motivo,
+    faixa: contexto.faixa,
+    origem: contexto.origem,
   }
 }
 
@@ -1232,6 +1279,11 @@ export async function getEstatisticasFrequencia(
   const diasDisciplinaSet = new Set<string>()
   const aulasEsperadas: string[] = []
   const diasSemanaSet = new Set(horarios.map(h => h.dia_semana))
+  const eventosDia: EventoDia[] = (eventos || []).map(evento => ({
+    tipo: evento.tipo as EventoDia['tipo'],
+    data_inicio: evento.data_inicio || '',
+    data_termino: evento.data_termino || '',
+  }))
 
   for (let d = new Date(dataInicial); d <= dataFinal; d.setDate(d.getDate() + 1)) {
     const y = d.getFullYear()
@@ -1242,11 +1294,11 @@ export async function getEstatisticasFrequencia(
 
     if (diaSemana === 0) continue
 
-    const tipo = resolverTipoDia(eventos as Array<{ data_inicio: string | null; data_termino: string | null; tipo: string }>, dataStr)
+    const tipo = classificarDia(eventosDia, dataStr)
     if (tipo === 'nao_letivo') continue
 
     if (diaSemana === 6) {
-      if (tipo !== 'dia_letivo') continue
+      if (tipo !== 'letivo') continue
       if (sabadosLetivos && !sabadosLetivos.has(dataStr)) continue
       if (extras.datasComExtras.has(dataStr)) continue
     }
@@ -1326,16 +1378,4 @@ export async function getEstatisticasFrequencia(
   }
 
   return result
-}
-
-function gerarDiasUteis(ano: number, mes: number) {
-  const dias: number[] = []
-  const total = new Date(ano, mes, 0).getDate()
-  for (let dia = 1; dia <= total; dia++) {
-    const d = new Date(ano, mes - 1, dia)
-    if (d.getDay() !== 0 && d.getDay() !== 6) {
-      dias.push(dia)
-    }
-  }
-  return dias
 }
