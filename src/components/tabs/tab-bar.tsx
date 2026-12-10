@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { MODULES } from '@/lib/tab-routes'
+import { MODULES, HOME_MODULE } from '@/lib/tab-routes'
 import { useTabStore } from '@/components/tabs/tab-provider'
 
 export function TabBar() {
@@ -51,14 +51,16 @@ export function TabBar() {
               {Icon && <Icon className="h-3.5 w-3.5 shrink-0" />}
               <span className="max-w-[140px] truncate">{meta?.title ?? tab.module}</span>
             </button>
-            <button
-              type="button"
-              aria-label={`Fechar aba ${meta?.title ?? tab.module}`}
-              onClick={() => handleClose(tab.module)}
-              className="mr-1 flex h-5 w-5 items-center justify-center rounded-sm text-current opacity-60 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 hover:opacity-100 group-hover:opacity-90"
-            >
-              <X className="h-3 w-3" />
-            </button>
+            {tab.module !== HOME_MODULE && (
+              <button
+                type="button"
+                aria-label={`Fechar aba ${meta?.title ?? tab.module}`}
+                onClick={() => handleClose(tab.module)}
+                className="mr-1 flex h-5 w-5 items-center justify-center rounded-sm text-current opacity-60 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 hover:opacity-100 group-hover:opacity-90"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
           </div>
         )
       })}

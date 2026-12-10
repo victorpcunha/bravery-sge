@@ -1,8 +1,9 @@
 'use client'
 
 import { ModernTabs, type ModernTabItem } from '@/components/ui/modern-tabs'
+import type { DashboardTabId } from '@/lib/dashboard-config'
 
-export type TabValue = 'visao-geral' | 'academico' | 'frequencia' | 'alertas'
+export type TabValue = DashboardTabId
 
 export type TabConfig = {
   value: TabValue

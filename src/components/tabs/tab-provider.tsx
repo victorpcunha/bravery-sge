@@ -13,7 +13,7 @@ import {
 import { toast } from 'sonner'
 import {
   HOME_MODULE,
-  MAX_TABS,
+  MAX_WORK_TABS,
   MODULES,
   resolveTabRoute,
   TAB_MODULES,
@@ -105,9 +105,10 @@ export function TabProvider({ children }: { children: React.ReactNode }) {
       const existing = currentTabs.find((t) => t.module === resolved.module)
 
       if (!existing) {
-        if (currentTabs.length >= MAX_TABS) {
+        const workTabs = currentTabs.filter((t) => t.module !== HOME_MODULE)
+        if (workTabs.length >= MAX_WORK_TABS) {
           toast.error(
-            `Limite de ${MAX_TABS} abas atingido. Feche uma aba para abrir outra.`
+            `Limite de ${MAX_WORK_TABS} abas de trabalho atingido. Feche uma aba para abrir outra.`
           )
           return 'blocked'
         }
@@ -151,6 +152,8 @@ export function TabProvider({ children }: { children: React.ReactNode }) {
   )
 
   const closeTab = useCallback((module: TabModuleId): string | null => {
+    if (module === HOME_MODULE) return null
+
     const currentTabs = tabsRef.current
     const idx = currentTabs.findIndex((t) => t.module === module)
     if (idx < 0) return null

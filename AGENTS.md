@@ -391,6 +391,18 @@ Sistema de Gestão Escolar completo: turmas, quadro de aulas, indicadores de ava
   - **Ajuste pós-QA (Plano de Aula)**: Data Inicial/Final usam o `DatePicker` oficial (popover por mês, abre no campo ou no ícone); `DatePicker` ganhou `allowedDates` (dias permitidos) e navegação limitada ao intervalo; nova action `getContextoDatasPlanoAula` resolve dias letivos do calendário da etapa ∩ funcionamento, períodos avaliativos ordenados (regra do Boletim) e a faixa do ano letivo; selecionar apenas 1 período limita as datas àquele período e trocar períodos limpa datas fora da nova janela; bloco "Aulas no Período" destaca total de aulas e carga horária; pills da BNCC em grade 4/3/2/1 colunas (xl/lg/sm/base) com rótulos longos sem corte
   - 0 migrations; 0 novas deps; `tsc` + `next build` verdes (56 rotas); eslint sem novos achados (form e action mantêm 23+17 achados pré-existentes); QA manual do quickstart pendente de ambiente
 
+- **Dashboard — Aba Fixa, Cabeçalho e Personalização (spec 049, implementada 2026-12-10)**:
+  - Spec/plan/research/data-model/contracts/quickstart/tasks em `specs/049-dashboard-personalizacao/`
+  - **Abas**: Dashboard fixo (não fecha, fora do limite); 6 abas de trabalho + Dashboard = 7; `MAX_WORK_TABS` substitui `MAX_TABS`; X removido no Dashboard e `closeTab(HOME_MODULE)` no-op
+  - **Cabeçalho**: `dashboard-hero.tsx` plano (sem card lilás/sombra/subcards/atalhos), linha divisória inferior, nome do profissional via `useAuth().nomeCompleto`, escola em destaque, ano letivo e botão "Configuração do Dashboard"; superadmin mantém select de escola
+  - **Configuração individual**: registry único `src/lib/dashboard-config.ts` (3 abas, 14 visualizações, permissões e tooltips); modal `dashboard-config-dialog.tsx` com pills Ativo/Inativo, pendências preservadas, Salvar/Cancelar e item bloqueado com `Tooltip`
+  - **Persistência**: tabela `dashboard_preferencias` + RPCs `dashboard_kpis`, `dashboard_alunos_por_etapa`, `dashboard_aniversariantes`, `dashboard_ocupacao_por_turma` em `supabase-migrations/dashboard_personalizacao.sql` (**aplicar via SQL Editor**); ausência de linha = padrão ativo
+  - **Visão Geral**: cards de frequência removidos; KPIs em faixa única (`dashboard-kpi-strip.tsx`) com tooltips; aniversariantes top 5 + modal com busca/ordenação; Ocupação por Turma sem legenda "taxa", com espaçamento e tooltip
+  - **Acadêmico**: barras em `var(--primary)` sem degradê; `ChartInfoTooltip` em todos os gráficos; Alunos por Etapa via RPC (corrige o caso 1º/3º ano) e tooltip explicando AEE/complementares
+  - **Frequência**: aba e componentes removidos; **Risco de Evasão** agora considera `por_aula` com acumulador compartilhado (`src/lib/frequencia-calculo.ts`) e consultas em lote (grade + extras, janela da matrícula)
+  - **Verificado**: `npx tsc --noEmit` limpo + `npx next build` verde (56 rotas) + eslint sem novos achados nos arquivos alterados; migration e QA do quickstart §3–§11 pendentes de ambiente
+  - 1 migration (a aplicar); 0 novas deps npm; 0 novos recursos de permissão
+
 ## Known Issues
 - All server actions use `'use server'` + `getSupabaseAdmin()` (service_role, bypass RLS)
 - `academico_anos_letivos` usa coluna `status` (string), NÃO `ativo` (boolean)
@@ -575,10 +587,10 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/048-plano-ensino-fluxo-telas/plan.md
-Feature: Plano de Ensino — Fluxo de Acesso e Organização das Telas
-Spec: specs/048-plano-ensino-fluxo-telas/spec.md
-Data model: specs/048-plano-ensino-fluxo-telas/data-model.md
-Quickstart: specs/048-plano-ensino-fluxo-telas/quickstart.md
-Contracts: specs/048-plano-ensino-fluxo-telas/contracts/plano-ensino-fluxo-ui.md
+Current plan: specs/049-dashboard-personalizacao/plan.md
+Feature: Dashboard — Aba Fixa, Cabeçalho Enxuto e Personalização por Profissional
+Spec: specs/049-dashboard-personalizacao/spec.md
+Data model: specs/049-dashboard-personalizacao/data-model.md
+Quickstart: specs/049-dashboard-personalizacao/quickstart.md
+Contracts: specs/049-dashboard-personalizacao/contracts/dashboard-ui.md
 <!-- SPECKIT END -->

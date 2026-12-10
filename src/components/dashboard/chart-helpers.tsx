@@ -3,6 +3,9 @@
 import { useEffect, useState } from 'react'
 import type { TooltipProps } from 'recharts'
 import type { NameType, ValueType } from 'recharts/types/component/DefaultTooltipContent'
+import { Info } from 'lucide-react'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { cn } from '@/lib/utils'
 
 export const CHART_BAR_COLORS = [
   'var(--chart-1)',
@@ -12,10 +15,40 @@ export const CHART_BAR_COLORS = [
   'var(--chart-5)',
 ]
 
-export const CHART_SINGLE_BAR_GRADIENT_ID = 'barPrimaryGradient'
-
 export function colorPorIndice(i: number): string {
   return CHART_BAR_COLORS[i % CHART_BAR_COLORS.length]
+}
+
+export function ChartInfoTooltip({
+  text,
+  className,
+  ariaLabel = 'Sobre este gráfico',
+}: {
+  text?: string
+  className?: string
+  ariaLabel?: string
+}) {
+  if (!text) return null
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={ariaLabel}
+          className={cn(
+            'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-7 sm:w-7',
+            className
+          )}
+        >
+          <Info className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-xs text-left leading-relaxed">
+        {text}
+      </TooltipContent>
+    </Tooltip>
+  )
 }
 
 export function corTaxaOcupacao(taxa: number): string {

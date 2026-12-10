@@ -231,21 +231,3 @@ export async function deleteSchool(id: string, pessoaId?: string | null) {
     })
   }
 }
-
-export async function getDashboardData(schoolId: string | null) {
-  const buildCount = (table: string) => {
-    let query = supabase.from(table).select('id', { count: 'exact', head: true })
-    if (schoolId) query = query.eq('school_id', schoolId)
-    return query
-  }
-
-  const [turmasRes, peopleRes] = await Promise.all([
-    buildCount('turmas'),
-    buildCount('people'),
-  ])
-
-  return {
-    turmas: turmasRes.count || 0,
-    alunos: peopleRes.count || 0,
-  }
-}

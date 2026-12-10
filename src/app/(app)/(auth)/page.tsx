@@ -1,112 +1,307 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import {
+  AlertTriangle,
+  BookOpen,
+  GraduationCap,
+  Loader2,
+  School,
+  Settings2,
+  UserCheck,
+  Users,
+} from 'lucide-react'
 import { useAuth } from '@/components/providers/auth-provider'
+import { usePermissoes } from '@/hooks/use-permissoes'
 import { PageContainer } from '@/components/layout/page-container'
-import { StatCard } from '@/components/ui/stat-card'
+import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty-state'
 import { DashboardHero } from '@/components/dashboard/dashboard-hero'
-import { FrequenciaHeroCard } from '@/components/dashboard/frequencia-hero-card'
-import { DashboardTabs, type TabValue } from '@/components/dashboard/dashboard-tabs'
-import { getDashboardData, type DashboardData } from '@/lib/actions/dashboard'
-import { Users, GraduationCap, UserCheck, BookOpen, AlertTriangle } from 'lucide-react'
-
+import { DashboardTabs, type TabConfig } from '@/components/dashboard/dashboard-tabs'
+import { DashboardConfigDialog } from '@/components/dashboard/dashboard-config-dialog'
+import {
+  DashboardKpiStrip,
+  type DashboardKpiItem,
+} from '@/components/dashboard/dashboard-kpi-strip'
+import { AniversariantesList } from '@/components/dashboard/aniversariantes-list'
+import { OcupacaoCard } from '@/components/dashboard/ocupacao-card'
+import OcupacaoPorTurmaChart from '@/components/dashboard/ocupacao-por-turma-chart'
 import AlunosPorEtapaChart from '@/components/dashboard/alunos-por-etapa-chart'
 import AlunosPorTipoChart from '@/components/dashboard/alunos-por-tipo-chart'
 import AlunosPorDeficienciaChart from '@/components/dashboard/alunos-por-deficiencia-chart'
 import AlunosPorTranstornoChart from '@/components/dashboard/alunos-por-transtorno-chart'
 import AlunosPorTurnoChart from '@/components/dashboard/alunos-por-turno-chart'
-import { OcupacaoCard } from '@/components/dashboard/ocupacao-card'
-import { FrequenciaMediaCard } from '@/components/dashboard/frequencia-media-card'
 import { RiscoEvasaoTable } from '@/components/dashboard/risco-evasao-table'
-import { AniversariantesList } from '@/components/dashboard/aniversariantes-list'
 import { TurmasSemProfessorList } from '@/components/dashboard/turmas-sem-professor-list'
-import OcupacaoPorTurmaChart from '@/components/dashboard/ocupacao-por-turma-chart'
-import FrequenciaPorTurmaChart from '@/components/dashboard/frequencia-por-turma-chart'
+import {
+  getDashboardData,
+  getDashboardPreferencias,
+  type DashboardData,
+} from '@/lib/actions/dashboard'
+import {
+  DASHBOARD_TABS,
+  DASHBOARD_VISUALIZATIONS,
+} from '@/lib/dashboard-config'
 
-function VisaoGeralTab({ data }: { data: DashboardData | null }) {
+type Visibilidade = (id: string) => boolean
+
+function tooltipDe(id: string): string {
+  return DASHBOARD_VISUALIZATIONS.find((visualizacao) => visualizacao.id === id)?.tooltip ?? ''
+}
+
+function TabLoading() {
+  return (
+    <div className="flex items-center justify-center py-16 text-muted-foreground">
+      <Loader2 className="mr-2 h-6 w-6 animate-spin text-primary" aria-hidden="true" />
+      <span>Carregando...</span>
+    </div>
+  )
+}
+
+function SemEscola() {
+  return (
+    <EmptyState
+      icon={School}
+      title="Selecione uma escola"
+      description="Escolha uma unidade escolar no cabeçalho para visualizar os dados do Dashboard."
+    />
+  )
+}
+
+function TabVazia({ onOpenConfig }: { onOpenConfig: () => void }) {
+  return (
+    <EmptyState
+      icon={Settings2}
+      title="Nenhuma visualização ativa nesta aba"
+      description="Use a Configuração do Dashboard para ativar as visualizações que deseja ver."
+      action={
+        <Button variant="outline" onClick={onOpenConfig}>
+          <Settings2 className="h-4 w-4" aria-hidden="true" />
+          Configurar Dashboard
+        </Button>
+      }
+    />
+  )
+}
+
+function VisaoGeralTab({
+  data,
+  loading,
+  visivel,
+  onOpenConfig,
+}: {
+  data: DashboardData | null
+  loading: boolean
+  visivel: Visibilidade
+  onOpenConfig: () => void
+}) {
+  if (loading) return <TabLoading />
+  if (!data) return <SemEscola />
+
+  const kpis: DashboardKpiItem[] = [
+    {
+      id: 'visao-geral.alunos',
+      label: 'Alunos',
+      value: data.alunos,
+      icon: UserCheck,
+      tooltip: tooltipDe('visao-geral.alunos'),
+    },
+    {
+      id: 'visao-geral.matriculas',
+      label: 'Matrículas Ativas',
+      value: data.matriculas,
+      icon: BookOpen,
+      tooltip: tooltipDe('visao-geral.matriculas'),
+    },
+    {
+      id: 'visao-geral.docentes',
+      label: 'Docentes',
+      value: data.docentes,
+      icon: Users,
+      tooltip: tooltipDe('visao-geral.docentes'),
+    },
+    {
+      id: 'visao-geral.turmas',
+      label: 'Turmas Ativas',
+      value: data.turmas,
+      icon: GraduationCap,
+      tooltip: tooltipDe('visao-geral.turmas'),
+    },
+  ].filter((kpi) => visivel(kpi.id))
+
+  const mostrarAniversariantes = visivel('visao-geral.aniversariantes')
+  const mostrarOcupacaoCard = visivel('visao-geral.ocupacao-card')
+  const mostrarOcupacaoTurma = visivel('visao-geral.ocupacao-turma')
+
+  if (
+    kpis.length === 0 &&
+    !mostrarAniversariantes &&
+    !mostrarOcupacaoCard &&
+    !mostrarOcupacaoTurma
+  ) {
+    return <TabVazia onOpenConfig={onOpenConfig} />
+  }
+
   return (
     <div className="space-y-6">
-      <FrequenciaHeroCard
-        data={data?.frequenciaMedia ?? null}
-        topTurmasFaltosas={data?.frequenciaPorTurma ?? []}
-      />
+      {kpis.length > 0 && <DashboardKpiStrip items={kpis} />}
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          icon={UserCheck}
-          value={data?.alunos ?? 0}
-          label="Alunos"
-          variant="default"
-        />
-        <StatCard
-          icon={BookOpen}
-          value={data?.matriculas ?? 0}
-          label="Matrículas Ativas"
-          variant="success"
-        />
-        <StatCard
-          icon={Users}
-          value={data?.docentes ?? 0}
-          label="Docentes"
-          variant="default"
-        />
-        <StatCard
-          icon={GraduationCap}
-          value={data?.turmas ?? 0}
-          label="Turmas Ativas"
-          variant="default"
-        />
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2">
-          <AniversariantesList data={data?.aniversariantes ?? []} />
+      {(mostrarAniversariantes || mostrarOcupacaoCard) && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          {mostrarAniversariantes && (
+            <div className={mostrarOcupacaoCard ? 'lg:col-span-2' : 'lg:col-span-3'}>
+              <AniversariantesList data={data.aniversariantes} />
+            </div>
+          )}
+          {mostrarOcupacaoCard && (
+            <div className={mostrarAniversariantes ? 'lg:col-span-1' : 'lg:col-span-3'}>
+              <OcupacaoCard data={data.ocupacao} />
+            </div>
+          )}
         </div>
-        <OcupacaoCard data={data?.ocupacao ?? { capacidadeTotal: 0, matriculasAtivas: 0 }} />
-      </div>
+      )}
 
-      <OcupacaoPorTurmaChart data={data?.ocupacaoPorTurma ?? []} />
+      {mostrarOcupacaoTurma && (
+        <OcupacaoPorTurmaChart
+          data={data.ocupacaoPorTurma}
+          tooltip={tooltipDe('visao-geral.ocupacao-turma')}
+        />
+      )}
     </div>
   )
 }
 
-function AcademicoTab({ data }: { data: DashboardData | null }) {
+function AcademicoTab({
+  data,
+  loading,
+  visivel,
+  onOpenConfig,
+}: {
+  data: DashboardData | null
+  loading: boolean
+  visivel: Visibilidade
+  onOpenConfig: () => void
+}) {
+  if (loading) return <TabLoading />
+  if (!data) return <SemEscola />
+
+  const graficos = [
+    {
+      id: 'academico.alunos-etapa',
+      node: (
+        <AlunosPorEtapaChart
+          data={data.alunosPorEtapa}
+          tooltip={tooltipDe('academico.alunos-etapa')}
+        />
+      ),
+    },
+    {
+      id: 'academico.alunos-tipo',
+      node: (
+        <AlunosPorTipoChart
+          data={data.alunosPorTipoTurma}
+          tooltip={tooltipDe('academico.alunos-tipo')}
+        />
+      ),
+    },
+    {
+      id: 'academico.alunos-deficiencia',
+      node: (
+        <AlunosPorDeficienciaChart
+          data={data.alunosPorDeficiencia}
+          tooltip={tooltipDe('academico.alunos-deficiencia')}
+        />
+      ),
+    },
+    {
+      id: 'academico.alunos-transtorno',
+      node: (
+        <AlunosPorTranstornoChart
+          data={data.alunosPorTranstorno}
+          tooltip={tooltipDe('academico.alunos-transtorno')}
+        />
+      ),
+    },
+    {
+      id: 'academico.alunos-turno',
+      node: (
+        <AlunosPorTurnoChart
+          data={data.alunosPorTurno}
+          tooltip={tooltipDe('academico.alunos-turno')}
+        />
+      ),
+    },
+  ].filter((grafico) => visivel(grafico.id))
+
+  if (graficos.length === 0) return <TabVazia onOpenConfig={onOpenConfig} />
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <AlunosPorEtapaChart data={data?.alunosPorEtapa ?? []} />
-      <AlunosPorTipoChart data={data?.alunosPorTipoTurma ?? []} />
-      <AlunosPorDeficienciaChart data={data?.alunosPorDeficiencia ?? []} />
-      <AlunosPorTranstornoChart data={data?.alunosPorTranstorno ?? []} />
-      <AlunosPorTurnoChart data={data?.alunosPorTurno ?? []} />
+    <div
+      className={
+        graficos.length === 1
+          ? 'grid grid-cols-1 gap-6'
+          : 'grid grid-cols-1 gap-6 lg:grid-cols-2'
+      }
+    >
+      {graficos.map((grafico) => (
+        <div key={grafico.id} className="min-w-0">
+          {grafico.node}
+        </div>
+      ))}
     </div>
   )
 }
 
-function FrequenciaTab({ data }: { data: DashboardData | null }) {
-  return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-      <FrequenciaMediaCard data={data?.frequenciaMedia ?? null} />
-      <FrequenciaPorTurmaChart data={data?.frequenciaPorTurma ?? []} />
-    </div>
-  )
-}
+function AlertasTab({
+  data,
+  loading,
+  visivel,
+  onOpenConfig,
+}: {
+  data: DashboardData | null
+  loading: boolean
+  visivel: Visibilidade
+  onOpenConfig: () => void
+}) {
+  if (loading) return <TabLoading />
+  if (!data) return <SemEscola />
 
-function AlertasTab({ data }: { data: DashboardData | null }) {
+  const mostrarRisco = visivel('alertas.risco-evasao')
+  const mostrarSemProfessor = visivel('alertas.turmas-sem-professor')
+
+  if (!mostrarRisco && !mostrarSemProfessor) {
+    return <TabVazia onOpenConfig={onOpenConfig} />
+  }
+
   return (
     <div className="space-y-6">
-      <RiscoEvasaoTable data={data?.riscoEvasao ?? []} />
-      <TurmasSemProfessorList data={data?.turmasSemProfessor ?? []} />
+      {mostrarRisco && <RiscoEvasaoTable data={data.riscoEvasao} />}
+      {mostrarSemProfessor && <TurmasSemProfessorList data={data.turmasSemProfessor} />}
     </div>
   )
 }
 
 export default function DashboardPage() {
-  const { user, loading, schoolId, isSuperAdmin, allSchools } = useAuth()
+  const { user, loading, schoolId, isSuperAdmin, allSchools, nomeCompleto, pessoaId } =
+    useAuth()
   const router = useRouter()
+  const {
+    pode,
+    isSetup,
+    loaded: permissoesLoaded,
+    pessoaId: pessoaPermissaoId,
+  } = usePermissoes(schoolId)
+
   const [data, setData] = useState<DashboardData | null>(null)
+  const [preferenciasState, setPreferenciasState] = useState<{
+    pessoaId: string | null
+    loaded: boolean
+    mapa: Record<string, boolean>
+  }>({ pessoaId: null, loaded: false, mapa: {} })
   const [error, setError] = useState<string | null>(null)
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null)
+  const [configOpen, setConfigOpen] = useState(false)
 
   useEffect(() => {
     if (!loading && !user) {
@@ -114,42 +309,139 @@ export default function DashboardPage() {
     }
   }, [user, loading, router])
 
+  const effectiveSchoolId = selectedSchoolId ?? schoolId
+  const pessoaParaDados = pessoaPermissaoId ?? pessoaId
+
   useEffect(() => {
     if (!user) return
-    if (isSuperAdmin && !selectedSchoolId) {
-      setData(null)
-      return
-    }
-    const effectiveId = selectedSchoolId ?? schoolId
-    getDashboardData(effectiveId)
-      .then(setData)
-      .catch((err) => {
-        setError(err.message || 'Erro ao carregar dados do dashboard')
+    if (!effectiveSchoolId) return
+    if (!permissoesLoaded) return
+
+    let cancelled = false
+
+    getDashboardData(effectiveSchoolId, pessoaParaDados)
+      .then((resultado) => {
+        if (!cancelled) {
+          setData(resultado)
+          setError(null)
+        }
       })
-  }, [user, schoolId, selectedSchoolId, isSuperAdmin])
+      .catch((err) => {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : 'Erro ao carregar dados do dashboard'
+          )
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [user, effectiveSchoolId, pessoaParaDados, permissoesLoaded])
+
+  useEffect(() => {
+    if (!pessoaParaDados) return
+
+    let cancelled = false
+    getDashboardPreferencias(pessoaParaDados)
+      .then((resultado) => {
+        if (!cancelled) {
+          setPreferenciasState({
+            pessoaId: pessoaParaDados,
+            loaded: true,
+            mapa: resultado,
+          })
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPreferenciasState({
+            pessoaId: pessoaParaDados,
+            loaded: true,
+            mapa: {},
+          })
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [pessoaParaDados])
+
+  const dataExibido = effectiveSchoolId ? data : null
+  const carregando =
+    Boolean(effectiveSchoolId) && (!permissoesLoaded || (data === null && !error))
+  const preferencias =
+    preferenciasState.pessoaId === pessoaParaDados ? preferenciasState.mapa : {}
+  const preferenciasProntas =
+    !pessoaParaDados ||
+    (preferenciasState.pessoaId === pessoaParaDados && preferenciasState.loaded)
+
+  const permissoesPorRecurso = useMemo(() => {
+    const mapa: Record<string, boolean> = {}
+    const recursos = new Set(
+      DASHBOARD_VISUALIZATIONS.flatMap((visualizacao) =>
+        visualizacao.permissions.map((permission) => permission.recurso)
+      )
+    )
+
+    for (const recurso of recursos) {
+      mapa[recurso] = isSuperAdmin || isSetup || pode.visualizar(recurso)
+    }
+
+    return mapa
+  }, [isSuperAdmin, isSetup, pode])
+
+  const permissaoPorVisualizacao = useMemo(() => {
+    const mapa: Record<string, boolean> = {}
+    for (const visualizacao of DASHBOARD_VISUALIZATIONS) {
+      mapa[visualizacao.id] = visualizacao.permissions.every(
+        (permission) => permissoesPorRecurso[permission.recurso] === true
+      )
+    }
+    return mapa
+  }, [permissoesPorRecurso])
+
+  const visivel = (id: string): boolean => {
+    const visualizacao = DASHBOARD_VISUALIZATIONS.find((item) => item.id === id)
+    if (!visualizacao) return false
+    const ativo = preferencias[id] ?? visualizacao.defaultActive
+    return ativo && (permissaoPorVisualizacao[id] ?? false)
+  }
+
+  const handleSaved = (draft: Record<string, boolean>) => {
+    const proximo: Record<string, boolean> = {}
+    for (const visualizacao of DASHBOARD_VISUALIZATIONS) {
+      proximo[visualizacao.id] =
+        draft[visualizacao.id] ?? visualizacao.defaultActive
+    }
+    setPreferenciasState({
+      pessoaId: pessoaParaDados,
+      loaded: true,
+      mapa: proximo,
+    })
+  }
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className="flex min-h-screen items-center justify-center bg-background">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
+          <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-b-2 border-primary" />
           <p className="text-muted-foreground">Carregando...</p>
         </div>
       </div>
     )
   }
 
-  if (!user) {
-    return null
-  }
+  if (!user) return null
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className="flex min-h-screen items-center justify-center bg-background">
         <div className="text-center">
-          <AlertTriangle className="h-10 w-10 text-destructive mx-auto mb-4" />
-          <p className="text-foreground font-medium">Erro ao carregar dashboard</p>
-          <p className="text-muted-foreground text-sm mt-1">{error}</p>
+          <AlertTriangle className="mx-auto mb-4 h-10 w-10 text-destructive" />
+          <p className="font-medium text-foreground">Erro ao carregar dashboard</p>
+          <p className="mt-1 text-sm text-muted-foreground">{error}</p>
         </div>
       </div>
     )
@@ -157,47 +449,69 @@ export default function DashboardPage() {
 
   const schoolName = isSuperAdmin
     ? selectedSchoolId
-      ? allSchools.find((s) => s.id === selectedSchoolId)?.nome_escola || 'Escola'
+      ? allSchools.find((school) => school.id === selectedSchoolId)?.nome_escola || ''
       : ''
-    : allSchools.find((s) => s.id === schoolId)?.nome_escola || 'Escola'
+    : allSchools.find((school) => school.id === schoolId)?.nome_escola || ''
 
-  const firstName =
-    (user.email?.split('@')[0] || 'gestor')
-      .split(/[._-]/)
-      .map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase())
-      .join(' ') || 'Gestor'
-
-  const tabs: { value: TabValue; label: string; badge?: number }[] = [
-    { value: 'visao-geral', label: 'Visão Geral' },
-    { value: 'academico', label: 'Acadêmico' },
-    { value: 'frequencia', label: 'Frequência' },
-    {
-      value: 'alertas',
-      label: 'Alertas',
-      badge: data?.riscoEvasao ? data.riscoEvasao.length : 0,
-    },
-  ]
+  const tabs: TabConfig[] = DASHBOARD_TABS.map((tab) => ({
+    value: tab.id,
+    label: tab.label,
+    badge:
+      tab.id === 'alertas' && visivel('alertas.risco-evasao')
+        ? dataExibido?.riscoEvasao.length
+        : undefined,
+  }))
 
   return (
     <div className="min-h-screen bg-background">
       <PageContainer maxWidth="dashboard">
         <DashboardHero
-          userName={firstName}
+          userName={nomeCompleto || 'Profissional'}
           schoolName={schoolName}
-          anoLetivoDescricao={data?.anoLetivo?.descricao ?? null}
+          anoLetivoDescricao={dataExibido?.anoLetivo?.descricao ?? null}
+          anoLetivoCarregando={carregando}
+          onOpenConfig={() => setConfigOpen(true)}
           showSchoolSelect={isSuperAdmin}
           selectedSchoolId={selectedSchoolId}
           allSchools={allSchools}
-          onSelectSchool={(v) => setSelectedSchoolId(v)}
+          onSelectSchool={(valor) => {
+            setError(null)
+            setData(null)
+            setSelectedSchoolId(valor)
+          }}
         />
 
         <DashboardTabs tabs={tabs}>
-          <VisaoGeralTab data={data} />
-          <AcademicoTab data={data} />
-          <FrequenciaTab data={data} />
-          <AlertasTab data={data} />
+          <VisaoGeralTab
+            data={dataExibido}
+            loading={carregando}
+            visivel={visivel}
+            onOpenConfig={() => setConfigOpen(true)}
+          />
+          <AcademicoTab
+            data={dataExibido}
+            loading={carregando}
+            visivel={visivel}
+            onOpenConfig={() => setConfigOpen(true)}
+          />
+          <AlertasTab
+            data={dataExibido}
+            loading={carregando}
+            visivel={visivel}
+            onOpenConfig={() => setConfigOpen(true)}
+          />
         </DashboardTabs>
       </PageContainer>
+
+      <DashboardConfigDialog
+        open={configOpen}
+        onOpenChange={setConfigOpen}
+        pessoaId={pessoaParaDados}
+        preferencias={preferencias}
+        preferenciasProntas={preferenciasProntas}
+        permissoesPorRecurso={permissoesPorRecurso}
+        onSaved={handleSaved}
+      />
     </div>
   )
 }

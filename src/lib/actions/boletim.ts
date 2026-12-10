@@ -6,6 +6,11 @@ import { buscarMatriculaReferencia } from './matricula-referencia'
 import { montarMotivoBloqueio } from '@/lib/metodo-bloqueio'
 import { calcularDesempenhoAluno } from './avaliacoes-numericas'
 import { carregarHorariosAtivosPorQuadro } from './quadro-aulas-consulta'
+import {
+  acumularRegistrosFrequencia,
+  type FrequenciaAcumulada,
+  type RegistroFrequencia,
+} from '@/lib/frequencia-calculo'
 
 const supabase = getSupabaseAdmin()
 
@@ -235,21 +240,25 @@ export async function calcularFrequenciaBoletim(
     disciplina_id?: string | null
   }>
 
-  const porDisciplina = new Map<string, { presencas: number; faltas: number; total: number }>()
-  const geral = { presencas: 0, faltas: 0, total: 0 }
+  const registrosValidos = registros.filter((r) => {
+    if (!r.status) return false
+    if (criterio === 'por_aula' && !horariosAtivos.has(r.horario_id as string)) return false
+    return true
+  }) as Array<RegistroFrequencia & { disciplina_id?: string | null }>
 
-  for (const r of registros) {
-    if (!r.status) continue
-    if (criterio === 'por_aula' && !horariosAtivos.has(r.horario_id as string)) continue
-    const chave = criterio === 'por_aula' ? (r.disciplina_id || '') : ''
-    const grupo = chave ? porDisciplina.get(chave) || { presencas: 0, faltas: 0, total: 0 } : geral
-    grupo.total++
-    if (r.status === 'P' || r.status === 'FJ') grupo.presencas++
-    if (r.status === 'F' || r.status === 'FJ') grupo.faltas++
-    if (chave) porDisciplina.set(chave, grupo)
+  const geral = acumularRegistrosFrequencia(registrosValidos, criterio, horariosAtivos)
+
+  const porDisciplinaRegistros = new Map<string, RegistroFrequencia[]>()
+  if (criterio === 'por_aula') {
+    for (const r of registrosValidos) {
+      if (!r.disciplina_id) continue
+      const registrosDisciplina = porDisciplinaRegistros.get(r.disciplina_id) || []
+      registrosDisciplina.push(r)
+      porDisciplinaRegistros.set(r.disciplina_id, registrosDisciplina)
+    }
   }
 
-  const montar = (g: { presencas: number; faltas: number; total: number }): FrequenciaResultado => ({
+  const montar = (g: FrequenciaAcumulada): FrequenciaResultado => ({
     frequencia_percentual: g.total > 0 ? Math.round((g.presencas / g.total) * 100) : null,
     total_faltas: g.total > 0 ? g.faltas : null,
     total_aulas: g.total,
@@ -257,7 +266,12 @@ export async function calcularFrequenciaBoletim(
   })
 
   const resultadoPorDisciplina = new Map<string, FrequenciaResultado>()
-  for (const [id, g] of porDisciplina) resultadoPorDisciplina.set(id, montar(g))
+  for (const [id, registrosDisciplina] of porDisciplinaRegistros) {
+    resultadoPorDisciplina.set(
+      id,
+      montar(acumularRegistrosFrequencia(registrosDisciplina, criterio, horariosAtivos))
+    )
+  }
 
   return { porDisciplina: resultadoPorDisciplina, geral: montar(geral) }
 }

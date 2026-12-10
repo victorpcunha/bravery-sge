@@ -11,8 +11,13 @@ import {
 import { PieChartIcon } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
-import { colorPorIndice, chartTooltipContentStyle, chartTooltipWrapperStyle, chartLegendFormatter, tooltipFormatter } from '@/components/dashboard/chart-helpers'
-import { cn } from '@/lib/utils'
+import {
+  chartTooltipContentStyle,
+  chartTooltipWrapperStyle,
+  chartLegendFormatter,
+  tooltipFormatter,
+  ChartInfoTooltip,
+} from '@/components/dashboard/chart-helpers'
 
 type AlunosPorTurnoItem = {
   turno: string
@@ -22,14 +27,18 @@ type AlunosPorTurnoItem = {
 type Props = {
   data: AlunosPorTurnoItem[]
   className?: string
+  tooltip?: string
 }
 
-export default function AlunosPorTurnoChart({ data, className }: Props) {
+export default function AlunosPorTurnoChart({ data, className, tooltip }: Props) {
   if (!data || data.length === 0) {
     return (
       <Card className={className}>
         <CardHeader>
-          <CardTitle>Alunos por Turno</CardTitle>
+          <div className="flex items-start justify-between gap-2">
+            <CardTitle>Alunos por Turno</CardTitle>
+            <ChartInfoTooltip text={tooltip} />
+          </div>
         </CardHeader>
         <CardContent>
           <EmptyState
@@ -47,7 +56,10 @@ export default function AlunosPorTurnoChart({ data, className }: Props) {
   return (
     <Card className={className}>
       <CardHeader>
-        <CardTitle>Alunos por Turno</CardTitle>
+        <div className="flex items-start justify-between gap-2">
+          <CardTitle>Alunos por Turno</CardTitle>
+          <ChartInfoTooltip text={tooltip} />
+        </div>
       </CardHeader>
       <CardContent>
         <div className="h-72 sm:h-80">
@@ -66,7 +78,11 @@ export default function AlunosPorTurnoChart({ data, className }: Props) {
                 strokeWidth={2}
               >
                 {sorted.map((_, i) => (
-                  <Cell key={i} fill={colorPorIndice(i)} />
+                  <Cell
+                    key={i}
+                    fill="var(--primary)"
+                    fillOpacity={Math.max(0.35, 1 - i * 0.12)}
+                  />
                 ))}
               </Pie>
               <Tooltip

@@ -6,7 +6,6 @@ import {
   XAxis,
   YAxis,
   Tooltip,
-  Legend,
   CartesianGrid,
   ResponsiveContainer,
   Cell,
@@ -18,12 +17,11 @@ import {
   corTaxaOcupacao,
   chartTooltipContentStyle,
   chartTooltipWrapperStyle,
-  chartLegendFormatter,
   SemanticLegend,
   useIsMobile,
   truncateLabel,
+  ChartInfoTooltip,
 } from '@/components/dashboard/chart-helpers'
-import { cn } from '@/lib/utils'
 
 type OcupacaoPorTurmaItem = {
   turma: string
@@ -34,16 +32,20 @@ type OcupacaoPorTurmaItem = {
 type Props = {
   data: OcupacaoPorTurmaItem[]
   className?: string
+  tooltip?: string
 }
 
-export default function OcupacaoPorTurmaChart({ data, className }: Props) {
+export default function OcupacaoPorTurmaChart({ data, className, tooltip }: Props) {
   const isMobile = useIsMobile()
 
   if (!data || data.length === 0) {
     return (
       <Card className={className}>
         <CardHeader>
-          <CardTitle>Ocupação por Turma</CardTitle>
+          <div className="flex items-start justify-between gap-2">
+            <CardTitle>Ocupação por Turma</CardTitle>
+            <ChartInfoTooltip text={tooltip} />
+          </div>
         </CardHeader>
         <CardContent>
           <EmptyState
@@ -61,6 +63,8 @@ export default function OcupacaoPorTurmaChart({ data, className }: Props) {
     taxa: d.capacidade > 0 ? Math.round((d.matriculas / d.capacidade) * 100) : 0,
   }))
 
+  const dominioMax = Math.ceil(Math.max(120, ...chartData.map(d => d.taxa)) / 20) * 20
+
   const formatterOcupacao = (value: unknown, _name: unknown, props: unknown) => {
     const entry = props as { payload: { matriculas: number; capacidade: number; taxa: number } }
     return [`${entry.payload.matriculas}/${entry.payload.capacidade} (${entry.payload.taxa}%)`, 'Ocupação']
@@ -69,7 +73,10 @@ export default function OcupacaoPorTurmaChart({ data, className }: Props) {
   return (
     <Card className={className}>
       <CardHeader>
-        <CardTitle>Ocupação por Turma</CardTitle>
+        <div className="flex items-start justify-between gap-2">
+          <CardTitle>Ocupação por Turma</CardTitle>
+          <ChartInfoTooltip text={tooltip} />
+        </div>
       </CardHeader>
       <CardContent>
         <div className="h-72 sm:h-80">
@@ -83,7 +90,7 @@ export default function OcupacaoPorTurmaChart({ data, className }: Props) {
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" horizontal={false} />
               <XAxis
                 type="number"
-                domain={[0, 120]}
+                domain={[0, dominioMax]}
                 tickFormatter={(v) => `${v}%`}
                 tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }}
                 axisLine={{ stroke: 'var(--border)' }}
@@ -104,13 +111,6 @@ export default function OcupacaoPorTurmaChart({ data, className }: Props) {
                 cursor={{ fill: 'var(--muted)', opacity: 0.4 }}
                 formatter={formatterOcupacao}
               />
-              <Legend
-                verticalAlign="bottom"
-                height={28}
-                iconType="circle"
-                iconSize={8}
-                formatter={chartLegendFormatter}
-              />
               <Bar dataKey="taxa" radius={[0, 6, 6, 0]} maxBarSize={28} cursor="default" activeBar={false}>
                 {chartData.map((d, i) => (
                   <Cell key={i} fill={corTaxaOcupacao(d.taxa)} />
@@ -118,6 +118,8 @@ export default function OcupacaoPorTurmaChart({ data, className }: Props) {
               </Bar>
             </BarChart>
           </ResponsiveContainer>
+        </div>
+        <div className="mt-4">
           <SemanticLegend
             items={[
               { label: 'Saudável (≤80%)', colorVar: 'var(--success)' },

@@ -139,7 +139,7 @@ export const TAB_MODULES = {
 export type TabModuleId = (typeof TAB_MODULES)[keyof typeof TAB_MODULES]
 
 export const HOME_MODULE = TAB_MODULES.dashboard
-export const MAX_TABS = 6
+export const MAX_WORK_TABS = 6
 
 export type ModuleMeta = {
   title: string

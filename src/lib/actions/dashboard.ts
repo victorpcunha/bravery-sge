@@ -1,15 +1,33 @@
 'use server'
 
+import { revalidatePath } from 'next/cache'
 import { getSupabaseAdmin } from '@/lib/auth'
+import { getPermissoesPorPessoa } from '@/lib/actions/perfis'
+import { carregarHorariosAtivosPorQuadro } from '@/lib/actions/quadro-aulas-consulta'
+import {
+  acumularRegistrosFrequencia,
+  type RegistroFrequencia,
+} from '@/lib/frequencia-calculo'
+import {
+  DASHBOARD_VISUALIZATION_IDS,
+  DASHBOARD_VISUALIZATIONS,
+} from '@/lib/dashboard-config'
 
 const supabase = getSupabaseAdmin()
 
+export type DashboardAniversariante = {
+  alunoId: string
+  nome: string
+  data: string
+  turma: string
+}
+
 export type DashboardData = {
-  docentes: number
-  turmas: number
   alunos: number
   matriculas: number
-  anoLetivo: { descricao: string; status: string } | null
+  docentes: number
+  turmas: number
+  anoLetivo: { id: string; descricao: string } | null
 
   alunosPorEtapa: { etapa: string; quantidade: number }[]
   alunosPorTipoTurma: { tipo: string; quantidade: number }[]
@@ -17,500 +35,723 @@ export type DashboardData = {
   alunosPorTranstorno: { nome: string; quantidade: number }[]
   alunosPorTurno: { turno: string; quantidade: number }[]
 
+  aniversariantes: DashboardAniversariante[]
   ocupacao: { capacidadeTotal: number; matriculasAtivas: number }
-  frequenciaMedia: { presencas: number; total: number } | null
-  riscoEvasao: { turma: string; totalAlunos: number; alunosBaixaFrequencia: number; percentualMedioFaltas: number }[]
-
-  aniversariantes: { nome: string; data: string; turma: string }[]
-  turmasSemProfessor: { turma: string; disciplinas: string[] }[]
-
   ocupacaoPorTurma: { turma: string; capacidade: number; matriculas: number }[]
-  frequenciaPorTurma: { turma: string; presencas: number; total: number }[]
+  riscoEvasao: {
+    turma: string
+    totalAlunos: number
+    alunosBaixaFrequencia: number
+    percentualMedioFaltas: number
+  }[]
+  turmasSemProfessor: { turma: string; disciplinas: string[] }[]
 }
 
-export async function getDashboardData(schoolId: string | null): Promise<DashboardData> {
+export type DashboardPreferenciaInput = {
+  visualizacaoId: string
+  ativo: boolean
+}
+
+type PermissoesPorRecurso = Awaited<ReturnType<typeof getPermissoesPorPessoa>>
+
+type PermissaoContexto = {
+  superadmin: boolean
+  setup: boolean
+  permissoes: PermissoesPorRecurso
+}
+
+type MatriculaRisco = {
+  aluno_id: string
+  turma_id: string
+  data_matricula: string | null
+  data_saida: string | null
+}
+
+type FrequenciaDia = {
+  turma_id: string
+  aluno_id: string
+  status: string | null
+  dia_letivo: string | null
+}
+
+type FrequenciaAula = {
+  turma_id: string
+  aluno_id: string
+  status: string | null
+  horario_id: string | null
+  data_aula: string | null
+}
+
+function dadosVazios(): DashboardData {
+  return {
+    alunos: 0,
+    matriculas: 0,
+    docentes: 0,
+    turmas: 0,
+    anoLetivo: null,
+    alunosPorEtapa: [],
+    alunosPorTipoTurma: [],
+    alunosPorDeficiencia: [],
+    alunosPorTranstorno: [],
+    alunosPorTurno: [],
+    aniversariantes: [],
+    ocupacao: { capacidadeTotal: 0, matriculasAtivas: 0 },
+    ocupacaoPorTurma: [],
+    riscoEvasao: [],
+    turmasSemProfessor: [],
+  }
+}
+
+async function resolverPermissoesDashboard(pessoaId: string | null): Promise<PermissaoContexto> {
+  if (!pessoaId) {
+    return { superadmin: false, setup: true, permissoes: {} }
+  }
+
+  const { data: pessoa } = await supabase
+    .from('people')
+    .select('is_super_admin')
+    .eq('id', pessoaId)
+    .maybeSingle()
+
+  if (pessoa?.is_super_admin) {
+    return { superadmin: true, setup: false, permissoes: {} }
+  }
+
+  try {
+    const permissoes = await getPermissoesPorPessoa(pessoaId)
+    return { superadmin: false, setup: false, permissoes }
+  } catch {
+    return { superadmin: false, setup: false, permissoes: {} }
+  }
+}
+
+function podeVisualizar(contexto: PermissaoContexto, recurso: string): boolean {
+  if (contexto.superadmin || contexto.setup) return true
+  return contexto.permissoes[recurso]?.visualizar === true
+}
+
+async function buscarKpis(
+  schoolId: string,
+  anoLetivoId: string,
+  canMatriculas: boolean,
+  canTurmas: boolean
+) {
+  if (!canMatriculas && !canTurmas) {
+    return { alunos: 0, matriculas: 0, docentes: 0, turmas: 0 }
+  }
+
+  const { data, error } = await supabase.rpc('dashboard_kpis', {
+    p_school_id: schoolId,
+    p_ano_letivo_id: anoLetivoId,
+  })
+  if (error) throw error
+
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | {
+        alunos?: number | string | null
+        matriculas?: number | string | null
+        docentes?: number | string | null
+        turmas?: number | string | null
+      }
+    | null
+
+  return {
+    alunos: canMatriculas ? Number(row?.alunos || 0) : 0,
+    matriculas: canMatriculas ? Number(row?.matriculas || 0) : 0,
+    docentes: canTurmas ? Number(row?.docentes || 0) : 0,
+    turmas: canTurmas ? Number(row?.turmas || 0) : 0,
+  }
+}
+
+async function buscarAlunosPorEtapa(schoolId: string, anoLetivoId: string) {
+  const { data, error } = await supabase.rpc('dashboard_alunos_por_etapa', {
+    p_school_id: schoolId,
+    p_ano_letivo_id: anoLetivoId,
+  })
+  if (error) throw error
+
+  return ((data || []) as Array<{ etapa?: string | null; quantidade?: number | string | null }>).map(
+    (row) => ({
+      etapa: String(row.etapa || 'Sem etapa'),
+      quantidade: Number(row.quantidade || 0),
+    })
+  )
+}
+
+async function buscarAniversariantes(
+  schoolId: string,
+  anoLetivoId: string
+): Promise<DashboardAniversariante[]> {
+  const mes = new Date().getMonth() + 1
+  const { data, error } = await supabase.rpc('dashboard_aniversariantes', {
+    p_school_id: schoolId,
+    p_ano_letivo_id: anoLetivoId,
+    p_mes: mes,
+  })
+  if (error) throw error
+
+  return ((data || []) as Array<{
+    aluno_id?: string | null
+    nome?: string | null
+    data_nascimento?: string | null
+    turma?: string | null
+  }>).map((row) => ({
+    alunoId: String(row.aluno_id || ''),
+    nome: String(row.nome || ''),
+    data: String(row.data_nascimento || ''),
+    turma: String(row.turma || ''),
+  }))
+}
+
+async function buscarOcupacao(schoolId: string, anoLetivoId: string) {
+  const { data, error } = await supabase.rpc('dashboard_ocupacao_por_turma', {
+    p_school_id: schoolId,
+    p_ano_letivo_id: anoLetivoId,
+  })
+  if (error) throw error
+
+  const ocupacaoPorTurma = ((data || []) as Array<{
+    turma?: string | null
+    capacidade?: number | string | null
+    matriculas?: number | string | null
+  }>).map((row) => ({
+    turma: String(row.turma || ''),
+    capacidade: Number(row.capacidade || 0),
+    matriculas: Number(row.matriculas || 0),
+  }))
+
+  return {
+    ocupacaoPorTurma,
+    ocupacao: {
+      capacidadeTotal: ocupacaoPorTurma.reduce((soma, row) => soma + row.capacidade, 0),
+      matriculasAtivas: ocupacaoPorTurma.reduce((soma, row) => soma + row.matriculas, 0),
+    },
+  }
+}
+
+async function buscarAlunosPorTipo(schoolId: string, anoLetivoId: string) {
+  const { data } = await supabase
+    .from('academico_matriculas')
+    .select('aluno_id, turmas!inner(tipos_turma)')
+    .eq('school_id', schoolId)
+    .eq('ano_letivo_id', anoLetivoId)
+    .eq('ativo', true)
+    .eq('situacao', 'Ativo')
+
+  if (!data) return [] as { tipo: string; quantidade: number }[]
+
+  const mapa = new Map<string, Set<string>>()
+  for (const row of data as Array<{ aluno_id?: string; turmas?: { tipos_turma?: unknown } }>) {
+    const tiposTurma = row.turmas?.tipos_turma
+    const alunoId = row.aluno_id
+    if (!alunoId) continue
+    const tipos: string[] = Array.isArray(tiposTurma) ? tiposTurma : []
+    for (const tipo of tipos) {
+      if (!mapa.has(tipo)) mapa.set(tipo, new Set())
+      mapa.get(tipo)!.add(alunoId)
+    }
+    if (tipos.length === 0) {
+      const semTipo = 'Não definido'
+      if (!mapa.has(semTipo)) mapa.set(semTipo, new Set())
+      mapa.get(semTipo)!.add(alunoId)
+    }
+  }
+
+  return Array.from(mapa.entries())
+    .map(([tipo, alunos]) => ({ tipo, quantidade: alunos.size }))
+    .sort((a, b) => b.quantidade - a.quantidade)
+}
+
+async function buscarAlunosPorDeficiencia(schoolId: string, anoLetivoId: string) {
+  const { data } = await supabase
+    .from('academico_matriculas')
+    .select(
+      'aluno_id, people!inner(cegueira, baixa_visao, visao_monocular, surdez, deficiencia_auditiva, surdocegueira, deficiencia_fisica, deficiencia_intelectual, deficiencia_multipla, tea, altas_habilidades)'
+    )
+    .eq('school_id', schoolId)
+    .eq('ano_letivo_id', anoLetivoId)
+    .eq('ativo', true)
+    .eq('situacao', 'Ativo')
+
+  if (!data) return [] as { nome: string; quantidade: number }[]
+
+  const deficiencias = [
+    { col: 'cegueira', nome: 'Cegueira' },
+    { col: 'baixa_visao', nome: 'Baixa Visão' },
+    { col: 'visao_monocular', nome: 'Visão Monocular' },
+    { col: 'surdez', nome: 'Surdez' },
+    { col: 'deficiencia_auditiva', nome: 'Deficiência Auditiva' },
+    { col: 'surdocegueira', nome: 'Surdocegueira' },
+    { col: 'deficiencia_fisica', nome: 'Deficiência Física' },
+    { col: 'deficiencia_intelectual', nome: 'Deficiência Intelectual' },
+    { col: 'deficiencia_multipla', nome: 'Deficiência Múltipla' },
+    { col: 'tea', nome: 'TEA (Autismo)' },
+    { col: 'altas_habilidades', nome: 'Altas Habilidades' },
+  ]
+
+  return deficiencias
+    .map((deficiencia) => {
+      const alunos = new Set(
+        (data as unknown as Array<{ aluno_id?: string; people?: Record<string, unknown> }>)
+          .filter((row) => row.people?.[deficiencia.col] === true)
+          .map((row) => row.aluno_id)
+          .filter(Boolean)
+      )
+      return { nome: deficiencia.nome, quantidade: alunos.size }
+    })
+    .filter((row) => row.quantidade > 0)
+    .sort((a, b) => b.quantidade - a.quantidade)
+}
+
+async function buscarAlunosPorTranstorno(schoolId: string, anoLetivoId: string) {
+  const { data } = await supabase
+    .from('academico_matriculas')
+    .select(
+      'aluno_id, people!inner(transtorno_aprendizagem, dislexia, tdah, discalculia, disgrafia, dislalia, tpac)'
+    )
+    .eq('school_id', schoolId)
+    .eq('ano_letivo_id', anoLetivoId)
+    .eq('ativo', true)
+    .eq('situacao', 'Ativo')
+
+  if (!data) return [] as { nome: string; quantidade: number }[]
+
+  const transtornos = [
+    { col: 'transtorno_aprendizagem', nome: 'Transtorno de Aprendizagem' },
+    { col: 'dislexia', nome: 'Dislexia' },
+    { col: 'tdah', nome: 'TDAH' },
+    { col: 'discalculia', nome: 'Discalculia' },
+    { col: 'disgrafia', nome: 'Disgrafia' },
+    { col: 'dislalia', nome: 'Dislalia' },
+    { col: 'tpac', nome: 'TPAC' },
+  ]
+
+  return transtornos
+    .map((transtorno) => {
+      const alunos = new Set(
+        (data as unknown as Array<{ aluno_id?: string; people?: Record<string, unknown> }>)
+          .filter((row) => row.people?.[transtorno.col] === true)
+          .map((row) => row.aluno_id)
+          .filter(Boolean)
+      )
+      return { nome: transtorno.nome, quantidade: alunos.size }
+    })
+    .filter((row) => row.quantidade > 0)
+    .sort((a, b) => b.quantidade - a.quantidade)
+}
+
+async function buscarAlunosPorTurno(schoolId: string, anoLetivoId: string) {
+  const { data } = await supabase
+    .from('academico_matriculas')
+    .select('aluno_id, turmas!inner(turnos)')
+    .eq('school_id', schoolId)
+    .eq('ano_letivo_id', anoLetivoId)
+    .eq('ativo', true)
+    .eq('situacao', 'Ativo')
+
+  if (!data) return [] as { turno: string; quantidade: number }[]
+
+  const mapa = new Map<string, Set<string>>()
+  for (const row of data as Array<{ aluno_id?: string; turmas?: { turnos?: unknown } }>) {
+    const turnos = row.turmas?.turnos
+    const alunoId = row.aluno_id
+    if (!alunoId) continue
+    const turnosArr: { turno?: string }[] = Array.isArray(turnos) ? turnos : []
+    for (const turno of turnosArr) {
+      const turnoNome = turno.turno || 'Não definido'
+      if (!mapa.has(turnoNome)) mapa.set(turnoNome, new Set())
+      mapa.get(turnoNome)!.add(alunoId)
+    }
+    if (turnosArr.length === 0) {
+      const semTurno = 'Não definido'
+      if (!mapa.has(semTurno)) mapa.set(semTurno, new Set())
+      mapa.get(semTurno)!.add(alunoId)
+    }
+  }
+
+  return Array.from(mapa.entries())
+    .map(([turno, alunos]) => ({ turno, quantidade: alunos.size }))
+    .sort((a, b) => b.quantidade - a.quantidade)
+}
+
+async function buscarTurmasSemProfessor(schoolId: string, anoLetivoId: string) {
+  const query = supabase
+    .from('turmas_disciplinas')
+    .select(
+      'turma_id, matriz_disciplina_id, turmas!inner(nome), academico_matriz_disciplinas!inner(disciplina_id, academico_disciplinas!inner(nome))'
+    )
+    .eq('turmas.school_id', schoolId)
+    .eq('turmas.ano_letivo_id', anoLetivoId)
+    .eq('turmas.ativo', true)
+
+  const { data: disciplinasData } = await query
+  if (!disciplinasData || disciplinasData.length === 0) {
+    return [] as { turma: string; disciplinas: string[] }[]
+  }
+
+  const turmaIds = [...new Set(disciplinasData.map((d) => d.turma_id as string))]
+  const { data: profissionaisData } = await supabase
+    .from('turmas_profissionais')
+    .select('turma_id, disciplinas_ids')
+    .in('turma_id', turmaIds)
+    .eq('ativo', true)
+
+  const profPorTurma = new Map<string, Set<string>>()
+  for (const profissional of profissionaisData || []) {
+    if (!profPorTurma.has(profissional.turma_id)) profPorTurma.set(profissional.turma_id, new Set())
+    for (const disciplinaId of (profissional.disciplinas_ids || []) as string[]) {
+      profPorTurma.get(profissional.turma_id)!.add(disciplinaId)
+    }
+  }
+
+  const mapa = new Map<string, string[]>()
+  for (const disciplina of disciplinasData as Array<{
+    turma_id: string
+    matriz_disciplina_id: string
+    turmas?: { nome?: string | null } | null
+    academico_matriz_disciplinas?: {
+      academico_disciplinas?: { nome?: string | null } | null
+    } | null
+  }>) {
+    const turmaNome = disciplina.turmas?.nome || 'Turma desconhecida'
+    const disciplinaNome =
+      disciplina.academico_matriz_disciplinas?.academico_disciplinas?.nome || 'Disciplina desconhecida'
+    const temProf = profPorTurma.get(disciplina.turma_id)?.has(disciplina.matriz_disciplina_id)
+    if (!temProf) {
+      if (!mapa.has(turmaNome)) mapa.set(turmaNome, [])
+      mapa.get(turmaNome)!.push(disciplinaNome)
+    }
+  }
+
+  return Array.from(mapa.entries())
+    .map(([turma, disciplinas]) => ({ turma, disciplinas }))
+    .sort((a, b) => a.turma.localeCompare(b.turma))
+}
+
+async function getRiscoEvasao(
+  schoolId: string,
+  anoLetivoId: string
+): Promise<DashboardData['riscoEvasao']> {
+  const { data: turmasData } = await supabase
+    .from('turmas')
+    .select('id, nome, etapa_ensino_id')
+    .eq('school_id', schoolId)
+    .eq('ano_letivo_id', anoLetivoId)
+    .eq('ativo', true)
+
+  const turmas = (turmasData || []) as Array<{
+    id: string
+    nome: string
+    etapa_ensino_id: string | null
+  }>
+  if (turmas.length === 0) return []
+
+  const etapaIds = [...new Set(turmas.map((t) => t.etapa_ensino_id).filter(Boolean))] as string[]
+  const criterioPorEtapa = new Map<string, 'por_dia' | 'por_aula'>()
+
+  if (etapaIds.length > 0) {
+    const { data: matrizes } = await supabase
+      .from('academico_matrizes_curriculares')
+      .select('etapa_ensino_id, metodo_avaliacao_id')
+      .eq('school_id', schoolId)
+      .eq('ano_letivo_id', anoLetivoId)
+      .in('etapa_ensino_id', etapaIds)
+
+    const metodoIds = [
+      ...new Set((matrizes || []).map((m) => m.metodo_avaliacao_id).filter(Boolean)),
+    ] as string[]
+
+    const criterioPorMetodo = new Map<string, 'por_dia' | 'por_aula'>()
+    if (metodoIds.length > 0) {
+      const { data: metodos } = await supabase
+        .from('academico_metodos_avaliacao')
+        .select('id, criterio_frequencia')
+        .in('id', metodoIds)
+
+      for (const metodo of metodos || []) {
+        criterioPorMetodo.set(
+          String(metodo.id),
+          metodo.criterio_frequencia === 'por_aula' ? 'por_aula' : 'por_dia'
+        )
+      }
+    }
+
+    for (const matriz of matrizes || []) {
+      if (!matriz.etapa_ensino_id || !matriz.metodo_avaliacao_id) continue
+      const criterio = criterioPorMetodo.get(String(matriz.metodo_avaliacao_id)) || 'por_dia'
+      if (!criterioPorEtapa.has(String(matriz.etapa_ensino_id))) {
+        criterioPorEtapa.set(String(matriz.etapa_ensino_id), criterio)
+      }
+    }
+  }
+
+  const criterioPorTurma = new Map<string, 'por_dia' | 'por_aula'>()
+  for (const turma of turmas) {
+    criterioPorTurma.set(
+      turma.id,
+      turma.etapa_ensino_id ? criterioPorEtapa.get(turma.etapa_ensino_id) || 'por_dia' : 'por_dia'
+    )
+  }
+
+  const turmaIds = turmas.map((t) => t.id)
+  const { data: matriculasData } = await supabase
+    .from('academico_matriculas')
+    .select('aluno_id, turma_id, data_matricula, data_saida')
+    .in('turma_id', turmaIds)
+    .eq('ativo', true)
+    .eq('situacao', 'Ativo')
+
+  const matriculas = (matriculasData || []) as MatriculaRisco[]
+  if (matriculas.length === 0) return []
+
+  const matriculasPorTurma = new Map<string, MatriculaRisco[]>()
+  for (const matricula of matriculas) {
+    const lista = matriculasPorTurma.get(matricula.turma_id) || []
+    lista.push(matricula)
+    matriculasPorTurma.set(matricula.turma_id, lista)
+  }
+
+  const turmasPorDia = turmas.filter((t) => criterioPorTurma.get(t.id) === 'por_dia').map((t) => t.id)
+  const turmasPorAula = turmas
+    .filter((t) => criterioPorTurma.get(t.id) === 'por_aula')
+    .map((t) => t.id)
+
+  const frequenciasDia = new Map<string, FrequenciaDia[]>()
+  if (turmasPorDia.length > 0) {
+    const { data } = await supabase
+      .from('academico_frequencias_dia')
+      .select('turma_id, aluno_id, status, dia_letivo')
+      .eq('school_id', schoolId)
+      .in('turma_id', turmasPorDia)
+
+    for (const row of (data || []) as FrequenciaDia[]) {
+      const chave = `${row.turma_id}|${row.aluno_id}`
+      const lista = frequenciasDia.get(chave) || []
+      lista.push(row)
+      frequenciasDia.set(chave, lista)
+    }
+  }
+
+  const frequenciasAula = new Map<string, FrequenciaAula[]>()
+  const horariosAtivos = new Set<string>()
+  if (turmasPorAula.length > 0) {
+    const { data: quadros } = await supabase
+      .from('quadro_aulas')
+      .select('id')
+      .in('turma_id', turmasPorAula)
+      .eq('ativo', true)
+
+    const quadroIds = (quadros || []).map((quadro) => String(quadro.id))
+    const horariosPorQuadro = await carregarHorariosAtivosPorQuadro(quadroIds)
+    for (const horarios of horariosPorQuadro.values()) {
+      for (const horarioId of horarios) horariosAtivos.add(horarioId)
+    }
+
+    if (quadroIds.length > 0) {
+      const { data } = await supabase
+        .from('academico_frequencias_aula')
+        .select('turma_id, aluno_id, status, horario_id, data_aula')
+        .eq('school_id', schoolId)
+        .in('turma_id', turmasPorAula)
+
+      for (const row of (data || []) as FrequenciaAula[]) {
+        if (!row.horario_id || !horariosAtivos.has(row.horario_id)) continue
+        const chave = `${row.turma_id}|${row.aluno_id}`
+        const lista = frequenciasAula.get(chave) || []
+        lista.push(row)
+        frequenciasAula.set(chave, lista)
+      }
+    }
+  }
+
+  const resultado: DashboardData['riscoEvasao'] = []
+
+  for (const turma of turmas) {
+    const matriculasTurma = matriculasPorTurma.get(turma.id) || []
+    if (matriculasTurma.length === 0) continue
+
+    const criterio = criterioPorTurma.get(turma.id) || 'por_dia'
+    let alunosBaixaFrequencia = 0
+    let somaTaxa = 0
+    let totalComFrequencia = 0
+
+    for (const matricula of matriculasTurma) {
+      const chave = `${turma.id}|${matricula.aluno_id}`
+      const registros = criterio === 'por_aula' ? frequenciasAula.get(chave) || [] : frequenciasDia.get(chave) || []
+
+      const dentroDaMatricula = registros.filter((registro) => {
+        const data = criterio === 'por_aula'
+          ? (registro as FrequenciaAula).data_aula
+          : (registro as FrequenciaDia).dia_letivo
+        if (!data) return false
+        if (matricula.data_matricula && data < matricula.data_matricula) return false
+        if (matricula.data_saida && data > matricula.data_saida) return false
+        return true
+      })
+
+      if (dentroDaMatricula.length === 0) continue
+
+      const acumulado = acumularRegistrosFrequencia(
+        dentroDaMatricula as RegistroFrequencia[],
+        criterio,
+        criterio === 'por_aula' ? horariosAtivos : new Set()
+      )
+
+      if (acumulado.total === 0) continue
+
+      const taxaFalta = acumulado.faltas / acumulado.total
+      if (taxaFalta > 0.25) alunosBaixaFrequencia += 1
+      somaTaxa += taxaFalta
+      totalComFrequencia += 1
+    }
+
+    if (alunosBaixaFrequencia > 0) {
+      resultado.push({
+        turma: turma.nome,
+        totalAlunos: matriculasTurma.length,
+        alunosBaixaFrequencia,
+        percentualMedioFaltas:
+          totalComFrequencia > 0 ? Math.round((somaTaxa / totalComFrequencia) * 100) : 0,
+      })
+    }
+  }
+
+  return resultado
+    .sort((a, b) => b.alunosBaixaFrequencia - a.alunosBaixaFrequencia)
+    .slice(0, 10)
+}
+
+export async function getDashboardData(
+  schoolId: string | null,
+  pessoaId: string | null
+): Promise<DashboardData> {
+  if (!schoolId) return dadosVazios()
+
+  const { data: anos } = await supabase
+    .from('academico_anos_letivos')
+    .select('id, descricao')
+    .eq('school_id', schoolId)
+    .eq('status', 'ativo')
+    .limit(1)
+
+  const ano = (anos?.[0] as { id: string; descricao: string | null } | undefined) || null
+  if (!ano) return dadosVazios()
+
+  const contexto = await resolverPermissoesDashboard(pessoaId)
+  const canMatriculas = podeVisualizar(contexto, 'gestao-academica.matriculas')
+  const canTurmas = podeVisualizar(contexto, 'gestao-turmas.turmas')
+  const canDiario = podeVisualizar(contexto, 'gestao-pedagogica.diario-classe')
 
   const [
-    docentesRes,
-    turmasRes,
-    alunosRes,
-    matriculasRes,
-    anoLetivoRes,
-    alunosPorEtapaRes,
-    alunosPorTipoRes,
-    alunosPorDeficienciaRes,
-    alunosPorTranstornoRes,
-    alunosPorTurnoRes,
+    kpis,
+    alunosPorEtapa,
+    aniversariantes,
     ocupacaoRes,
-    frequenciaRes,
-    riscoEvasaoRes,
-    aniversariantesRes,
-    ocupacaoPorTurmaRes,
-    frequenciaPorTurmaRes,
-    turmasSemProfRes,
+    alunosPorTipoTurma,
+    alunosPorDeficiencia,
+    alunosPorTranstorno,
+    alunosPorTurno,
+    riscoEvasao,
+    turmasSemProfessor,
   ] = await Promise.all([
-    // 1. Docentes — DISTINCT profissionais com vínculo ativo em turma
-    (async () => {
-      let query = supabase.from('turmas_profissionais')
-        .select('person_id, turmas!inner(school_id)', { count: 'exact', head: true })
-        .eq('ativo', true)
-      if (schoolId) query = query.eq('turmas.school_id', schoolId)
-      return query
-    })(),
-
-    // 2. Turmas ativas
-    (async () => {
-      let query = supabase.from('turmas').select('id', { count: 'exact', head: true }).eq('ativo', true)
-      if (schoolId) query = query.eq('school_id', schoolId)
-      return query
-    })(),
-
-    // 3. Alunos — DISTINCT pessoas com matrícula ativa
-    (async () => {
-      let query = supabase.from('academico_matriculas')
-        .select('aluno_id', { count: 'exact', head: true })
-        .eq('ativo', true)
-        .eq('situacao', 'Ativo')
-      if (schoolId) query = query.eq('school_id', schoolId)
-      return query
-    })(),
-
-    // 4. Matrículas — total de registros ativos
-    (async () => {
-      let query = supabase.from('academico_matriculas')
-        .select('id', { count: 'exact', head: true })
-        .eq('ativo', true)
-        .eq('situacao', 'Ativo')
-      if (schoolId) query = query.eq('school_id', schoolId)
-      return query
-    })(),
-
-    // 5. Ano letivo ativo
-    (async () => {
-      let query = supabase.from('academico_anos_letivos')
-        .select('descricao, status')
-        .eq('status', 'ativo')
-        .limit(1)
-      if (schoolId) query = query.eq('school_id', schoolId)
-      return query
-    })(),
-
-    // 6. Alunos por Etapa
-    (async () => {
-      let query = supabase.from('academico_matriculas')
-        .select('etapa_ensino_id, academico_etapas_ensino!inner(etapa_nome)')
-        .eq('ativo', true)
-        .eq('situacao', 'Ativo')
-      if (schoolId) query = query.eq('school_id', schoolId)
-      const { data } = await query
-
-      if (!data) return [] as { etapa: string; quantidade: number }[]
-
-      const map = new Map<string, Set<string>>()
-      for (const row of data) {
-        const nome = (row as any).academico_etapas_ensino?.etapa_nome || 'Sem etapa'
-        const alunoId = (row as any).aluno_id
-        if (!map.has(nome)) map.set(nome, new Set())
-        map.get(nome)!.add(alunoId)
-      }
-
-      return Array.from(map.entries())
-        .map(([etapa, alunos]) => ({ etapa, quantidade: alunos.size }))
-        .sort((a, b) => b.quantidade - a.quantidade)
-    })(),
-
-    // 8. Alunos por Tipo de Turma
-    (async () => {
-      let query = supabase.from('academico_matriculas')
-        .select('aluno_id, turma_id, turmas!inner(tipos_turma)')
-        .eq('ativo', true)
-        .eq('situacao', 'Ativo')
-      if (schoolId) query = query.eq('school_id', schoolId)
-      const { data } = await query
-
-      if (!data) return [] as { tipo: string; quantidade: number }[]
-
-      const map = new Map<string, Set<string>>()
-      for (const row of data) {
-        const tiposTurma = (row as any).turmas?.tipos_turma
-        const alunoId = (row as any).aluno_id
-        const tipos: string[] = Array.isArray(tiposTurma) ? tiposTurma : []
-        for (const tipo of tipos) {
-          if (!map.has(tipo)) map.set(tipo, new Set())
-          map.get(tipo)!.add(alunoId)
-        }
-        if (tipos.length === 0) {
-          const semTipo = 'Não definido'
-          if (!map.has(semTipo)) map.set(semTipo, new Set())
-          map.get(semTipo)!.add(alunoId)
-        }
-      }
-
-      return Array.from(map.entries())
-        .map(([tipo, alunos]) => ({ tipo, quantidade: alunos.size }))
-        .sort((a, b) => b.quantidade - a.quantidade)
-    })(),
-
-    // 9. Alunos por Deficiência
-    (async () => {
-      let query = supabase.from('academico_matriculas')
-        .select('aluno_id, people!inner(cegueira, baixa_visao, visao_monocular, surdez, deficiencia_auditiva, surdocegueira, deficiencia_fisica, deficiencia_intelectual, deficiencia_multipla, tea, altas_habilidades)')
-        .eq('ativo', true)
-        .eq('situacao', 'Ativo')
-      if (schoolId) query = query.eq('school_id', schoolId)
-      const { data } = await query
-
-      if (!data) return [] as { nome: string; quantidade: number }[]
-
-      const deficiencias = [
-        { col: 'cegueira', nome: 'Cegueira' },
-        { col: 'baixa_visao', nome: 'Baixa Visão' },
-        { col: 'visao_monocular', nome: 'Visão Monocular' },
-        { col: 'surdez', nome: 'Surdez' },
-        { col: 'deficiencia_auditiva', nome: 'Deficiência Auditiva' },
-        { col: 'surdocegueira', nome: 'Surdocegueira' },
-        { col: 'deficiencia_fisica', nome: 'Deficiência Física' },
-        { col: 'deficiencia_intelectual', nome: 'Deficiência Intelectual' },
-        { col: 'deficiencia_multipla', nome: 'Deficiência Múltipla' },
-        { col: 'tea', nome: 'TEA (Autismo)' },
-        { col: 'altas_habilidades', nome: 'Altas Habilidades' },
-      ]
-
-      const result = deficiencias.map(d => {
-        const alunos = new Set(
-          data
-            .filter((row: any) => row.people?.[d.col] === true)
-            .map((row: any) => row.aluno_id)
-        )
-        return { nome: d.nome, quantidade: alunos.size }
-      })
-
-      return result.filter(r => r.quantidade > 0).sort((a, b) => b.quantidade - a.quantidade)
-    })(),
-
-    // 10. Alunos por Transtorno
-    (async () => {
-      let query = supabase.from('academico_matriculas')
-        .select('aluno_id, people!inner(transtorno_aprendizagem, dislexia, tdah, discalculia, disgrafia, dislalia, tpac)')
-        .eq('ativo', true)
-        .eq('situacao', 'Ativo')
-      if (schoolId) query = query.eq('school_id', schoolId)
-      const { data } = await query
-
-      if (!data) return [] as { nome: string; quantidade: number }[]
-
-      const transtornos = [
-        { col: 'transtorno_aprendizagem', nome: 'Transtorno de Aprendizagem' },
-        { col: 'dislexia', nome: 'Dislexia' },
-        { col: 'tdah', nome: 'TDAH' },
-        { col: 'discalculia', nome: 'Discalculia' },
-        { col: 'disgrafia', nome: 'Disgrafia' },
-        { col: 'dislalia', nome: 'Dislalia' },
-        { col: 'tpac', nome: 'TPAC' },
-      ]
-
-      const result = transtornos.map(t => {
-        const alunos = new Set(
-          data
-            .filter((row: any) => row.people?.[t.col] === true)
-            .map((row: any) => row.aluno_id)
-        )
-        return { nome: t.nome, quantidade: alunos.size }
-      })
-
-      return result.filter(r => r.quantidade > 0).sort((a, b) => b.quantidade - a.quantidade)
-    })(),
-
-    // 12. Alunos por Turno
-    (async () => {
-      let query = supabase.from('academico_matriculas')
-        .select('aluno_id, turmas!inner(turnos)')
-        .eq('ativo', true)
-        .eq('situacao', 'Ativo')
-      if (schoolId) query = query.eq('school_id', schoolId)
-      const { data } = await query
-
-      if (!data) return [] as { turno: string; quantidade: number }[]
-
-      const map = new Map<string, Set<string>>()
-      for (const row of data) {
-        const turnos = (row as any).turmas?.turnos
-        const alunoId = (row as any).aluno_id
-        const turnosArr: { turno: string }[] = Array.isArray(turnos) ? turnos : []
-        for (const t of turnosArr) {
-          const turnoNome = t.turno || 'Não definido'
-          if (!map.has(turnoNome)) map.set(turnoNome, new Set())
-          map.get(turnoNome)!.add(alunoId)
-        }
-        if (turnosArr.length === 0) {
-          const semTurno = 'Não definido'
-          if (!map.has(semTurno)) map.set(semTurno, new Set())
-          map.get(semTurno)!.add(alunoId)
-        }
-      }
-
-      return Array.from(map.entries())
-        .map(([turno, alunos]) => ({ turno, quantidade: alunos.size }))
-        .sort((a, b) => b.quantidade - a.quantidade)
-    })(),
-
-    // 13. Ocupação
-    (async () => {
-      let query = supabase.from('turmas')
-        .select('id, capacidade_alunos')
-        .eq('ativo', true)
-      if (schoolId) query = query.eq('school_id', schoolId)
-      const { data: turmas } = await query
-      if (!turmas || turmas.length === 0) return { capacidadeTotal: 0, matriculasAtivas: 0 }
-
-      const capacidadeTotal = turmas.reduce((sum: number, t: any) => sum + (t.capacidade_alunos || 0), 0)
-      const turmaIds = turmas.map((t: any) => t.id)
-
-      const { count: matriculasAtivas } = await supabase
-        .from('academico_matriculas')
-        .select('id', { count: 'exact', head: true })
-        .in('turma_id', turmaIds)
-        .eq('ativo', true)
-        .eq('situacao', 'Ativo')
-
-      return { capacidadeTotal, matriculasAtivas: matriculasAtivas || 0 }
-    })(),
-
-    // 14. Frequência Média
-    (async () => {
-      let anoQuery = supabase.from('academico_anos_letivos')
-        .select('data_inicio')
-        .eq('status', 'ativo')
-        .limit(1)
-      if (schoolId) anoQuery = anoQuery.eq('school_id', schoolId)
-      const { data: anoAtivoData } = await anoQuery
-
-      if (!anoAtivoData || anoAtivoData.length === 0) return null
-      const dataInicio = anoAtivoData[0].data_inicio
-
-      let query = supabase.from('academico_frequencias_dia')
-        .select('status', { count: 'exact' })
-        .gte('dia_letivo', dataInicio)
-      if (schoolId) query = query.eq('school_id', schoolId)
-      const { data: freqData, count } = await query
-
-      if (!freqData || freqData.length === 0) return null
-
-      const presencas = freqData.filter((f: any) => f.status === 'P').length
-      return { presencas, total: count || 0 }
-    })(),
-
-    // 15. Risco de Evasão
-    (async () => {
-      let query = supabase.from('turmas')
-        .select('id, nome')
-        .eq('ativo', true)
-      if (schoolId) query = query.eq('school_id', schoolId)
-      const { data: turmasData } = await query
-      if (!turmasData || turmasData.length === 0) return []
-
-      const resultado: DashboardData['riscoEvasao'] = []
-
-      for (const turma of turmasData) {
-        const { data: matriculas } = await supabase
-          .from('academico_matriculas')
-          .select('aluno_id')
-          .eq('turma_id', turma.id)
-          .eq('ativo', true)
-          .eq('situacao', 'Ativo')
-
-        if (!matriculas || matriculas.length === 0) continue
-
-        let alunosBaixaFrequencia = 0
-        let somaFaltas = 0
-        let totalComFreq = 0
-
-        for (const mat of matriculas) {
-          const { data: freqs } = await supabase
-            .from('academico_frequencias_dia')
-            .select('status')
-            .eq('turma_id', turma.id)
-            .eq('aluno_id', mat.aluno_id)
-
-          if (!freqs || freqs.length === 0) continue
-
-          const faltas = freqs.filter(f => f.status === 'F' || f.status === 'FJ').length
-          const totalDias = freqs.length
-          const taxaFalta = totalDias > 0 ? faltas / totalDias : 0
-
-          if (taxaFalta > 0.25) alunosBaixaFrequencia++
-          somaFaltas += taxaFalta
-          totalComFreq++
-        }
-
-        if (alunosBaixaFrequencia > 0) {
-          resultado.push({
-            turma: turma.nome,
-            totalAlunos: matriculas.length,
-            alunosBaixaFrequencia,
-            percentualMedioFaltas: totalComFreq > 0 ? Math.round((somaFaltas / totalComFreq) * 100) : 0,
-          })
-        }
-      }
-
-      return resultado.sort((a, b) => b.alunosBaixaFrequencia - a.alunosBaixaFrequencia).slice(0, 10)
-    })(),
-
-    // 16. Aniversariantes do mês
-    (async () => {
-      const mesAtual = new Date().getMonth() + 1
-      let query = supabase.from('academico_matriculas')
-        .select('aluno_id, people!inner(nome_completo, data_nascimento), turmas!inner(nome)')
-        .eq('ativo', true)
-        .eq('situacao', 'Ativo')
-      if (schoolId) query = query.eq('school_id', schoolId)
-      const { data } = await query
-
-      if (!data) return []
-
-      const aniversariantes = data
-        .filter((row: any) => {
-          const nasc = row.people?.data_nascimento
-          if (!nasc) return false
-          return new Date(nasc).getMonth() + 1 === mesAtual
-        })
-        .map((row: any) => ({
-          nome: row.people?.nome_completo || '',
-          data: row.people?.data_nascimento || '',
-          turma: row.turmas?.nome || '',
-        }))
-        .sort((a: any, b: any) => new Date(a.data).getDate() - new Date(b.data).getDate())
-        .slice(0, 20)
-
-      return aniversariantes
-    })(),
-
-    // 18. Ocupação por Turma
-    (async () => {
-      let query = supabase.from('turmas')
-        .select('id, nome, capacidade_alunos')
-        .eq('ativo', true)
-      if (schoolId) query = query.eq('school_id', schoolId)
-      const { data: turmas } = await query
-      if (!turmas || turmas.length === 0) return []
-
-      const resultado = await Promise.all(turmas.map(async (t) => {
-        const { count } = await supabase
-          .from('academico_matriculas')
-          .select('id', { count: 'exact', head: true })
-          .eq('turma_id', t.id)
-          .eq('ativo', true)
-          .eq('situacao', 'Ativo')
-        return { turma: t.nome, capacidade: t.capacidade_alunos || 0, matriculas: count || 0 }
-      }))
-
-      return resultado.sort((a, b) => {
-        const rateA = a.capacidade > 0 ? a.matriculas / a.capacidade : 0
-        const rateB = b.capacidade > 0 ? b.matriculas / b.capacidade : 0
-        return rateB - rateA
-      })
-    })(),
-
-    // 19. Frequência por Turma
-    (async () => {
-      let anoQuery = supabase.from('academico_anos_letivos')
-        .select('data_inicio')
-        .eq('status', 'ativo')
-        .limit(1)
-      if (schoolId) anoQuery = anoQuery.eq('school_id', schoolId)
-      const { data: anoAtivoData } = await anoQuery
-
-      if (!anoAtivoData || anoAtivoData.length === 0) return []
-      const dataInicio = anoAtivoData[0].data_inicio
-
-      let query = supabase.from('turmas')
-        .select('id, nome')
-        .eq('ativo', true)
-      if (schoolId) query = query.eq('school_id', schoolId)
-      const { data: turmas } = await query
-      if (!turmas || turmas.length === 0) return []
-
-      const resultado = await Promise.all(turmas.map(async (t) => {
-        const { data: freqData } = await supabase
-          .from('academico_frequencias_dia')
-          .select('status')
-          .eq('turma_id', t.id)
-          .gte('dia_letivo', dataInicio)
-        if (!freqData || freqData.length === 0) return { turma: t.nome, presencas: 0, total: 0 }
-        const presencas = freqData.filter(f => f.status === 'P').length
-        return { turma: t.nome, presencas, total: freqData.length }
-      }))
-
-      return resultado.sort((a, b) => {
-        const rateA = a.total > 0 ? a.presencas / a.total : 1
-        const rateB = b.total > 0 ? b.presencas / b.total : 1
-        return rateA - rateB
-      })
-    })(),
-
-    // 17. Turmas sem Professor
-    (async () => {
-      let query = supabase.from('turmas_disciplinas')
-        .select('turma_id, matriz_disciplina_id, turmas!inner(nome), academico_matriz_disciplinas!inner(disciplina_id, academico_disciplinas!inner(nome))')
-      if (schoolId) query = query.eq('turmas.school_id', schoolId)
-      query = query.eq('turmas.ativo', true)
-      const { data: disciplinasData } = await query
-
-      if (!disciplinasData || disciplinasData.length === 0) return []
-
-      const turmaIds = [...new Set(disciplinasData.map((d: any) => d.turma_id))]
-      const { data: profissionaisData } = await supabase
-        .from('turmas_profissionais')
-        .select('turma_id, disciplinas_ids')
-        .in('turma_id', turmaIds)
-        .eq('ativo', true)
-
-      const profPorTurma = new Map<string, Set<string>>()
-      for (const p of (profissionaisData || [])) {
-        if (!profPorTurma.has(p.turma_id)) profPorTurma.set(p.turma_id, new Set())
-        for (const discId of (p.disciplinas_ids || [])) {
-          profPorTurma.get(p.turma_id)!.add(discId)
-        }
-      }
-
-      const map = new Map<string, string[]>()
-      for (const d of disciplinasData) {
-        const turmaNome = (d as any).turmas?.nome || 'Turma desconhecida'
-        const disciplinaNome = (d as any).academico_matriz_disciplinas?.academico_disciplinas?.nome || 'Disciplina desconhecida'
-        const matrizDiscId = d.matriz_disciplina_id
-
-        const temProf = profPorTurma.get(d.turma_id)?.has(matrizDiscId)
-        if (!temProf) {
-          if (!map.has(turmaNome)) map.set(turmaNome, [])
-          map.get(turmaNome)!.push(disciplinaNome)
-        }
-      }
-
-      return Array.from(map.entries())
-        .map(([turma, disciplinas]) => ({ turma, disciplinas }))
-        .sort((a, b) => a.turma.localeCompare(b.turma))
-    })(),
+    buscarKpis(schoolId, ano.id, canMatriculas, canTurmas),
+    canMatriculas ? buscarAlunosPorEtapa(schoolId, ano.id) : Promise.resolve([]),
+    canMatriculas ? buscarAniversariantes(schoolId, ano.id) : Promise.resolve([]),
+    canMatriculas && canTurmas
+      ? buscarOcupacao(schoolId, ano.id)
+      : Promise.resolve({
+          ocupacaoPorTurma: [] as DashboardData['ocupacaoPorTurma'],
+          ocupacao: { capacidadeTotal: 0, matriculasAtivas: 0 },
+        }),
+    canMatriculas && canTurmas ? buscarAlunosPorTipo(schoolId, ano.id) : Promise.resolve([]),
+    canMatriculas ? buscarAlunosPorDeficiencia(schoolId, ano.id) : Promise.resolve([]),
+    canMatriculas ? buscarAlunosPorTranstorno(schoolId, ano.id) : Promise.resolve([]),
+    canMatriculas && canTurmas ? buscarAlunosPorTurno(schoolId, ano.id) : Promise.resolve([]),
+    canTurmas && canDiario ? getRiscoEvasao(schoolId, ano.id) : Promise.resolve([]),
+    canTurmas ? buscarTurmasSemProfessor(schoolId, ano.id) : Promise.resolve([]),
   ])
 
   return {
-    docentes: docentesRes.count || 0,
-    turmas: turmasRes.count || 0,
-    alunos: alunosRes.count || 0,
-    matriculas: matriculasRes.count || 0,
-    anoLetivo: (anoLetivoRes.data && anoLetivoRes.data.length > 0)
-      ? anoLetivoRes.data[0] as { descricao: string; status: string }
-      : null,
-    alunosPorEtapa: alunosPorEtapaRes as DashboardData['alunosPorEtapa'],
-    alunosPorTipoTurma: alunosPorTipoRes as DashboardData['alunosPorTipoTurma'],
-    alunosPorDeficiencia: alunosPorDeficienciaRes as DashboardData['alunosPorDeficiencia'],
-    alunosPorTranstorno: alunosPorTranstornoRes as DashboardData['alunosPorTranstorno'],
-    alunosPorTurno: alunosPorTurnoRes as DashboardData['alunosPorTurno'],
-    ocupacao: ocupacaoRes as DashboardData['ocupacao'],
-    frequenciaMedia: frequenciaRes as DashboardData['frequenciaMedia'],
-    riscoEvasao: riscoEvasaoRes as DashboardData['riscoEvasao'],
-    aniversariantes: aniversariantesRes as DashboardData['aniversariantes'],
-    turmasSemProfessor: turmasSemProfRes as DashboardData['turmasSemProfessor'],
-    ocupacaoPorTurma: ocupacaoPorTurmaRes as DashboardData['ocupacaoPorTurma'],
-    frequenciaPorTurma: frequenciaPorTurmaRes as DashboardData['frequenciaPorTurma'],
+    ...kpis,
+    anoLetivo: { id: ano.id, descricao: String(ano.descricao || '') },
+    alunosPorEtapa,
+    alunosPorTipoTurma,
+    alunosPorDeficiencia,
+    alunosPorTranstorno,
+    alunosPorTurno,
+    aniversariantes,
+    ocupacao: ocupacaoRes.ocupacao,
+    ocupacaoPorTurma: ocupacaoRes.ocupacaoPorTurma,
+    riscoEvasao,
+    turmasSemProfessor,
   }
+}
+
+export async function getDashboardPreferencias(
+  pessoaId: string | null
+): Promise<Record<string, boolean>> {
+  if (!pessoaId) return {}
+
+  const { data, error } = await supabase
+    .from('dashboard_preferencias')
+    .select('visualizacao_id, ativo')
+    .eq('pessoa_id', pessoaId)
+
+  if (error) throw error
+
+  const preferencias: Record<string, boolean> = {}
+  for (const row of (data || []) as Array<{ visualizacao_id: string; ativo: boolean }>) {
+    preferencias[row.visualizacao_id] = row.ativo
+  }
+  return preferencias
+}
+
+export async function salvarDashboardPreferencias(
+  pessoaId: string | null,
+  itens: DashboardPreferenciaInput[]
+): Promise<{ ok: true }> {
+  if (!pessoaId) throw new Error('Usuário não identificado')
+
+  const { data: pessoa } = await supabase
+    .from('people')
+    .select('id')
+    .eq('id', pessoaId)
+    .maybeSingle()
+  if (!pessoa) throw new Error('Usuário não encontrado')
+
+  if (!Array.isArray(itens) || itens.length > DASHBOARD_VISUALIZATIONS.length) {
+    throw new Error('Preferências inválidas')
+  }
+
+  const vistos = new Set<string>()
+  const registros: { pessoa_id: string; visualizacao_id: string; ativo: boolean }[] = []
+
+  for (const item of itens) {
+    if (!item || typeof item.visualizacaoId !== 'string') {
+      throw new Error('Visualização inválida')
+    }
+    if (!DASHBOARD_VISUALIZATION_IDS.has(item.visualizacaoId)) {
+      throw new Error('Visualização inválida')
+    }
+    if (typeof item.ativo !== 'boolean') {
+      throw new Error('Preferência inválida')
+    }
+    if (vistos.has(item.visualizacaoId)) continue
+    vistos.add(item.visualizacaoId)
+    registros.push({
+      pessoa_id: pessoaId,
+      visualizacao_id: item.visualizacaoId,
+      ativo: item.ativo,
+    })
+  }
+
+  if (registros.length > 0) {
+    const { error } = await supabase
+      .from('dashboard_preferencias')
+      .upsert(registros, { onConflict: 'pessoa_id,visualizacao_id' })
+    if (error) throw error
+  }
+
+  revalidatePath('/')
+  return { ok: true }
 }

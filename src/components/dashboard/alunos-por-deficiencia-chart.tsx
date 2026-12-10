@@ -20,9 +20,8 @@ import {
   tooltipFormatter,
   useIsMobile,
   truncateLabel,
-  CHART_SINGLE_BAR_GRADIENT_ID,
+  ChartInfoTooltip,
 } from '@/components/dashboard/chart-helpers'
-import { cn } from '@/lib/utils'
 
 type AlunosPorDeficienciaItem = {
   nome: string
@@ -32,16 +31,20 @@ type AlunosPorDeficienciaItem = {
 type Props = {
   data: AlunosPorDeficienciaItem[]
   className?: string
+  tooltip?: string
 }
 
-export default function AlunosPorDeficienciaChart({ data, className }: Props) {
+export default function AlunosPorDeficienciaChart({ data, className, tooltip }: Props) {
   const isMobile = useIsMobile()
 
   if (!data || data.length === 0) {
     return (
       <Card className={className}>
         <CardHeader>
-          <CardTitle>Alunos por Deficiência</CardTitle>
+          <div className="flex items-start justify-between gap-2">
+            <CardTitle>Alunos por Deficiência</CardTitle>
+            <ChartInfoTooltip text={tooltip} />
+          </div>
         </CardHeader>
         <CardContent>
           <EmptyState
@@ -60,7 +63,10 @@ export default function AlunosPorDeficienciaChart({ data, className }: Props) {
   return (
     <Card className={className}>
       <CardHeader>
-        <CardTitle>Alunos por Deficiência</CardTitle>
+        <div className="flex items-start justify-between gap-2">
+          <CardTitle>Alunos por Deficiência</CardTitle>
+          <ChartInfoTooltip text={tooltip} />
+        </div>
       </CardHeader>
       <CardContent>
         <div className="h-72 sm:h-80">
@@ -71,12 +77,6 @@ export default function AlunosPorDeficienciaChart({ data, className }: Props) {
               margin={{ top: 8, right: 24, left: 4, bottom: 8 }}
               barCategoryGap="20%"
             >
-              <defs>
-                <linearGradient id={CHART_SINGLE_BAR_GRADIENT_ID} x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stopColor="var(--primary)" stopOpacity={0.55} />
-                  <stop offset="100%" stopColor="var(--primary)" stopOpacity={1} />
-                </linearGradient>
-              </defs>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" horizontal={false} />
               <XAxis
                 type="number"
@@ -110,7 +110,7 @@ export default function AlunosPorDeficienciaChart({ data, className }: Props) {
               <Bar
                 dataKey="quantidade"
                 name="Alunos"
-                fill={`url(#${CHART_SINGLE_BAR_GRADIENT_ID})`}
+                fill="var(--primary)"
                 radius={[0, 6, 6, 0]}
                 maxBarSize={28}
                 cursor="default"

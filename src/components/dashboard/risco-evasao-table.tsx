@@ -32,7 +32,7 @@ export function RiscoEvasaoTable({ data, className }: RiscoEvasaoTableProps) {
     return (
       <PageSection
         title="Risco de Evasão"
-        description="Turmas com alunos acima de 25% de faltas"
+        description="Turmas com alunos acima de 25% de faltas (Por Dia e Por Aula Dada)"
         className={className}
       >
         <EmptyState
@@ -47,7 +47,7 @@ export function RiscoEvasaoTable({ data, className }: RiscoEvasaoTableProps) {
   return (
     <PageSection
       title="Risco de Evasão"
-      description="Turmas com alunos acima de 25% de faltas"
+      description="Turmas com alunos acima de 25% de faltas (Por Dia e Por Aula Dada)"
       className={className}
     >
       {/* Mobile: lista de cards (PE-602) */}
