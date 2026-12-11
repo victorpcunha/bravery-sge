@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
@@ -20,7 +20,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { Pagination } from '@/components/ui/pagination'
 import { MensalidadeBadge } from '@/components/faturamento/situacao-badge'
 import { GeracaoWizard } from '@/components/faturamento/geracao-wizard'
-import { Receipt, ShieldAlert, Wallet, CheckCircle2 } from 'lucide-react'
+import { Loader2, Receipt, ShieldAlert, Wallet, CheckCircle2 } from 'lucide-react'
 import {
   listarCobrancas,
   baixarMensalidades,
@@ -30,7 +30,7 @@ import {
 } from '@/lib/actions/faturamento'
 import { getTurmasAtivas } from '@/lib/actions/matriculas'
 import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
-import { useTabActive } from '@/lib/tab-params'
+import { useListagem } from '@/hooks/use-listagem'
 import { formatarMoeda, formatarCompetencia } from '@/lib/faturamento-calculo'
 import { toast } from 'sonner'
 
@@ -52,8 +52,6 @@ export default function CobrancasClient() {
   const { user, schoolId, isSuperAdmin, allSchools, loading: authLoading, pessoaId } = useAuth()
   const { pode } = usePermissoes(schoolId)
   const router = useRouter()
-  const tabActive = useTabActive()
-
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null)
   const [anos, setAnos] = useState<any[]>([])
   const [anoId, setAnoId] = useState('')
@@ -64,7 +62,7 @@ export default function CobrancasClient() {
   const [itens, setItens] = useState<CobrancaItem[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
-  const [loading, setLoading] = useState(true)
+  const [anosResolvidos, setAnosResolvidos] = useState(false)
   const [selecionados, setSelecionados] = useState<string[]>([])
   const [baixaOpen, setBaixaOpen] = useState(false)
   const [pagoEm, setPagoEm] = useState('')
@@ -81,12 +79,21 @@ export default function CobrancasClient() {
   useEffect(() => { if (!authLoading && !user) router.push('/login') }, [user, authLoading, router])
 
   useEffect(() => {
-    if (!effectiveSchoolId) { setLoading(false); return }
+    if (!effectiveSchoolId) { setAnosResolvidos(true); return }
+    let cancelado = false
+    setAnosResolvidos(false)
     getAnosLetivosAtivos(effectiveSchoolId).then(lista => {
+      if (cancelado) return
       setAnos(lista)
       const ativo = lista.find((a: any) => a.status === 'ativo')
       setAnoId(ativo?.id || lista[0]?.id || '')
-    }).catch(() => setAnos([]))
+      setAnosResolvidos(true)
+    }).catch(() => {
+      if (!cancelado) setAnosResolvidos(true)
+    })
+    return () => {
+      cancelado = true
+    }
   }, [effectiveSchoolId])
 
   useEffect(() => {
@@ -94,10 +101,16 @@ export default function CobrancasClient() {
     getTurmasAtivas(effectiveSchoolId, anoId).then(setTurmas).catch(() => setTurmas([]))
   }, [effectiveSchoolId, anoId])
 
-  const load = useCallback(async () => {
-    if (!effectiveSchoolId || !anoId) { setLoading(false); return }
-    setLoading(true)
-    try {
+  const {
+    dados: itensCarregados,
+    hasLoadedOnce,
+    refreshing,
+    erro,
+    recarregar,
+  } = useListagem<CobrancaItem>({
+    habilitado: Boolean(effectiveSchoolId && anoId && anosResolvidos),
+    chave: `${effectiveSchoolId ?? ''}|${anoId}|${turmaId}|${busca}|${situacao}|${page}`,
+    buscar: async () => {
       const r = await listarCobrancas(effectiveSchoolId, {
         anoLetivoId: anoId,
         turmaId: turmaId !== '__all__' ? turmaId : undefined,
@@ -105,14 +118,16 @@ export default function CobrancasClient() {
         situacao: situacao as any,
         page,
       })
-      setItens(r.itens)
       setTotal(r.total)
       setSelecionados(prev => prev.filter(id => r.itens.some(i => i.id === id)))
-    } catch { toast.error('Erro ao carregar cobranças') }
-    finally { setLoading(false) }
-  }, [effectiveSchoolId, anoId, turmaId, busca, situacao, page])
+      return r.itens
+    },
+  })
 
-  useEffect(() => { if (tabActive) load() }, [tabActive, load])
+  useEffect(() => {
+    setItens(itensCarregados)
+  }, [itensCarregados])
+
   useEffect(() => { setPage(1) }, [anoId, turmaId, busca, situacao])
 
   const toggleTodos = () => {
@@ -129,7 +144,7 @@ export default function CobrancasClient() {
       setPagoEm('')
       setForma('')
       setObs('')
-      load()
+      void recarregar()
     } catch (e: any) { toast.error(e.message || 'Erro ao registrar pagamento') }
   }
 
@@ -145,7 +160,7 @@ export default function CobrancasClient() {
       setMotivoOpen(null)
       setMotivo('')
       setSelecionados([])
-      load()
+      void recarregar()
     } catch (e: any) { toast.error(e.message || 'Erro na operação') }
   }
 
@@ -212,6 +227,9 @@ export default function CobrancasClient() {
         title={`${total} cobrança(s)`}
         actions={
           <div className="flex gap-2">
+            {refreshing && (
+              <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Atualizando" />
+            )}
             {podeEditar && (
               <>
                 <Button size="sm" disabled={selecionados.length === 0} onClick={() => setBaixaOpen(true)}><CheckCircle2 className="h-4 w-4" />Registrar pagamento{selecionados.length > 0 ? ` (${selecionados.length})` : ''}</Button>
@@ -223,8 +241,10 @@ export default function CobrancasClient() {
           </div>
         }
       >
-        {loading ? (
+        {!hasLoadedOnce ? (
           <Card><div className="p-6 space-y-3"><div className="h-10 bg-muted rounded-lg animate-pulse" /></div></Card>
+        ) : erro && itens.length === 0 ? (
+          <Card><EmptyState icon={Receipt} title="Não foi possível carregar as cobranças" description={erro} action={<Button onClick={() => void recarregar()}>Tentar novamente</Button>} /></Card>
         ) : itens.length === 0 ? (
           <Card><EmptyState icon={Receipt} title="Nenhuma cobrança" description="Ajuste os filtros ou gere os planos do ano letivo." /></Card>
         ) : (
@@ -333,7 +353,7 @@ export default function CobrancasClient() {
           schoolId={effectiveSchoolId}
           anoLetivoId={anoId}
           pessoaId={pessoaId || null}
-          onDone={load}
+          onDone={() => void recarregar()}
         />
       )}
     </PageContainer>

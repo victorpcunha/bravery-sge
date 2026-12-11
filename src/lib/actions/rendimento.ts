@@ -21,6 +21,7 @@ import {
 } from './rendimento-calculo'
 import { labelSituacaoMatricula, isSituacaoFinal } from '@/lib/situacoes-matricula'
 import { carregarHorariosAtivosPorQuadro } from './quadro-aulas-consulta'
+import { classificarRegistroFrequencia } from '@/lib/frequencia-regras'
 
 const supabase = getSupabaseAdmin()
 
@@ -429,8 +430,8 @@ async function carregarTurmasCtx(schoolId: string, anoLetivoId: string): Promise
 type NotaBulk = { turma_id: string; aluno_id: string; disciplina_id: string; periodo: number; valor: number | string | null; descricao: string | null }
 type RecBulk = { turma_id: string; aluno_id: string; disciplina_id: string; periodo: number | null; tipo: string; valor: number | string | null; descricao: string | null }
 type ConselhoBulk = { turma_id: string; aluno_id: string; matriz_disciplina_id: string; periodo: number; nota_conselho: number | string | null }
-type FreqDiaBulk = { turma_id: string; aluno_id: string; dia_letivo: string; status: string | null }
-type FreqAulaBulk = { turma_id: string; aluno_id: string; disciplina_id: string | null; horario_id: string | null; data_aula: string; status: string | null }
+type FreqDiaBulk = { turma_id: string; aluno_id: string; dia_letivo: string; status: string | null; justificativa_abonada?: boolean | null }
+type FreqAulaBulk = { turma_id: string; aluno_id: string; disciplina_id: string | null; horario_id: string | null; data_aula: string; status: string | null; justificativa_abonada?: boolean | null }
 type MatriculaBulk = { turma_id: string; aluno_id: string; situacao: string | null; ativo: boolean | null; data_matricula: string | null; data_saida: string | null }
 
 type BulkData = {
@@ -472,12 +473,12 @@ async function carregarBulk(turmas: TurmaCtx[]): Promise<BulkData> {
 
     const diaIds = grupo.filter(id => porDiaIds.has(id))
     if (diaIds.length > 0) {
-      const dias = await supabase.from('academico_frequencias_dia').select('turma_id, aluno_id, dia_letivo, status').in('turma_id', diaIds).then(r => (r.data || []) as FreqDiaBulk[])
+      const dias = await supabase.from('academico_frequencias_dia').select('turma_id, aluno_id, dia_letivo, status, justificativa_abonada').in('turma_id', diaIds).then(r => (r.data || []) as FreqDiaBulk[])
       bulk.freqDia.push(...dias)
     }
     const aulaIds = grupo.filter(id => porAulaIds.has(id))
     if (aulaIds.length > 0) {
-      const aulas = await supabase.from('academico_frequencias_aula').select('turma_id, aluno_id, disciplina_id, horario_id, data_aula, status').in('turma_id', aulaIds).then(r => (r.data || []) as FreqAulaBulk[])
+      const aulas = await supabase.from('academico_frequencias_aula').select('turma_id, aluno_id, disciplina_id, horario_id, data_aula, status, justificativa_abonada').in('turma_id', aulaIds).then(r => (r.data || []) as FreqAulaBulk[])
       bulk.freqAula.push(...aulas)
     }
   }
@@ -628,16 +629,20 @@ function computarLinhas(
         if (t.criterio === 'por_dia') {
           for (const f of diasAluno) {
             if (!f.status || !dentroJanela(f.dia_letivo, ini, fim)) continue
+            const classificacao = classificarRegistroFrequencia(f.status, f.justificativa_abonada)
+            if (!classificacao.presenca && !classificacao.falta) continue
             total++
-            if (f.status === 'P' || f.status === 'FJ') presencas++
+            if (classificacao.presenca) presencas++
           }
         } else {
           for (const f of aulasAluno) {
             if (!f.status || !ativos.has(f.horario_id as string)) continue
             if (ignorarFreq.has(f.disciplina_id as string)) continue
             if (!dentroJanela(f.data_aula, ini, fim)) continue
+            const classificacao = classificarRegistroFrequencia(f.status, f.justificativa_abonada)
+            if (!classificacao.presenca && !classificacao.falta) continue
             total++
-            if (f.status === 'P' || f.status === 'FJ') presencas++
+            if (classificacao.presenca) presencas++
           }
         }
         return total > 0 ? Math.round((presencas / total) * 100) : null

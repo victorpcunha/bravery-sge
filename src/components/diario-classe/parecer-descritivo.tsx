@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Underline from '@tiptap/extension-underline'
@@ -266,7 +266,7 @@ export default function ParecerDescritivo({
   readOnly = false,
 }: Props) {
   const { schoolId } = useAuth()
-  const { pessoaId, pode } = usePermissoes(schoolId || '')
+  const { pessoaId, pode, resolved: permissoesResolvidas } = usePermissoes(schoolId || '')
   const podeEditar = readOnly ? false : pode.editar('gestao-pedagogica.diario-classe.parecer')
 
   const [disciplinaSelecionada, setDisciplinaSelecionada] = useState<string>('')
@@ -275,6 +275,7 @@ export default function ParecerDescritivo({
   const [pareceres, setPareceres] = useState<ParecerDescritivo[]>([])
   const [loading, setLoading] = useState(true)
   const [salvando, setSalvando] = useState<string | null>(null)
+  const chaveCargaRef = useRef('')
 
   const disciplinaId = registroGeral ? null : (disciplinaSelecionada || null)
 
@@ -308,11 +309,15 @@ export default function ParecerDescritivo({
   }
 
   const carregar = useCallback(async () => {
+    if (!permissoesResolvidas) return
     if (!registroGeral && !disciplinaId) {
       setPareceres([])
       setLoading(false)
       return
     }
+    const chaveCarga = `${turmaId}|${disciplinaId ?? 'geral'}|${pessoaId ?? ''}`
+    if (chaveCargaRef.current === chaveCarga) return
+    chaveCargaRef.current = chaveCarga
     setLoading(true)
     try {
       const lista = await listarPareceresDaTurma(turmaId, pessoaId, disciplinaId)
@@ -322,7 +327,7 @@ export default function ParecerDescritivo({
     } finally {
       setLoading(false)
     }
-  }, [turmaId, pessoaId, disciplinaId, registroGeral])
+  }, [turmaId, pessoaId, disciplinaId, registroGeral, permissoesResolvidas])
 
   useEffect(() => {
     carregar()
@@ -354,6 +359,14 @@ export default function ParecerDescritivo({
 
   const handleSalvar = async (alunoId: string, texto: string) => {
     const periodo = periodoAtivo
+    const atual = pareceres.find(
+      p =>
+        p.aluno_id === alunoId &&
+        p.periodo === periodo &&
+        (p.disciplina_id ?? null) === disciplinaId
+    )
+    if ((atual?.texto_parecer ?? '').trim() === texto.trim()) return
+
     setSalvando(alunoId)
     try {
       const res = await salvarParecer(schoolId, alunoId, periodo, texto, pessoaId, disciplinaId, turmaId)

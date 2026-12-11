@@ -26,9 +26,12 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { Progress } from '@/components/ui/progress'
+import { CampoPersistido } from '@/components/diario-classe/campo-persistido'
+import type { StatusCampo } from '@/hooks/use-campo-persistido'
+import type { ResultadoSalvamento } from '@/lib/salvamento-fila'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
-import { Check, Circle, CircleDotDashed, Loader2 } from 'lucide-react'
+import { AlertCircle, Check, Circle, CircleDotDashed, Loader2 } from 'lucide-react'
 
 type DisciplinaItem = {
   id: string
@@ -84,7 +87,7 @@ function formatarHora(iso?: string | null): string {
   return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 }
 
-type FeedbackEstado = { state: 'idle' | 'saving' | 'saved'; updatedAt?: string }
+type FeedbackEstado = { state: 'idle' | 'saving' | 'saved' | 'error'; updatedAt?: string }
 
 function SaveStatus({ feedback }: { feedback?: FeedbackEstado }) {
   if (!feedback || feedback.state === 'idle') return null
@@ -93,6 +96,14 @@ function SaveStatus({ feedback }: { feedback?: FeedbackEstado }) {
       <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
         <Loader2 className="h-3 w-3 animate-spin" />
         Salvando...
+      </span>
+    )
+  }
+  if (feedback.state === 'error') {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-semibold text-destructive">
+        <AlertCircle className="h-3 w-3" />
+        Não salvo
       </span>
     )
   }
@@ -112,7 +123,7 @@ export default function AvaliacaoIndicadores({
   readOnly = false,
 }: Props) {
   const { schoolId } = useAuth()
-  const { pessoaId, pode } = usePermissoes(schoolId || '')
+  const { pessoaId, pode, resolved: permissoesResolvidas } = usePermissoes(schoolId || '')
   const podeEditar = readOnly ? false : pode.editar('gestao-pedagogica.diario-classe.indicadores')
 
   const [disciplinaId, setDisciplinaId] = useState<string>('')
@@ -122,7 +133,7 @@ export default function AvaliacaoIndicadores({
   const [avaliacoes, setAvaliacoes] = useState<AvaliacaoIndicador[]>([])
   const [loading, setLoading] = useState(true)
   const [feedback, setFeedback] = useState<Record<string, FeedbackEstado>>({})
-  const timersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+  const chaveCargaRef = useRef('')
 
   const periodos = Array.from(
     { length: quantidadePeriodosNivel || 4 },
@@ -130,20 +141,17 @@ export default function AvaliacaoIndicadores({
   )
   const alunosVisiveis = alunos.filter(a => !a.data_saida)
 
-  useEffect(() => {
-    const timers = timersRef.current
-    return () => {
-      Object.values(timers).forEach(t => clearTimeout(t))
-    }
-  }, [])
-
   const carregar = useCallback(async () => {
+    if (!permissoesResolvidas) return
     if (!turmaId || !disciplinaId) {
       setIndicadores([])
       setAvaliacoes([])
       setLoading(false)
       return
     }
+    const chaveCarga = `${turmaId}|${disciplinaId}|${pessoaId ?? ''}`
+    if (chaveCargaRef.current === chaveCarga) return
+    chaveCargaRef.current = chaveCarga
     setLoading(true)
     try {
       const inds = await getIndicadoresDaTurma(turmaId, disciplinaId, pessoaId)
@@ -159,7 +167,7 @@ export default function AvaliacaoIndicadores({
     } finally {
       setLoading(false)
     }
-  }, [turmaId, disciplinaId, pessoaId])
+  }, [turmaId, disciplinaId, pessoaId, permissoesResolvidas])
 
   useEffect(() => {
     carregar()
@@ -209,21 +217,11 @@ export default function AvaliacaoIndicadores({
     setFeedback(prev => ({ ...prev, [key]: fb }))
   }
 
-  const agendarFeedbackSalvo = (key: string, updatedAt?: string | null) => {
-    if (timersRef.current[key]) clearTimeout(timersRef.current[key])
-    definirFeedback(key, { state: 'saved', updatedAt: updatedAt ?? undefined })
-    timersRef.current[key] = setTimeout(() => {
-      definirFeedback(key, { state: 'idle' })
-    }, 4000)
-  }
-
-  const handleChipClick = async (alunoId: string, indicadorId: string, nivelId: string) => {
-    if (!podeEditar) return
-    const key = feedbackKey(alunoId, indicadorId)
-    const current = getAvaliacao(alunoId, indicadorId)
-    const novoNivelId = current?.nivel_id === nivelId ? null : nivelId
-
-    definirFeedback(key, { state: 'saving' })
+  const salvarNivelIndicador = async (
+    alunoId: string,
+    indicadorId: string,
+    nivelId: string | null
+  ): Promise<ResultadoSalvamento<string | null>> => {
     try {
       const res = await salvarAvaliacaoIndicador(
         schoolId,
@@ -231,8 +229,8 @@ export default function AvaliacaoIndicadores({
         alunoId,
         indicadorId,
         periodoAtivo,
-        novoNivelId,
-        current?.observacao || null,
+        nivelId,
+        undefined,
         pessoaId
       )
 
@@ -245,14 +243,14 @@ export default function AvaliacaoIndicadores({
             a.periodo === periodoAtivo
         )
         if (idx >= 0) {
-          next[idx] = { ...next[idx], nivel_id: novoNivelId, updated_at: res.updated_at }
-        } else if (novoNivelId) {
+          next[idx] = { ...next[idx], nivel_id: nivelId, updated_at: res.updated_at }
+        } else if (nivelId) {
           next.push({
             id: '',
             aluno_id: alunoId,
             indicador_id: indicadorId,
             periodo: periodoAtivo,
-            nivel_id: novoNivelId,
+            nivel_id: nivelId,
             observacao: null,
             updated_at: res.updated_at,
           })
@@ -260,23 +258,17 @@ export default function AvaliacaoIndicadores({
         return next
       })
 
-      agendarFeedbackSalvo(key, res.updated_at)
+      return { ok: true, valor: nivelId, extra: res.updated_at }
     } catch {
-      toast.error('Erro ao salvar avaliação')
-      definirFeedback(key, { state: 'idle' })
+      return { ok: false, erro: 'Erro ao salvar avaliação' }
     }
   }
 
-  const handleObservacaoChange = async (
-    alunoId: string,
+  const salvarObservacaoIndicador = async (    alunoId: string,
     indicadorId: string,
     observacao: string
-  ) => {
-    if (!podeEditar) return
-    const key = feedbackKey(alunoId, indicadorId)
-    const current = getAvaliacao(alunoId, indicadorId)
-
-    definirFeedback(key, { state: 'saving' })
+  ): Promise<ResultadoSalvamento<string>> => {
+    const valor = observacao
     try {
       const res = await salvarAvaliacaoIndicador(
         schoolId,
@@ -284,8 +276,8 @@ export default function AvaliacaoIndicadores({
         alunoId,
         indicadorId,
         periodoAtivo,
-        current?.nivel_id || null,
-        observacao || null,
+        undefined,
+        valor || null,
         pessoaId
       )
 
@@ -300,27 +292,26 @@ export default function AvaliacaoIndicadores({
         if (idx >= 0) {
           next[idx] = {
             ...next[idx],
-            observacao: observacao || null,
+            observacao: valor || null,
             updated_at: res.updated_at,
           }
-        } else if (observacao) {
+        } else if (valor) {
           next.push({
             id: '',
             aluno_id: alunoId,
             indicador_id: indicadorId,
             periodo: periodoAtivo,
             nivel_id: null,
-            observacao,
+            observacao: valor,
             updated_at: res.updated_at,
           })
         }
         return next
       })
 
-      agendarFeedbackSalvo(key, res.updated_at)
+      return { ok: true, valor }
     } catch {
-      toast.error('Erro ao salvar observação')
-      definirFeedback(key, { state: 'idle' })
+      return { ok: false, erro: 'Erro ao salvar observação' }
     }
   }
 
@@ -573,7 +564,13 @@ export default function AvaliacaoIndicadores({
                         {indicadores.map(ind => {
                           const av = getAvaliacao(aluno.id, ind.id)
                           const fbk = feedback[feedbackKey(aluno.id, ind.id)]
-                          const bloqueado = !podeEditar || fbk?.state === 'saving'
+                          const chaveNivel = `nivel_${aluno.id}_${ind.id}_${periodoAtivo}`
+                          const chaveObs = `obs_${aluno.id}_${ind.id}_${periodoAtivo}`
+                          const registrar = (status: StatusCampo, savedAt: string | null) =>
+                            definirFeedback(feedbackKey(aluno.id, ind.id), {
+                              state: status,
+                              updatedAt: savedAt ?? undefined,
+                            })
 
                           return (
                             <div
@@ -600,62 +597,84 @@ export default function AvaliacaoIndicadores({
                               </div>
 
                               {ind.niveis.length > 0 ? (
-                                <div className="flex flex-wrap gap-1.5">
-                                  {ind.niveis.map(nivel => {
-                                    const isSelected = av?.nivel_id === nivel.id
-                                    return (
-                                      <button
-                                        key={nivel.id}
-                                        type="button"
-                                        aria-pressed={isSelected}
-                                        disabled={bloqueado}
-                                        onClick={() => handleChipClick(aluno.id, ind.id, nivel.id)}
-                                        className={cn(
-                                          'inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-left transition-all',
-                                          isSelected
-                                            ? chipSelectedClasses
-                                            : 'border-border bg-background text-muted-foreground hover:border-foreground/40 hover:text-foreground',
-                                          bloqueado && 'opacity-60 cursor-not-allowed'
-                                        )}
-                                        title={nivel.descricao}
-                                      >
-                                        {isSelected && <Check className="h-3.5 w-3.5 shrink-0" />}
-                                        <span className="flex flex-col">
-                                          <span className="text-[13px] font-semibold leading-tight">
-                                            {nivel.sigla || nivel.descricao}
-                                          </span>
-                                          {nivel.sigla && (
-                                            <span className="max-w-[200px] truncate text-[11px] font-normal leading-tight opacity-85">
-                                              {nivel.descricao}
+                                <CampoPersistido<string | null>
+                                  key={chaveNivel}
+                                  chave={chaveNivel}
+                                  valorServidor={av?.nivel_id ?? null}
+                                  salvar={valor => salvarNivelIndicador(aluno.id, ind.id, valor)}
+                                  onStatusChange={registrar}
+                                >
+                                  {({ valor, atualizar, confirmar }) => (
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {ind.niveis.map(nivel => {
+                                        const isSelected = valor === nivel.id
+                                        return (
+                                          <button
+                                            key={nivel.id}
+                                            type="button"
+                                            aria-pressed={isSelected}
+                                            disabled={!podeEditar}
+                                            onClick={() => {
+                                              atualizar(isSelected ? null : nivel.id)
+                                              confirmar()
+                                            }}
+                                            className={cn(
+                                              'inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-left transition-all',
+                                              isSelected
+                                                ? chipSelectedClasses
+                                                : 'border-border bg-background text-muted-foreground hover:border-foreground/40 hover:text-foreground',
+                                              !podeEditar && 'opacity-60 cursor-not-allowed'
+                                            )}
+                                            title={nivel.descricao}
+                                          >
+                                            {isSelected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                                            <span className="flex flex-col">
+                                              <span className="text-[13px] font-semibold leading-tight">
+                                                {nivel.sigla || nivel.descricao}
+                                              </span>
+                                              {nivel.sigla && (
+                                                <span className="max-w-[200px] truncate text-[11px] font-normal leading-tight opacity-85">
+                                                  {nivel.descricao}
+                                                </span>
+                                              )}
                                             </span>
-                                          )}
-                                        </span>
-                                      </button>
-                                    )
-                                  })}
-                                </div>
+                                          </button>
+                                        )
+                                      })}
+                                    </div>
+                                  )}
+                                </CampoPersistido>
                               ) : (
                                 <p className="mt-1 text-[12px] italic text-muted-foreground/50">
                                   Nenhum nível configurado para este indicador.
                                 </p>
                               )}
 
-                              <Textarea
-                                rows={2}
-                                placeholder="Observação (opcional)"
-                                defaultValue={av?.observacao || ''}
-                                disabled={!podeEditar}
-                                onBlur={e => {
-                                  const val = e.target.value.trim()
-                                  if (val !== (av?.observacao || '')) {
-                                    handleObservacaoChange(aluno.id, ind.id, val)
-                                  }
-                                }}
-                                className={cn(
-                                  'w-full mt-2 text-[13px] resize-none',
-                                  !podeEditar && 'opacity-60 cursor-not-allowed'
+                              <CampoPersistido<string>
+                                key={chaveObs}
+                                chave={chaveObs}
+                                valorServidor={av?.observacao ?? ''}
+                                salvar={valor => salvarObservacaoIndicador(aluno.id, ind.id, valor)}
+                                comparar={(a, b) => a.trim() === b.trim()}
+                                onStatusChange={registrar}
+                              >
+                                {({ valor, atualizar, confirmar, erro }) => (
+                                  <Textarea
+                                    rows={2}
+                                    placeholder="Observação (opcional)"
+                                    value={valor}
+                                    onChange={e => atualizar(e.target.value)}
+                                    onBlur={confirmar}
+                                    disabled={!podeEditar}
+                                    aria-invalid={Boolean(erro)}
+                                    className={cn(
+                                      'w-full mt-2 text-[13px] resize-none',
+                                      !podeEditar && 'opacity-60 cursor-not-allowed',
+                                      erro && 'border-destructive'
+                                    )}
+                                  />
                                 )}
-                              />
+                              </CampoPersistido>
                             </div>
                           )
                         })}

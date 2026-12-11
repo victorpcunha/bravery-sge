@@ -1,10 +1,10 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { useTabActive } from '@/lib/tab-params'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
+import { useListagem } from '@/hooks/use-listagem'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -17,7 +17,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { StatusBadge } from '@/components/feedback/status-badge'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { Plus, GraduationCap, Calendar, Trash2, Pencil } from 'lucide-react'
+import { AlertCircle, Plus, GraduationCap, Calendar, Loader2, RefreshCcw, Trash2, Pencil } from 'lucide-react'
 import { getQuadrosAulas, getAnosLetivosAtivos, deleteQuadroAula } from '@/lib/actions/quadro-aulas'
 import { mensagemFaixaPermitida } from '@/lib/quadro-calendario'
 import { resolverStatusQuadro } from '@/lib/quadro-status'
@@ -41,15 +41,12 @@ export default function QuadrosAulasPage() {
   const { user, loading: authLoading, schoolId, isSuperAdmin, allSchools } = useAuth()
   const router = useRouter()
   const { pessoaId } = usePermissoes(schoolId)
-  const [quadros, setQuadros] = useState<any[]>([])
   const [anosLetivos, setAnosLetivos] = useState<any[]>([])
   const [anoFiltro, setAnoFiltro] = useState('')
-  const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null)
   const [deleteId, setDeleteId] = useState<string | null>(null)
-  const tabActive = useTabActive()
-  const primeiroAtivo = useRef(true)
+  const [anosResolvidos, setAnosResolvidos] = useState(false)
 
   useEffect(() => {
     if (!authLoading && !user) router.push('/login')
@@ -62,43 +59,35 @@ export default function QuadrosAulasPage() {
     }
     const effectiveSchoolId = selectedSchoolId || schoolId
     if (!effectiveSchoolId) return
+    let cancelado = false
+    setAnosResolvidos(false)
     getAnosLetivosAtivos(effectiveSchoolId).then(anos => {
+      if (cancelado) return
       setAnosLetivos(anos)
       const ativo = anos.find((a: any) => a.status === 'ativo')
       if (ativo) setAnoFiltro(ativo.id)
-    }).catch(() => {})
+      setAnosResolvidos(true)
+    }).catch(() => {
+      if (!cancelado) setAnosResolvidos(true)
+    })
+    return () => {
+      cancelado = true
+    }
   }, [schoolId, selectedSchoolId, isSuperAdmin, allSchools])
 
   const effectiveSchoolId = selectedSchoolId || schoolId
 
-  const loadQuadros = useCallback(async () => {
-    const school = effectiveSchoolId
-    if (!school) return
-    setLoading(true)
-    try {
-      const data = await getQuadrosAulas(school, anoFiltro || undefined)
-      setQuadros(data)
-    } catch {
-      toast.error('Erro ao carregar quadros de aulas')
-    } finally {
-      setLoading(false)
-    }
-  }, [effectiveSchoolId, anoFiltro])
-
-  useEffect(() => {
-    loadQuadros()
-  }, [loadQuadros])
-
-  // Keep-alive das abas: ao voltar do cadastro o painel é reativado
-  // sem remontar — refaz a busca para exibir registros criados/alterados.
-  useEffect(() => {
-    if (!tabActive) {
-      primeiroAtivo.current = false
-      return
-    }
-    if (primeiroAtivo.current) return
-    loadQuadros()
-  }, [tabActive, loadQuadros])
+  const {
+    dados: quadros,
+    hasLoadedOnce,
+    refreshing,
+    erro,
+    recarregar,
+  } = useListagem<any>({
+    habilitado: Boolean(effectiveSchoolId && anosResolvidos),
+    chave: `${effectiveSchoolId ?? ''}|${anoFiltro || 'todos'}`,
+    buscar: () => getQuadrosAulas(effectiveSchoolId, anoFiltro || undefined),
+  })
 
   const handleDelete = async () => {
     if (!deleteId) return
@@ -106,7 +95,7 @@ export default function QuadrosAulasPage() {
       await deleteQuadroAula(deleteId, pessoaId)
       toast.success('Quadro excluído')
       setDeleteId(null)
-      loadQuadros()
+      void recarregar()
     } catch (e: any) {
       toast.error(e?.message || 'Erro ao excluir quadro')
     }
@@ -180,13 +169,26 @@ export default function QuadrosAulasPage() {
           </FilterBar>
         </PageSection>
 
-        {loading ? (
+        {!hasLoadedOnce ? (
           <Card className="shadow-sm">
             <div className="p-6 space-y-3">
               {[1, 2, 3].map(i => (
                 <div key={i} className="h-10 bg-muted rounded-lg animate-pulse" />
               ))}
             </div>
+          </Card>
+        ) : erro && filteredQuadros.length === 0 ? (
+          <Card className="shadow-sm">
+            <EmptyState
+              icon={AlertCircle}
+              title="Não foi possível carregar os quadros"
+              description={erro}
+              action={
+                <Button onClick={() => void recarregar()}>
+                  <RefreshCcw className="mr-2 h-4 w-4" /> Tentar novamente
+                </Button>
+              }
+            />
           </Card>
         ) : filteredQuadros.length === 0 ? (
           <Card className="shadow-sm">
@@ -203,9 +205,14 @@ export default function QuadrosAulasPage() {
           </Card>
         ) : (
           <PageSection variant="flush" title={`${filteredQuadros.length} quadro(s)`} actions={
-            <Button onClick={() => router.push('/gestao-turmas/quadro-aulas/cadastro')} size="sm">
-              <Plus className="mr-2 h-4 w-4" /> Novo Quadro de Aula
-            </Button>
+            <div className="flex items-center gap-2">
+              {refreshing && (
+                <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Atualizando" />
+              )}
+              <Button onClick={() => router.push('/gestao-turmas/quadro-aulas/cadastro')} size="sm">
+                <Plus className="mr-2 h-4 w-4" /> Novo Quadro de Aula
+              </Button>
+            </div>
           }>
             <Table>
                 <TableHeader>

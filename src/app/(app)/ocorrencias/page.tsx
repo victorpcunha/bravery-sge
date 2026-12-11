@@ -43,6 +43,7 @@ export default function OcorrenciasPage() {
   const { loaded: permLoaded, pessoaId: pid, pode } = usePermissoes(schoolId || '')
   const tabActive = useTabActive()
   const primeiroAtivo = useRef(true)
+  const jaCarregouRef = useRef(false)
 
   useEffect(() => {
     if (pid !== undefined) setPessoaId(pid)
@@ -77,7 +78,7 @@ export default function OcorrenciasPage() {
       setLoading(false)
       return
     }
-    setLoading(true)
+    if (!jaCarregouRef.current) setLoading(true)
     listarOcorrencias(effectiveSchoolId, {
       dataInicial: dataInicial || undefined,
       dataFinal: dataFinal || undefined,
@@ -87,7 +88,10 @@ export default function OcorrenciasPage() {
     }, pessoaId)
       .then(setOcorrencias)
       .catch((err) => toast.error(err instanceof Error ? err.message : 'Erro ao carregar ocorrências'))
-      .finally(() => setLoading(false))
+      .finally(() => {
+        jaCarregouRef.current = true
+        setLoading(false)
+      })
   }, [effectiveSchoolId, pessoaId, dataInicial, dataFinal, profissionalIds, alunoIds, tipo, permLoaded, podeVisualizar])
 
   useEffect(() => {

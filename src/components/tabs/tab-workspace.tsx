@@ -9,6 +9,7 @@ import {
   TabPortalContainerProvider,
 } from '@/lib/tab-portal-context'
 import { TabParamsProvider } from '@/lib/tab-params'
+import { TabAccessGuard } from '@/components/tabs/tab-access-guard'
 
 function EntryPane({ entry, active }: { entry: TabEntry; active: boolean }) {
   const containerRef = useRef<HTMLElement | null>(null)
@@ -29,7 +30,9 @@ function EntryPane({ entry, active }: { entry: TabEntry; active: boolean }) {
     >
       <TabPortalContainerProvider containerRef={containerRef}>
         <TabParamsProvider params={params} search={entry.search} active={active}>
-          <Component />
+          <TabAccessGuard module={entry.module}>
+            <Component />
+          </TabAccessGuard>
         </TabParamsProvider>
       </TabPortalContainerProvider>
     </div>

@@ -40,9 +40,11 @@ export default function PlanoEnsinoPage() {
   const [planos, setPlanos] = useState<PlanoEnsino[]>([])
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [anosResolvidos, setAnosResolvidos] = useState(false)
   const [pessoaId, setPessoaId] = useState<string | null>(null)
   const tabActive = useTabActive()
   const primeiroAtivo = useRef(true)
+  const jaCarregouRef = useRef(false)
 
   const { loaded: permLoaded, pessoaId: pid } = usePermissoes(schoolId || '')
 
@@ -60,25 +62,34 @@ export default function PlanoEnsinoPage() {
   }, [effectiveSchoolId])
 
   useEffect(() => {
-    if (!effectiveSchoolId) return
+    if (!effectiveSchoolId) { setAnosResolvidos(true); return }
+    let cancelado = false
+    setAnosResolvidos(false)
     getAnosLetivosAtivos(effectiveSchoolId)
       .then(list => {
+        if (cancelado) return
         setAnosLetivos(list)
         const ativo = list.find((a: any) => a.status === 'ativo')
         setAnoLetivoId(ativo?.id || '')
+        setAnosResolvidos(true)
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!cancelado) setAnosResolvidos(true)
+      })
+    return () => {
+      cancelado = true
+    }
   }, [effectiveSchoolId])
 
   const carregar = useCallback(() => {
     if (!permLoaded) return
-    if (!effectiveSchoolId || !anoLetivoId) {
+    if (!effectiveSchoolId || !anoLetivoId || !anosResolvidos) {
       setTurmas([])
       setPlanos([])
       setLoading(false)
       return
     }
-    setLoading(true)
+    if (!jaCarregouRef.current) setLoading(true)
     Promise.all([
       listarTurmasDiario(effectiveSchoolId, pessoaId, anoLetivoId),
       listarPlanosEnsino(effectiveSchoolId, pessoaId, { anoLetivoId }),
@@ -88,8 +99,11 @@ export default function PlanoEnsinoPage() {
         setPlanos(p)
       })
       .catch(() => toast.error('Erro ao carregar turmas'))
-      .finally(() => setLoading(false))
-  }, [effectiveSchoolId, pessoaId, anoLetivoId, permLoaded])
+      .finally(() => {
+        jaCarregouRef.current = true
+        setLoading(false)
+      })
+  }, [effectiveSchoolId, pessoaId, anoLetivoId, permLoaded, anosResolvidos])
 
   useEffect(() => {
     carregar()

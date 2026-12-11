@@ -99,8 +99,8 @@ export async function salvarAvaliacaoIndicador(
   alunoId: string,
   indicadorId: string,
   periodo: number,
-  nivelId: string | null,
-  observacao: string | null,
+  nivelId: string | null | undefined,
+  observacao: string | null | undefined,
   pessoaId: string | null
 ) {
   await garantirTurmaAberta(turmaId)
@@ -120,9 +120,13 @@ export async function salvarAvaliacaoIndicador(
   let updatedAt: string | null = null
 
   if (existing) {
+    const alteracoes: Record<string, unknown> = { updated_by: pessoaId }
+    if (nivelId !== undefined) alteracoes.nivel_id = nivelId
+    if (observacao !== undefined) alteracoes.observacao = observacao
+
     const { data, error } = await supabase
       .from('academico_avaliacoes_indicadores')
-      .update({ nivel_id: nivelId, observacao, updated_by: pessoaId })
+      .update(alteracoes)
       .eq('id', existing.id)
       .select('updated_at')
       .single()
@@ -138,8 +142,8 @@ export async function salvarAvaliacaoIndicador(
         aluno_id: alunoId,
         indicador_id: indicadorId,
         periodo,
-        nivel_id: nivelId,
-        observacao,
+        nivel_id: nivelId ?? null,
+        observacao: observacao ?? null,
         created_by: pessoaId,
         updated_by: pessoaId,
       })

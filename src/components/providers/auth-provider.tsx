@@ -12,6 +12,7 @@ type AuthContextType = {
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>
   signOut: () => Promise<void>
   schoolId: string | null
+  schoolResolved: boolean
   isSuperAdmin: boolean
   allSchools: { id: string; nome_escola: string }[]
   nomeCompleto: string
@@ -41,6 +42,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(true)
   const [schoolId, setSchoolId] = useState<string | null>(null)
+  const [schoolResolved, setSchoolResolved] = useState(false)
   const [isSuperAdmin, setIsSuperAdmin] = useState(false)
   const [allSchools, setAllSchools] = useState<{ id: string; nome_escola: string }[]>([])
   const [nomeCompleto, setNomeCompleto] = useState('')
@@ -81,6 +83,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!user) {
       setSchoolId(null)
+      setSchoolResolved(false)
       setIsSuperAdmin(false)
       setAllSchools([])
       setPessoaId(null)
@@ -103,6 +106,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } else if (info.schoolIds.length > 0) {
           setSchoolId(info.schoolIds[0])
         }
+        setSchoolResolved(true)
       }).catch((err) => {
         // Fetch de server action pode falhar transitoriamente durante HMR/recompile do dev server
         if (tentativa === 0) {
@@ -110,6 +114,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setTimeout(carregarInfo, 800)
         } else {
           console.error('[AuthProvider] getUserAuthInfo failed:', err)
+          setSchoolResolved(true)
         }
       })
     }
@@ -173,6 +178,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const supabase = getSupabaseClient()
     await supabase.auth.signOut()
     setSchoolId(null)
+    setSchoolResolved(false)
     setIsSuperAdmin(false)
     setAllSchools([])
     setNomeCompleto('')
@@ -180,7 +186,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, signIn, signOut, schoolId, isSuperAdmin, allSchools, nomeCompleto, iniciais, pessoaId }}>
+    <AuthContext.Provider value={{ user, session, loading, signIn, signOut, schoolId, schoolResolved, isSuperAdmin, allSchools, nomeCompleto, iniciais, pessoaId }}>
       {children}
     </AuthContext.Provider>
   )

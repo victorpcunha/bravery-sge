@@ -7,59 +7,144 @@ import { getPermissoesPorPessoa, type PermissoesPorRecurso } from '@/lib/actions
 
 type PermissoesState = {
   loaded: boolean
+  resolved: boolean
   pessoaId: string | null
   permissoes: PermissoesPorRecurso
   error: string | null
 }
 
+type ResultadoPermissoes = {
+  pessoaId: string | null
+  permissoes: PermissoesPorRecurso
+}
+
+const requisicoesEmVoo = new Map<string, Promise<ResultadoPermissoes>>()
+
+function carregarPermissoes(email: string, schoolId: string): Promise<ResultadoPermissoes> {
+  const chave = `${email}|${schoolId}`
+  const existente = requisicoesEmVoo.get(chave)
+  if (existente) return existente
+
+  const requisicao = getPessoaPorEmail(email, schoolId).then(async pessoa => {
+    if (!pessoa) return { pessoaId: null, permissoes: {} }
+    const permissoes = await getPermissoesPorPessoa(pessoa.id)
+    return { pessoaId: pessoa.id, permissoes }
+  })
+
+  requisicoesEmVoo.set(chave, requisicao)
+  void requisicao.finally(() => {
+    requisicoesEmVoo.delete(chave)
+  })
+
+  return requisicao
+}
+
 export function usePermissoes(schoolId: string | null) {
-  const { user, isSuperAdmin, pessoaId: pessoaIdAuth } = useAuth()
+  const { user, isSuperAdmin, pessoaId: pessoaIdAuth, schoolResolved } = useAuth()
   // Deps estáveis: o objeto `user` ganha nova identidade a cada evento de sessão
-  // (ex.: TOKEN_REFRESHED ao voltar à guia) mesmo sem troca de usuário.
+  // (ex.: TOKEN_REFRESHED ao voltar à tab) mesmo sem troca de usuário.
   const userId = user?.id
   const userEmail = user?.email
   const [state, setState] = useState<PermissoesState>({
     loaded: false,
+    resolved: false,
     pessoaId: null,
     permissoes: {},
     error: null,
   })
 
   useEffect(() => {
-    if (!userId) return
+    if (!userId) {
+      setState({
+        loaded: false,
+        resolved: false,
+        pessoaId: null,
+        permissoes: {},
+        error: null,
+      })
+      return
+    }
 
     if (!schoolId && !isSuperAdmin) {
-      setState({ loaded: true, pessoaId: null, permissoes: {}, error: 'Usuário sem escola vinculada' })
+      if (!schoolResolved) {
+        setState({
+          loaded: false,
+          resolved: false,
+          pessoaId: null,
+          permissoes: {},
+          error: null,
+        })
+        return
+      }
+      setState({
+        loaded: true,
+        resolved: true,
+        pessoaId: null,
+        permissoes: {},
+        error: 'Usuário sem escola vinculada',
+      })
       return
     }
 
     if (!schoolId && isSuperAdmin) {
-      setState({ loaded: true, pessoaId: pessoaIdAuth || null, permissoes: {}, error: null })
+      setState({
+        loaded: true,
+        resolved: true,
+        pessoaId: pessoaIdAuth || null,
+        permissoes: {},
+        error: null,
+      })
       return
     }
 
     const email = userEmail?.trim().toLowerCase()
     if (!email) {
-      setState({ loaded: true, pessoaId: null, permissoes: {}, error: 'Usuário sem email' })
+      setState({
+        loaded: true,
+        resolved: true,
+        pessoaId: null,
+        permissoes: {},
+        error: 'Usuário sem email',
+      })
       return
     }
 
-    getPessoaPorEmail(email, schoolId!)
-      .then(pessoa => {
-        if (!pessoa) {
-          setState({ loaded: true, pessoaId: null, permissoes: {}, error: null })
-          return
-        }
-        return getPermissoesPorPessoa(pessoa.id).then(permissoes => {
-          setState({ loaded: true, pessoaId: pessoa.id, permissoes, error: null })
+    let cancelado = false
+    setState(prev => ({
+      ...prev,
+      loaded: false,
+      resolved: false,
+      error: null,
+    }))
+
+    carregarPermissoes(email, schoolId!)
+      .then(resultado => {
+        if (cancelado) return
+        setState({
+          loaded: true,
+          resolved: true,
+          pessoaId: resultado.pessoaId,
+          permissoes: resultado.permissoes,
+          error: null,
         })
       })
       .catch(err => {
-        setState({ loaded: true, pessoaId: null, permissoes: {}, error: err.message })
+        if (cancelado) return
+        setState({
+          loaded: true,
+          resolved: true,
+          pessoaId: null,
+          permissoes: {},
+          error: err instanceof Error ? err.message : 'Erro ao carregar permissões',
+        })
       })
-  }, [userId, userEmail, schoolId, isSuperAdmin])
 
-  const isSetup = state.loaded && !state.pessoaId && !state.error && !isSuperAdmin
+    return () => {
+      cancelado = true
+    }
+  }, [userId, userEmail, schoolId, isSuperAdmin, pessoaIdAuth, schoolResolved])
+
+  const isSetup = state.resolved && !state.pessoaId && !state.error && !isSuperAdmin
 
   const pode = useMemo(() => {
     const podeAcao = (recursoCodigo: string, acao: 'visualizar' | 'criar' | 'editar' | 'excluir') => {

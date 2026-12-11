@@ -1,6 +1,7 @@
 'use server'
 
 import { getSupabaseAdmin } from '@/lib/auth'
+import { classificarRegistroFrequencia } from '@/lib/frequencia-regras'
 
 const supabase = getSupabaseAdmin()
 const RESOURCE = 'gestao-usuarios.painel-aluno'
@@ -427,27 +428,29 @@ export async function getFrequenciaGeral(
   )
   const freqTable = criterioMap.get(turmaId) === 'por_aula' ? 'academico_frequencias_aula' : 'academico_frequencias_dia'
 
-  const { count: presencas, error: errP } = await supabase
+  const { data: registros, error: errFreq } = await supabase
     .from(freqTable)
-    .select('*', { count: 'exact', head: true })
+    .select('status, justificativa_abonada')
     .eq('turma_id', turmaId)
     .eq('aluno_id', pessoaId)
-    .in('status', ['P', 'FJ'])
+    .not('status', 'is', null)
 
-  if (errP) return null
+  if (errFreq) return null
 
-  const { count: total, error: errT } = await supabase
-    .from(freqTable)
-    .select('*', { count: 'exact', head: true })
-    .eq('turma_id', turmaId)
-    .eq('aluno_id', pessoaId)
-    .neq('status', null)
+  let presencas = 0
+  let total = 0
+  for (const r of registros || []) {
+    const classificacao = classificarRegistroFrequencia(r.status, r.justificativa_abonada)
+    if (!classificacao.presenca && !classificacao.falta) continue
+    total++
+    if (classificacao.presenca) presencas++
+  }
 
-  if (errT || !total) return null
+  if (total === 0) return null
 
   return {
-    percentual: Math.round((presencas! / total) * 100),
-    presencas: presencas!,
+    percentual: Math.round((presencas / total) * 100),
+    presencas,
     total,
   }
 }
@@ -461,7 +464,7 @@ export async function getFrequenciaPorDisciplina(
 
   const { data } = await supabase
     .from('academico_frequencias_aula')
-    .select('disciplina_id, status')
+    .select('disciplina_id, status, justificativa_abonada')
     .eq('turma_id', turmaId)
     .eq('aluno_id', pessoaId)
 
@@ -470,9 +473,11 @@ export async function getFrequenciaPorDisciplina(
   const agrupado: Record<string, { presencas: number; total: number }> = {}
 
   for (const r of data) {
+    const classificacao = classificarRegistroFrequencia(r.status, r.justificativa_abonada)
+    if (!classificacao.presenca && !classificacao.falta) continue
     if (!agrupado[r.disciplina_id]) agrupado[r.disciplina_id] = { presencas: 0, total: 0 }
     agrupado[r.disciplina_id].total++
-    if (r.status === 'P' || r.status === 'FJ') agrupado[r.disciplina_id].presencas++
+    if (classificacao.presenca) agrupado[r.disciplina_id].presencas++
   }
 
   const discIds = Object.keys(agrupado)
@@ -711,19 +716,21 @@ export async function getHistoricoSistema(
     const turma = turmaMap.get(m.turma_id)
     const freqTable = criterioMap.get(m.turma_id) === 'por_aula' ? 'academico_frequencias_aula' : 'academico_frequencias_dia'
 
-    const { count: presencas } = await supabase
+    const { data: registros } = await supabase
       .from(freqTable)
-      .select('*', { count: 'exact', head: true })
+      .select('status, justificativa_abonada')
       .eq('aluno_id', pessoaId)
       .eq('turma_id', m.turma_id)
-      .in('status', ['P', 'FJ'])
+      .not('status', 'is', null)
 
-    const { count: total } = await supabase
-      .from(freqTable)
-      .select('*', { count: 'exact', head: true })
-      .eq('aluno_id', pessoaId)
-      .eq('turma_id', m.turma_id)
-      .neq('status', null)
+    let presencas = 0
+    let total = 0
+    for (const r of registros || []) {
+      const classificacao = classificarRegistroFrequencia(r.status, r.justificativa_abonada)
+      if (!classificacao.presenca && !classificacao.falta) continue
+      total++
+      if (classificacao.presenca) presencas++
+    }
 
     historico.push({
       ano_letivo_id: m.ano_letivo_id,
@@ -732,7 +739,7 @@ export async function getHistoricoSistema(
       turma_nome: turma?.nome || '',
       etapa_nome: turma ? etapaMap.get(turma.etapa_ensino_id) || '' : '',
       situacao: m.situacao,
-      frequencia_percentual: total ? Math.round((presencas! / total) * 100) : null,
+      frequencia_percentual: total ? Math.round((presencas / total) * 100) : null,
     })
   }
 
@@ -846,74 +853,43 @@ export async function getNotasDetalhadas(
   const freqTable = criterioFrequencia === 'por_aula' ? 'academico_frequencias_aula' : 'academico_frequencias_dia'
   const dateCol = criterioFrequencia === 'por_aula' ? 'data_aula' : 'dia_letivo'
 
-  let faltasQuery = supabase
+  let registrosQuery = supabase
     .from(freqTable)
-    .select('disciplina_id')
+    .select('disciplina_id, status, justificativa_abonada')
     .eq('aluno_id', pessoaId)
     .eq('turma_id', turmaId)
-    .in('status', ['F', 'FJ'])
 
-  if (dataInicio) faltasQuery = faltasQuery.gte(dateCol, dataInicio)
-  if (dataFim) faltasQuery = faltasQuery.lte(dateCol, dataFim)
+  if (dataInicio) registrosQuery = registrosQuery.gte(dateCol, dataInicio)
+  if (dataFim) registrosQuery = registrosQuery.lte(dateCol, dataFim)
 
-  const { data: faltas } = await faltasQuery
+  const { data: registrosFrequencia } = await registrosQuery
 
   const faltaMap = new Map<string, number>()
-  for (const f of faltas || []) {
-    const did = (f as any).disciplina_id
-    if (did) faltaMap.set(did, (faltaMap.get(did) || 0) + 1)
-  }
-
-  const totalFaltasGeral = faltas?.length || 0
-  const faltasPorDisciplina = criterioFrequencia === 'por_aula'
-
-  let freqPresencasQuery = supabase
-    .from(freqTable)
-    .select('*', { count: 'exact', head: true })
-    .eq('aluno_id', pessoaId)
-    .eq('turma_id', turmaId)
-
-  if (dataInicio) freqPresencasQuery = freqPresencasQuery.gte(dateCol, dataInicio)
-  if (dataFim) freqPresencasQuery = freqPresencasQuery.lte(dateCol, dataFim)
-
-  const { count: totalPresencas } = await freqPresencasQuery.in('status', ['P', 'FJ'])
-
-  let freqTotalQuery = supabase
-    .from(freqTable)
-    .select('*', { count: 'exact', head: true })
-    .eq('aluno_id', pessoaId)
-    .eq('turma_id', turmaId)
-
-  if (dataInicio) freqTotalQuery = freqTotalQuery.gte(dateCol, dataInicio)
-  if (dataFim) freqTotalQuery = freqTotalQuery.lte(dateCol, dataFim)
-
-  const { count: totalDias } = await freqTotalQuery.neq('status', null)
-
-  const freqPercGeral = totalDias ? Math.round((totalPresencas! / totalDias) * 100) : null
-
   const freqPorDiscMap = new Map<string, { presencas: number; total: number }>()
+  let totalFaltasGeral = 0
+  let totalPresencas = 0
+  let totalDias = 0
 
-  if (criterioFrequencia === 'por_aula') {
-    let freqDiscQuery = supabase
-      .from('academico_frequencias_aula')
-      .select('disciplina_id, status')
-      .eq('aluno_id', pessoaId)
-      .eq('turma_id', turmaId)
-
-    if (dataInicio) freqDiscQuery = freqDiscQuery.gte('data_aula', dataInicio)
-    if (dataFim) freqDiscQuery = freqDiscQuery.lte('data_aula', dataFim)
-
-    const { data: freqDiscData } = await freqDiscQuery
-
-    for (const f of freqDiscData || []) {
-      const did = (f as any).disciplina_id
-      if (!did) continue
-      if (!freqPorDiscMap.has(did)) freqPorDiscMap.set(did, { presencas: 0, total: 0 })
-      const entry = freqPorDiscMap.get(did)!
+  for (const r of registrosFrequencia || []) {
+    const classificacao = classificarRegistroFrequencia(r.status, r.justificativa_abonada)
+    if (!classificacao.presenca && !classificacao.falta) continue
+    totalDias++
+    if (classificacao.presenca) totalPresencas++
+    if (classificacao.falta) {
+      totalFaltasGeral++
+      const did = r.disciplina_id
+      if (did) faltaMap.set(did, (faltaMap.get(did) || 0) + 1)
+    }
+    if (criterioFrequencia === 'por_aula' && r.disciplina_id) {
+      if (!freqPorDiscMap.has(r.disciplina_id)) freqPorDiscMap.set(r.disciplina_id, { presencas: 0, total: 0 })
+      const entry = freqPorDiscMap.get(r.disciplina_id)!
       entry.total++
-      if ((f as any).status === 'P' || (f as any).status === 'FJ') entry.presencas++
+      if (classificacao.presenca) entry.presencas++
     }
   }
+
+  const faltasPorDisciplina = criterioFrequencia === 'por_aula'
+  const freqPercGeral = totalDias ? Math.round((totalPresencas / totalDias) * 100) : null
 
   const disciplinas = discIds.map(id => {
     const perMap = discMap.get(id)!
@@ -1340,29 +1316,28 @@ export async function getResumoAluno(
   const dataInicio = matricula?.data_matricula || null
   const dataFim = matricula?.data_saida || null
 
-  let presencasQuery = supabase
+  let registrosQuery = supabase
     .from(freqTable)
-    .select('*', { count: 'exact', head: true })
+    .select('status, justificativa_abonada')
     .eq('aluno_id', pessoaId)
     .eq('turma_id', turmaId)
+    .not('status', 'is', null)
 
-  if (dataInicio) presencasQuery = presencasQuery.gte(dateCol, dataInicio)
-  if (dataFim) presencasQuery = presencasQuery.lte(dateCol, dataFim)
+  if (dataInicio) registrosQuery = registrosQuery.gte(dateCol, dataInicio)
+  if (dataFim) registrosQuery = registrosQuery.lte(dateCol, dataFim)
 
-  const { count: presencas } = await presencasQuery.in('status', ['P', 'FJ'])
+  const { data: registros } = await registrosQuery
 
-  let totalQuery = supabase
-    .from(freqTable)
-    .select('*', { count: 'exact', head: true })
-    .eq('aluno_id', pessoaId)
-    .eq('turma_id', turmaId)
+  let presencas = 0
+  let totalFreq = 0
+  for (const r of registros || []) {
+    const classificacao = classificarRegistroFrequencia(r.status, r.justificativa_abonada)
+    if (!classificacao.presenca && !classificacao.falta) continue
+    totalFreq++
+    if (classificacao.presenca) presencas++
+  }
 
-  if (dataInicio) totalQuery = totalQuery.gte(dateCol, dataInicio)
-  if (dataFim) totalQuery = totalQuery.lte(dateCol, dataFim)
-
-  const { count: totalFreq } = await totalQuery.neq('status', null)
-
-  const freqPerc = totalFreq ? Math.round((presencas! / totalFreq) * 100) : null
+  const freqPerc = totalFreq ? Math.round((presencas / totalFreq) * 100) : null
 
   const { count: totalDisciplinas } = await supabase
     .from('turmas_disciplinas')

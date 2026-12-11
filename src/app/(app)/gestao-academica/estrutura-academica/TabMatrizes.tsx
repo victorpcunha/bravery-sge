@@ -65,7 +65,7 @@ export function TabMatrizes({ schoolId }: TabMatrizesProps) {
     Record<string, { id: string; nome: string; tipo_item?: 'disciplina' | 'campo_experiencia' }[]>
   >({})
   const effectiveSchoolId = selectedSchoolId || schoolId
-  const lastKey = useRef('')
+  const catalogoKey = useRef('')
   const tabActive = useTabActive()
   const primeiroAtivo = useRef(true)
 
@@ -97,15 +97,6 @@ export function TabMatrizes({ schoolId }: TabMatrizesProps) {
     }
     return grupos
   }, [etapas])
-
-  useEffect(() => {
-    if (isSuperAdmin && allSchools.length > 0 && !selectedSchoolId) return
-    if (!effectiveSchoolId) return
-    const key = `${effectiveSchoolId}|${anoLetivoId || ''}|${etapaFiltro || ''}`
-    if (key === lastKey.current) return
-    lastKey.current = key
-    loadInitialData()
-  }, [effectiveSchoolId, anoLetivoId, etapaFiltro, isSuperAdmin, allSchools, selectedSchoolId])
 
   useEffect(() => {
     if (!effectiveSchoolId || !anoLetivoId) return
@@ -144,6 +135,15 @@ export function TabMatrizes({ schoolId }: TabMatrizesProps) {
       setLoading(false)
     }
   }
+
+  useEffect(() => {
+    if (isSuperAdmin && allSchools.length > 0 && !selectedSchoolId) return
+    if (!effectiveSchoolId) return
+    if (catalogoKey.current === effectiveSchoolId) return
+    catalogoKey.current = effectiveSchoolId
+    loadInitialData()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveSchoolId, isSuperAdmin, allSchools, selectedSchoolId])
 
   async function handleDelete() {
     if (!deleteTarget) return

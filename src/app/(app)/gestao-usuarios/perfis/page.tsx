@@ -36,6 +36,7 @@ export default function PerfisPage() {
   const { loaded: permLoaded, pode, pessoaId, isSetup } = usePermissoes(schoolId)
   const tabActive = useTabActive()
   const primeiroAtivo = useRef(true)
+  const jaCarregouRef = useRef(false)
 
   useEffect(() => {
     if (!authLoading && !user) router.push('/login')
@@ -49,7 +50,7 @@ export default function PerfisPage() {
       setLoading(false)
       return
     }
-    setLoading(true)
+    if (!jaCarregouRef.current) setLoading(true)
     try {
       const ativo = situacao === 'todas' ? undefined : situacao === 'ativas'
       const data = await listarPerfis(effectiveId, { search: search || undefined, ativo })
@@ -57,6 +58,7 @@ export default function PerfisPage() {
     } catch {
       toast.error('Erro ao carregar perfis')
     } finally {
+      jaCarregouRef.current = true
       setLoading(false)
     }
   }, [effectiveId, search, situacao, isSuperAdmin, selectedSchoolId])

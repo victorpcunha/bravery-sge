@@ -37,6 +37,7 @@ import {
   Wallet,
   Receipt,
   Settings2,
+  ListChecks,
 } from 'lucide-react'
 import type { TabParams } from '@/lib/tab-params'
 
@@ -95,6 +96,8 @@ import ComunicadoEditarPage from '@/app/(app)/comunicados/[id]/page'
 import OcorrenciasPage from '@/app/(app)/ocorrencias/page'
 import OcorrenciaNovaPage from '@/app/(app)/ocorrencias/novo/page'
 import OcorrenciaEditarPage from '@/app/(app)/ocorrencias/[id]/page'
+import JustificativasFaltaPage from '@/app/(app)/configuracoes/justificativas-falta/page'
+import FaltasJustificadasPage from '@/app/(app)/gestao-academica/faltas-justificadas/page'
 
 export const TAB_MODULES = {
   dashboard: 'dashboard',
@@ -134,6 +137,8 @@ export const TAB_MODULES = {
   faturamento: 'faturamento',
   'faturamento-cobrancas': 'faturamento-cobrancas',
   'faturamento-configuracao': 'faturamento-configuracao',
+  'justificativas-falta': 'justificativas-falta',
+  'faltas-justificadas': 'faltas-justificadas',
 } as const
 
 export type TabModuleId = (typeof TAB_MODULES)[keyof typeof TAB_MODULES]
@@ -184,6 +189,8 @@ export const MODULES: Record<TabModuleId, ModuleMeta> = {
   [TAB_MODULES.faturamento]: { title: 'Faturamento', icon: Wallet },
   [TAB_MODULES['faturamento-cobrancas']]: { title: 'Cobranças', icon: Receipt },
   [TAB_MODULES['faturamento-configuracao']]: { title: 'Configuração', icon: Settings2 },
+  [TAB_MODULES['justificativas-falta']]: { title: 'Justificativas de Falta', icon: ListChecks },
+  [TAB_MODULES['faltas-justificadas']]: { title: 'Faltas Justificadas', icon: ClipboardList },
 }
 
 export type TabRoute = {
@@ -288,6 +295,11 @@ const ROUTES: TabRoute[] = [
     module: TAB_MODULES.rematriculas,
     match: exact('/gestao-academica/rematriculas'),
     Component: RematriculasPage,
+  },
+  {
+    module: TAB_MODULES['faltas-justificadas'],
+    match: exact('/gestao-academica/faltas-justificadas'),
+    Component: FaltasJustificadasPage,
   },
 
   // Gestão Pedagógica
@@ -402,6 +414,13 @@ const ROUTES: TabRoute[] = [
   { module: TAB_MODULES.faturamento, match: exact('/faturamento'), Component: FaturamentoVisaoPage },
   { module: TAB_MODULES['faturamento-cobrancas'], match: exact('/faturamento/cobrancas'), Component: FaturamentoCobrancasPage },
   { module: TAB_MODULES['faturamento-configuracao'], match: exact('/faturamento/configuracao'), Component: FaturamentoConfigPage },
+
+  // Configurações — Justificativas de Falta
+  {
+    module: TAB_MODULES['justificativas-falta'],
+    match: exact('/configuracoes/justificativas-falta'),
+    Component: JustificativasFaltaPage,
+  },
 ]
 
 export function resolveTabRoute(pathname: string): ResolvedTabRoute | null {

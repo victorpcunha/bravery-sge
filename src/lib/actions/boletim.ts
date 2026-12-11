@@ -205,8 +205,8 @@ export async function calcularFrequenciaBoletim(
   // Só as colunas usadas no cálculo (evita tráfego de linhas completas)
   const colunas: string =
     criterio === 'por_aula'
-      ? 'status, horario_id, disciplina_id, data_aula'
-      : 'status, dia_letivo'
+      ? 'status, horario_id, disciplina_id, data_aula, justificativa_abonada'
+      : 'status, dia_letivo, justificativa_abonada'
 
   let horariosAtivos = new Set<string>()
   if (criterio === 'por_aula') {
@@ -236,6 +236,7 @@ export async function calcularFrequenciaBoletim(
   const { data: registrosRaw } = await query
   const registros = ((registrosRaw || []) as unknown) as Array<{
     status: string | null
+    justificativa_abonada?: boolean | null
     horario_id?: string | null
     disciplina_id?: string | null
   }>

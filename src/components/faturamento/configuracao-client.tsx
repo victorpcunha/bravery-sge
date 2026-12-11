@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useForm, Controller } from 'react-hook-form'
 import { z } from 'zod'
@@ -20,7 +20,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { StatusBadge } from '@/components/feedback/status-badge'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { ClickablePill } from '@/components/ui/clickable-pill'
-import { Settings2, Plus, Pencil, Trash2, ShieldAlert, Wallet } from 'lucide-react'
+import { Loader2, Settings2, Plus, Pencil, Trash2, ShieldAlert, Wallet } from 'lucide-react'
 import {
   getConfiguracoes,
   salvarConfiguracao,
@@ -29,7 +29,7 @@ import {
   type ConfiguracaoRow,
 } from '@/lib/actions/faturamento'
 import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
-import { useTabActive } from '@/lib/tab-params'
+import { useListagem } from '@/hooks/use-listagem'
 import {
   formatarMoeda,
   MESES_PT,
@@ -56,14 +56,11 @@ export default function ConfiguracaoClient() {
   const { user, schoolId, isSuperAdmin, allSchools, loading: authLoading, pessoaId } = useAuth()
   const { pode } = usePermissoes(schoolId)
   const router = useRouter()
-  const tabActive = useTabActive()
 
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null)
   const [anos, setAnos] = useState<any[]>([])
   const [anoId, setAnoId] = useState('')
   const [etapas, setEtapas] = useState<EtapaRow[]>([])
-  const [configs, setConfigs] = useState<ConfiguracaoRow[]>([])
-  const [loading, setLoading] = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [etapasSel, setEtapasSel] = useState<string[]>([])
@@ -83,7 +80,7 @@ export default function ConfiguracaoClient() {
   useEffect(() => { if (!authLoading && !user) router.push('/login') }, [user, authLoading, router])
 
   useEffect(() => {
-    if (!effectiveSchoolId) { setLoading(false); return }
+    if (!effectiveSchoolId) return
     getAnosLetivosAtivos(effectiveSchoolId).then(lista => {
       setAnos(lista)
       const ativo = lista.find((a: any) => a.status === 'ativo')
@@ -96,16 +93,17 @@ export default function ConfiguracaoClient() {
     getEtapasEnsino(effectiveSchoolId, anoId).then(setEtapas).catch(() => setEtapas([]))
   }, [effectiveSchoolId, anoId])
 
-  const load = useCallback(async () => {
-    if (!effectiveSchoolId || !anoId) { setLoading(false); return }
-    setLoading(true)
-    try {
-      setConfigs(await getConfiguracoes(effectiveSchoolId, anoId))
-    } catch { toast.error('Erro ao carregar configurações') }
-    finally { setLoading(false) }
-  }, [effectiveSchoolId, anoId])
-
-  useEffect(() => { if (tabActive) load() }, [tabActive, load])
+  const {
+    dados: configs,
+    hasLoadedOnce,
+    refreshing,
+    erro,
+    recarregar,
+  } = useListagem<ConfiguracaoRow>({
+    habilitado: Boolean(effectiveSchoolId && anoId),
+    chave: `${effectiveSchoolId ?? ''}|${anoId}`,
+    buscar: () => getConfiguracoes(effectiveSchoolId ?? '', anoId),
+  })
 
   const porCodigo = new Map<number, EtapaRow>()
   for (const e of etapas) {
@@ -155,7 +153,7 @@ export default function ConfiguracaoClient() {
       }, pessoaId || null)
       toast.success(editingId ? 'Configuração atualizada' : 'Configuração salva')
       closeModal()
-      load()
+      void recarregar()
     } catch (e: any) { toast.error(e.message || 'Erro ao salvar configuração') }
     finally { setSaving(false) }
   }
@@ -166,7 +164,7 @@ export default function ConfiguracaoClient() {
       await excluirConfiguracao(deleteTarget, effectiveSchoolId, pessoaId || null)
       toast.success('Configuração excluída')
       setDeleteTarget(null)
-      load()
+      void recarregar()
     } catch (e: any) { toast.error(e.message || 'Erro ao excluir') }
   }
 
@@ -214,10 +212,17 @@ export default function ConfiguracaoClient() {
       <PageSection
         variant="flush"
         title={`${configs.length} configuração(ões)`}
-        actions={podeEditar ? <Button size="sm" onClick={openNovo}><Plus className="h-4 w-4" />Nova Configuração</Button> : undefined}
+        actions={
+          <div className="flex items-center gap-2">
+            {refreshing && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Atualizando" />}
+            {podeEditar && <Button size="sm" onClick={openNovo}><Plus className="h-4 w-4" />Nova Configuração</Button>}
+          </div>
+        }
       >
-        {loading ? (
+        {!hasLoadedOnce ? (
           <Card><div className="p-6 space-y-3"><div className="h-10 bg-muted rounded-lg animate-pulse" /></div></Card>
+        ) : erro && configs.length === 0 ? (
+          <Card><EmptyState icon={Wallet} title="Não foi possível carregar as configurações" description={erro} action={<Button onClick={() => void recarregar()}>Tentar novamente</Button>} /></Card>
         ) : configs.length === 0 ? (
           <Card><EmptyState icon={Wallet} title="Nenhuma configuração" description="Cadastre o padrão de cobrança para gerar os planos em massa." action={podeEditar ? <Button onClick={openNovo}><Plus className="h-4 w-4" />Nova Configuração</Button> : undefined} /></Card>
         ) : (

@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 
 type SearchInputProps = {
@@ -11,6 +12,29 @@ type SearchInputProps = {
 }
 
 export function SearchInput({ value, onChange, placeholder, className, debounceMs = 0 }: SearchInputProps) {
+  const [texto, setTexto] = useState(value)
+  const onChangeRef = useRef(onChange)
+
+  useEffect(() => {
+    onChangeRef.current = onChange
+  }, [onChange])
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sincroniza valor externo (limpar filtros)
+    setTexto(value)
+  }, [value])
+
+  useEffect(() => {
+    if (debounceMs <= 0) {
+      onChangeRef.current(texto)
+      return
+    }
+    const timer = setTimeout(() => {
+      onChangeRef.current(texto)
+    }, debounceMs)
+    return () => clearTimeout(timer)
+  }, [texto, debounceMs])
+
   return (
     <div className={cn('relative flex-1 min-w-[200px]', className)}>
       <svg
@@ -24,21 +48,15 @@ export function SearchInput({ value, onChange, placeholder, className, debounceM
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
+        aria-hidden="true"
       >
         <circle cx="11" cy="11" r="8" />
         <path d="m21 21-4.3-4.3" />
       </svg>
       <input
         type="text"
-        value={value}
-        onChange={(e) => {
-          if (debounceMs > 0) {
-            const val = e.target.value
-            const timer = setTimeout(() => onChange(val), debounceMs)
-            return () => clearTimeout(timer)
-          }
-          onChange(e.target.value)
-        }}
+        value={texto}
+        onChange={(e) => setTexto(e.target.value)}
         placeholder={placeholder || 'Buscar...'}
         className="h-9 w-full rounded-md border border-border bg-transparent pl-10 pr-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
       />

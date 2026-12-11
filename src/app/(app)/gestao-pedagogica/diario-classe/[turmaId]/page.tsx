@@ -62,7 +62,8 @@ export default function TurmaDiarioPage() {
   const [alunosPage, setAlunosPage] = useState(1)
   const ITENS_POR_PAGINA = 10
 
-  const { loaded: permLoaded, pessoaId, pode } = usePermissoes(schoolId || '')
+  const { resolved: permissoesResolvidas, pessoaId, pode } = usePermissoes(schoolId || '')
+  const carregouRef = useRef<string | null>(null)
 
   const carregarAlunosComFrequencia = useCallback(async (criterioFrequencia?: string) => {
     const lista = await getAlunosDaTurmaComPeriodo(turmaId, pessoaId)
@@ -75,7 +76,9 @@ export default function TurmaDiarioPage() {
   }, [turmaId, pessoaId])
 
   useEffect(() => {
-    if (!turmaId) return
+    if (!turmaId || !permissoesResolvidas) return
+    if (carregouRef.current === turmaId) return
+    carregouRef.current = turmaId
     setLoading(true)
 
     const carregar = async () => {
@@ -99,7 +102,7 @@ export default function TurmaDiarioPage() {
     }
 
     carregar()
-  }, [turmaId, pessoaId, carregarAlunosComFrequencia])
+  }, [turmaId, pessoaId, permissoesResolvidas, carregarAlunosComFrequencia])
 
   const handleGerarChamada = async () => {
     setGerando(true)

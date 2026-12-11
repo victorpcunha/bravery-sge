@@ -1,5 +1,7 @@
 'use client'
 
+/* eslint-disable react-hooks/refs -- fila de escrita e timers baseados em refs */
+
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import Link from 'next/link'
 import { useAuth } from '@/components/providers/auth-provider'
@@ -18,10 +20,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { EmptyState } from '@/components/ui/empty-state'
-import { Check, X, AlertTriangle, CalendarDays, Info, Users } from 'lucide-react'
+import { Check, X, AlertTriangle, CalendarDays, Info, Users, FileText } from 'lucide-react'
 import SeletorMes from './seletor-mes'
 import ListaPresencaMobile, { type AlunoPresencaRow } from './lista-presenca-mobile'
+import { JustificativaDialog } from './justificativa-dialog'
+import { FrequenciaBloqueadaDialog } from './frequencia-bloqueada-dialog'
 import { formatarDataBR } from '@/lib/quadro-calendario'
+import { criarFilaSalvamento, type FilaSalvamento } from '@/lib/salvamento-fila'
+import { listarJustificativasAtivas, type JustificativaAtiva } from '@/lib/actions/justificativas-falta'
+import type { ItemFrequenciaBloqueado, JustificativaRegistroMeta } from '@/lib/justificativas-regras'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 
@@ -52,11 +59,45 @@ export default function FrequenciaPorDia({ turmaId, alunos, readOnly = false, an
   const [salvando, setSalvando] = useState<Set<string>>(new Set())
   const [popoverOpen, setPopoverOpen] = useState<string | null>(null)
   const [diaSel, setDiaSel] = useState<number | null>(null)
+  const [justificativasAtivas, setJustificativasAtivas] = useState<JustificativaAtiva[]>([])
+  const [metaJustificativas, setMetaJustificativas] = useState<Map<string, JustificativaRegistroMeta>>(new Map())
+  const [justificativaAlvo, setJustificativaAlvo] = useState<{ alunoId: string; dia: number } | null>(null)
+  const [bloqueados, setBloqueados] = useState<ItemFrequenciaBloqueado[]>([])
+  const anoRef = useRef(ano)
+  const mesRef = useRef(mes)
+  const schoolIdRef = useRef(schoolId)
+  const turmaIdRef = useRef(turmaId)
+  const statusAnteriorRef = useRef<Map<string, FrequenciaDia['status'] | null>>(new Map())
+  const resultadoOkRef = useRef<Map<string, boolean>>(new Map())
+  const metaAnteriorRef = useRef<Map<string, JustificativaRegistroMeta | null>>(new Map())
+  const filaRef = useRef<FilaSalvamento<FrequenciaDia['status'] | null> | null>(null)
   const requestRef = useRef(0)
+  const chaveCargaRef = useRef('')
 
-  const { pessoaId } = usePermissoes(schoolId || '')
+  useEffect(() => {
+    anoRef.current = ano
+    mesRef.current = mes
+  }, [ano, mes])
+
+  useEffect(() => {
+    schoolIdRef.current = schoolId
+    turmaIdRef.current = turmaId
+  }, [schoolId, turmaId])
+
+  const { pessoaId, resolved: permissoesResolvidas } = usePermissoes(schoolId || '')
+
+  useEffect(() => {
+    if (!schoolId || !permissoesResolvidas) return
+    listarJustificativasAtivas(schoolId, pessoaId)
+      .then(setJustificativasAtivas)
+      .catch(() => setJustificativasAtivas([]))
+  }, [schoolId, pessoaId, permissoesResolvidas])
 
   const carregar = useCallback(async () => {
+    if (!permissoesResolvidas) return
+    const chaveCarga = `${turmaId}|${ano}|${mes}|${pessoaId ?? ''}`
+    if (chaveCargaRef.current === chaveCarga) return
+    chaveCargaRef.current = chaveCarga
     const requestId = ++requestRef.current
     setLoading(true)
     setErro(false)
@@ -71,13 +112,26 @@ export default function FrequenciaPorDia({ turmaId, alunos, readOnly = false, an
       setResultado(resultadoDias)
 
       const map = new Map<string, FrequenciaDia['status']>()
+      const meta = new Map<string, JustificativaRegistroMeta>()
       lista.forEach(f => {
         if (!f.status) return
         const parts = f.dia_letivo.split('-')
         const dia = parseInt(parts[2], 10)
-        map.set(`${f.aluno_id}_${dia}`, f.status)
+        const chave = `${f.aluno_id}_${dia}`
+        map.set(chave, f.status)
+        if (f.justificativa_id || f.justificativa_origem) {
+          meta.set(chave, {
+            justificativa_id: f.justificativa_id ?? null,
+            justificativa_descricao: f.justificativa_descricao ?? null,
+            justificativa_inativa: f.justificativa_inativa ?? false,
+            justificativa_observacao: f.justificativa_observacao ?? null,
+            justificativa_origem: f.justificativa_origem ?? null,
+            justificativa_abonada: f.justificativa_abonada ?? null,
+          })
+        }
       })
       setFrequencias(map)
+      setMetaJustificativas(meta)
     } catch {
       if (requestRef.current === requestId) {
         setErro(true)
@@ -86,10 +140,29 @@ export default function FrequenciaPorDia({ turmaId, alunos, readOnly = false, an
     } finally {
       if (requestRef.current === requestId) setLoading(false)
     }
-  }, [turmaId, ano, mes, pessoaId, schoolId])
+  }, [turmaId, ano, mes, pessoaId, schoolId, permissoesResolvidas])
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { carregar() }, [carregar])
+
+  const aplicarResultadoJustificativa = useCallback(
+    (chave: string, resultado: { status: FrequenciaDia['status']; meta: JustificativaRegistroMeta | null }) => {
+      setFrequencias(prev => {
+        const next = new Map(prev)
+        if (resultado.status) next.set(chave, resultado.status)
+        else next.delete(chave)
+        return next
+      })
+      setMetaJustificativas(prev => {
+        const next = new Map(prev)
+        if (resultado.meta) next.set(chave, resultado.meta)
+        else next.delete(chave)
+        return next
+      })
+      onFrequenciaChangeRef.current?.()
+    },
+    []
+  )
 
   const dias = useMemo(() => resultado?.dias ?? [], [resultado])
   const datas = useMemo(() => resultado?.datas ?? [], [resultado])
@@ -113,30 +186,117 @@ export default function FrequenciaPorDia({ turmaId, alunos, readOnly = false, an
     return [...datasComRegistro].filter(data => !datasSet.has(data)).sort()
   }, [datas, datasComRegistro])
 
-  const handleRegistrar = async (alunoId: string, dia: number, status: FrequenciaDia['status'] | null) => {
+  const pessoaIdRef = useRef(pessoaId)
+  const alunosRef = useRef(alunos)
+  const onFrequenciaChangeRef = useRef(onFrequenciaChange)
+
+  useEffect(() => {
+    alunosRef.current = alunos
+  }, [alunos])
+
+  useEffect(() => {
+    pessoaIdRef.current = pessoaId
+  }, [pessoaId])
+
+  useEffect(() => {
+    onFrequenciaChangeRef.current = onFrequenciaChange
+  }, [onFrequenciaChange])
+
+  if (!filaRef.current) {
+    filaRef.current = criarFilaSalvamento<FrequenciaDia['status'] | null>(
+      async (chave, status) => {
+        const separador = chave.lastIndexOf('_')
+        const alunoId = chave.slice(0, separador)
+        const dia = chave.slice(separador + 1)
+        const diaStr = `${anoRef.current}-${String(mesRef.current).padStart(2, '0')}-${String(dia).padStart(2, '0')}`
+        try {
+          const resposta = await registrarFrequenciaDia(
+            schoolIdRef.current,
+            turmaIdRef.current,
+            alunoId,
+            diaStr,
+            status,
+            pessoaIdRef.current
+          )
+          if (!resposta.success) {
+            return {
+              ok: false,
+              erro: resposta.error || 'Erro ao registrar frequência',
+              extra: (resposta as { bloqueados?: ItemFrequenciaBloqueado[] }).bloqueados || [],
+            }
+          }
+          return { ok: true, valor: status }
+        } catch {
+          return { ok: false, erro: 'Erro ao registrar frequência' }
+        }
+      },
+      (chave, _geracao, resultado) => {
+        setSalvando(prev => {
+          const next = new Set(prev)
+          next.delete(chave)
+          return next
+        })
+        resultadoOkRef.current.set(chave, resultado.ok)
+        if (!resultado.ok) {
+          const anteriores = statusAnteriorRef.current.get(chave) ?? null
+          setFrequencias(prev => {
+            const next = new Map(prev)
+            if (anteriores) next.set(chave, anteriores)
+            else next.delete(chave)
+            return next
+          })
+          const metaAnterior = metaAnteriorRef.current.get(chave) ?? null
+          setMetaJustificativas(prev => {
+            const next = new Map(prev)
+            if (metaAnterior) next.set(chave, metaAnterior)
+            else next.delete(chave)
+            return next
+          })
+          const itens = ((resultado.extra as ItemFrequenciaBloqueado[]) || []).map(item => ({
+            ...item,
+            aluno_nome: alunosRef.current.find(a => a.id === item.aluno_id)?.nome_completo,
+          }))
+          if (itens.length > 0) setBloqueados(itens)
+          toast.error(resultado.erro)
+          return
+        }
+        onFrequenciaChangeRef.current?.()
+      }
+    )
+  }
+
+  const aplicarOtimista = (
+    key: string,
+    status: FrequenciaDia['status'] | null,
+    anterior: FrequenciaDia['status'] | null
+  ) => {
+    statusAnteriorRef.current.set(key, anterior)
+    setFrequencias(prev => {
+      const next = new Map(prev)
+      if (status) next.set(key, status)
+      else next.delete(key)
+      return next
+    })
+    setSalvando(prev => new Set(prev).add(key))
+    filaRef.current?.agendar(key, status)
+  }
+
+  const handleRegistrar = (alunoId: string, dia: number, status: FrequenciaDia['status'] | null) => {
     if (readOnly) return
     const key = `${alunoId}_${dia}`
-    const savingKey = `${key}_${status}`
-    setSalvando(prev => new Set(prev).add(savingKey))
+    const anterior = frequencias.get(key) ?? null
+    if (anterior === status) return
     setPopoverOpen(null)
-
-    try {
-      const diaStr = `${ano}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`
-      await registrarFrequenciaDia(schoolId, turmaId, alunoId, diaStr, status, pessoaId)
-      setFrequencias(prev => {
-        const next = new Map(prev)
-        if (status) { next.set(key, status) }
-        else { next.delete(key) }
-        return next
-      })
-      onFrequenciaChange?.()
-    } catch {
-      toast.error('Erro ao registrar frequência')
-    } finally {
-      setSalvando(prev => {
-        const next = new Set(prev)
-        next.delete(savingKey)
-        return next
+    aplicarOtimista(key, status, anterior)
+    metaAnteriorRef.current.set(key, metaJustificativas.get(key) ?? null)
+    setMetaJustificativas(prev => {
+      const next = new Map(prev)
+      next.delete(key)
+      return next
+    })
+    if (status === 'FJ') {
+      void filaRef.current?.flush(key).then(() => {
+        if (resultadoOkRef.current.get(key)) setJustificativaAlvo({ alunoId, dia })
       })
     }
   }
@@ -151,25 +311,42 @@ export default function FrequenciaPorDia({ turmaId, alunos, readOnly = false, an
     })
     if (alunosValidos.length === 0) { toast.info('Nenhum aluno ativo nesta data'); return }
 
+    // Garante que escritas individuais pendentes não sobrescrevam o lote.
+    await Promise.all(alunosValidos.map(aluno => filaRef.current?.flush(`${aluno.id}_${dia}`)))
+
     try {
       const result = await registrarFrequenciaDiaLote(
         schoolId, turmaId,
         alunosValidos.map(a => a.id), diaStr, status, pessoaId
       )
+      const itensBloqueados = ((result as { bloqueados?: ItemFrequenciaBloqueado[] }).bloqueados || []).map(
+        item => ({ ...item, aluno_nome: alunos.find(a => a.id === item.aluno_id)?.nome_completo })
+      )
+      if (itensBloqueados.length > 0) setBloqueados(itensBloqueados)
       if (!result.success) {
         toast.error(result.error || 'Erro ao marcar frequência')
         return
       }
+      const aplicados = alunosValidos.filter(
+        aluno => !itensBloqueados.some(item => item.aluno_id === aluno.id)
+      )
       setFrequencias(prev => {
         const next = new Map(prev)
-        alunosValidos.forEach(aluno => {
+        aplicados.forEach(aluno => {
           const key = `${aluno.id}_${dia}`
           if (status) { next.set(key, status) }
           else { next.delete(key) }
         })
         return next
       })
-      toast.success(status === 'P' ? 'Todos presentes' : status === 'F' ? 'Todos ausentes' : 'Registros removidos')
+      setMetaJustificativas(prev => {
+        const next = new Map(prev)
+        aplicados.forEach(aluno => next.delete(`${aluno.id}_${dia}`))
+        return next
+      })
+      if (itensBloqueados.length === 0) {
+        toast.success(status === 'P' ? 'Todos presentes' : status === 'F' ? 'Todos ausentes' : 'Registros removidos')
+      }
       onFrequenciaChange?.()
     } catch {
       toast.error('Erro ao marcar frequência')
@@ -179,6 +356,18 @@ export default function FrequenciaPorDia({ turmaId, alunos, readOnly = false, an
   const nomeDiaSemana = (dia: number) => {
     const d = new Date(ano, mes - 1, dia)
     return d.toLocaleDateString('pt-BR', { weekday: 'short' }).slice(0, 3).toUpperCase()
+  }
+
+  const tituloCelula = (status: FrequenciaDia['status'], meta?: JustificativaRegistroMeta) => {
+    if (status === 'FJ') {
+      if (meta?.justificativa_origem === 'coordenacao' || meta?.justificativa_origem === 'secretaria') {
+        return 'Justificada pela coordenação/secretaria'
+      }
+      if (!meta?.justificativa_id) return 'Justificativa pendente'
+      const descricao = `${meta.justificativa_descricao || 'Justificativa'}${meta.justificativa_inativa ? ' (inativa)' : ''}`
+      return `${descricao} — ${meta.justificativa_abonada ? 'Abonada' : 'Não abonada'}`
+    }
+    return status ? 'Clique para alterar' : 'Clique para registrar'
   }
 
   const alunosVisiveis = alunos.filter(a => !a.data_saida)
@@ -229,12 +418,19 @@ export default function FrequenciaPorDia({ turmaId, alunos, readOnly = false, an
     ? alunosVisiveis.map(aluno => {
         const diaStr = diaStrDe(diaSel)
         const motivo = periodoAlunoDia(aluno, diaStr)
+        const meta = metaJustificativas.get(`${aluno.id}_${diaSel}`)
         return {
           id: aluno.id,
           nome: aluno.nome_completo,
           status: frequencias.get(`${aluno.id}_${diaSel}`) || null,
           disabled: readOnly || diaStr > hojeStr || motivo !== null,
           disabledReason: motivo || (diaStr > hojeStr ? 'Data futura' : undefined),
+          justificativa: {
+            pendente: !meta?.justificativa_id,
+            descricao: meta?.justificativa_descricao ?? null,
+            bloqueada:
+              meta?.justificativa_origem === 'coordenacao' || meta?.justificativa_origem === 'secretaria',
+          },
         }
       })
     : []
@@ -394,6 +590,10 @@ export default function FrequenciaPorDia({ turmaId, alunos, readOnly = false, an
               <span className="flex h-4 w-4 items-center justify-center rounded-sm bg-warning"><AlertTriangle className="h-2.5 w-2.5 text-white" /></span>
               Justificado
             </span>
+            <span className="flex items-center gap-1.5">
+              <span className="flex h-4 w-4 items-center justify-center rounded-sm border border-warning text-warning"><AlertTriangle className="h-2.5 w-2.5" /></span>
+              Justificado (pendente)
+            </span>
             <span className="hidden sm:block text-muted-foreground/40">|</span>
             <span className="flex items-center gap-1.5 rounded-md bg-primary/10 text-primary font-medium px-2.5 py-1">
               <Info className="h-3.5 w-3.5" />
@@ -481,7 +681,9 @@ export default function FrequenciaPorDia({ turmaId, alunos, readOnly = false, an
                     {dias.map(dia => {
                       const key = `${aluno.id}_${dia}`
                       const status = frequencias.get(key) || null
-                      const isSaving = salvando.has(`${key}_P`) || salvando.has(`${key}_F`) || salvando.has(`${key}_FJ`)
+                      const meta = metaJustificativas.get(key)
+                      const pendente = status === 'FJ' && !meta?.justificativa_id
+                      const isSaving = salvando.has(key)
                       const diaStr = `${ano}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`
                       const isFuture = diaStr > hojeStr
                       const isBeforeMatricula = aluno.data_matricula ? diaStr < aluno.data_matricula : false
@@ -496,11 +698,14 @@ export default function FrequenciaPorDia({ turmaId, alunos, readOnly = false, an
                           isOutsidePeriod && "opacity-30"
                         )}>
                           {disabled || isOutsidePeriod ? (
-                            <div className={cn(
-                              "h-8 w-8 rounded-md mx-auto flex items-center justify-center",
-                              isFuture && "border border-dashed border-muted-foreground/20 bg-transparent",
-                              isOutsidePeriod && "bg-transparent"
-                            )}>
+                            <div
+                              title={tituloCelula(status, meta)}
+                              className={cn(
+                                "h-8 w-8 rounded-md mx-auto flex items-center justify-center",
+                                isFuture && "border border-dashed border-muted-foreground/20 bg-transparent",
+                                isOutsidePeriod && "bg-transparent"
+                              )}
+                            >
                               {status === 'P' && <Check className="h-3.5 w-3.5 text-success" />}
                               {status === 'F' && <X className="h-3.5 w-3.5 text-destructive" />}
                               {status === 'FJ' && <AlertTriangle className="h-3.5 w-3.5 text-warning" />}
@@ -516,11 +721,13 @@ export default function FrequenciaPorDia({ turmaId, alunos, readOnly = false, an
                                     !status && "border border-dashed border-muted-foreground/30 bg-transparent hover:border-primary/50 hover:bg-primary/5",
                                     status === 'P' && "bg-success text-white shadow-xs",
                                     status === 'F' && "bg-destructive text-white shadow-xs",
-                                    status === 'FJ' && "bg-warning text-white shadow-xs",
+                                    status === 'FJ' && (pendente
+                                      ? "border border-warning bg-warning/15 text-warning"
+                                      : "bg-warning text-white shadow-xs"),
                                     isSaving && "opacity-50 animate-pulse",
                                     !disabled && "cursor-pointer"
                                   )}
-                                  title={status ? 'Clique para alterar' : 'Clique para registrar'}
+                                  title={tituloCelula(status, meta)}
                                 >
                                   {status === 'P' && <Check className="h-4 w-4" />}
                                   {status === 'F' && <X className="h-4 w-4" />}
@@ -552,6 +759,24 @@ export default function FrequenciaPorDia({ turmaId, alunos, readOnly = false, an
                                       </button>
                                     )
                                   })}
+                                  {status === 'FJ' && (
+                                    <>
+                                      <div className="my-1 border-t border-border" />
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setPopoverOpen(null)
+                                          setJustificativaAlvo({ alunoId: aluno.id, dia })
+                                        }}
+                                        className="flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] font-medium transition-colors w-full text-left text-foreground hover:bg-muted"
+                                      >
+                                        <span className="flex h-5 w-5 items-center justify-center rounded-sm border border-warning/40 text-warning">
+                                          <FileText className="h-3 w-3" />
+                                        </span>
+                                        Informar justificativa
+                                      </button>
+                                    </>
+                                  )}
                                 </div>
                               </PopoverContent>
                             </Popover>
@@ -609,6 +834,7 @@ export default function FrequenciaPorDia({ turmaId, alunos, readOnly = false, an
                 <ListaPresencaMobile
                   alunos={mobileRows}
                   onChange={(alunoId, status) => handleRegistrar(alunoId, diaSel, status)}
+                  onJustificar={(alunoId) => setJustificativaAlvo({ alunoId, dia: diaSel })}
                   emptyMessage="Nenhum aluno ativo nesta turma."
                 />
               </>
@@ -616,6 +842,40 @@ export default function FrequenciaPorDia({ turmaId, alunos, readOnly = false, an
           </div>
         </>
       )}
+
+      <JustificativaDialog
+        open={!!justificativaAlvo}
+        onOpenChange={(open) => !open && setJustificativaAlvo(null)}
+        turmaId={turmaId}
+        alunoId={justificativaAlvo?.alunoId || ''}
+        alunoNome={alunos.find(a => a.id === justificativaAlvo?.alunoId)?.nome_completo}
+        tipo="dia"
+        diaLetivo={justificativaAlvo ? diaStrDe(justificativaAlvo.dia) : undefined}
+        status={
+          justificativaAlvo
+            ? frequencias.get(`${justificativaAlvo.alunoId}_${justificativaAlvo.dia}`) ?? null
+            : null
+        }
+        meta={
+          justificativaAlvo
+            ? metaJustificativas.get(`${justificativaAlvo.alunoId}_${justificativaAlvo.dia}`)
+            : null
+        }
+        justificativas={justificativasAtivas}
+        pessoaId={pessoaId}
+        onSaved={(resultado) =>
+          aplicarResultadoJustificativa(
+            justificativaAlvo ? `${justificativaAlvo.alunoId}_${justificativaAlvo.dia}` : '',
+            resultado
+          )
+        }
+      />
+
+      <FrequenciaBloqueadaDialog
+        open={bloqueados.length > 0}
+        onOpenChange={(open) => !open && setBloqueados([])}
+        bloqueados={bloqueados}
+      />
     </div>
   )
 }

@@ -16,6 +16,7 @@ import {
   listarDiasLetivosDoMes,
   type EventoDia,
 } from '@/lib/calendario-utils'
+import { classificarRegistroFrequencia } from '@/lib/frequencia-regras'
 
 const supabase = getSupabaseAdmin()
 
@@ -555,6 +556,15 @@ export type FrequenciaDia = {
   aluno_id: string
   dia_letivo: string
   status: 'P' | 'F' | 'FJ' | null
+  justificativa_id?: string | null
+  justificativa_descricao?: string | null
+  justificativa_inativa?: boolean
+  justificativa_observacao?: string | null
+  justificativa_origem?: 'professor' | 'coordenacao' | 'secretaria' | null
+  justificativa_abonada?: boolean | null
+  justificativa_periodo_id?: string | null
+  pendente?: boolean
+  bloqueada?: boolean
 }
 
 export async function registrarFrequenciaDia(
@@ -578,21 +588,75 @@ export async function registrarFrequenciaDia(
     return { success: false, error: 'A turma está fechada. Não é possível registrar frequência.' }
   }
 
-  if (status) {
-    const { data: existing } = await supabase
-      .from('academico_frequencias_dia')
-      .select('id')
-      .eq('turma_id', turmaId)
-      .eq('aluno_id', alunoId)
-      .eq('dia_letivo', diaLetivo)
-      .maybeSingle()
+  const { data: existing } = await supabase
+    .from('academico_frequencias_dia')
+    .select('id, status, justificativa_id, justificativa_origem, justificativa_periodo_id, snapshot_anterior')
+    .eq('turma_id', turmaId)
+    .eq('aluno_id', alunoId)
+    .eq('dia_letivo', diaLetivo)
+    .maybeSingle()
 
+  if (existing && (existing.justificativa_origem === 'coordenacao' || existing.justificativa_origem === 'secretaria')) {
+    return {
+      success: false,
+      error: 'Justificada pela coordenação/secretaria. Procure a coordenação para ajustar.',
+      bloqueados: [{ tipo: 'dia' as const, data: diaLetivo, aluno_id: alunoId }],
+    }
+  }
+
+  if (status === 'FJ') {
+    if (existing) {
+      const manter = existing.status === 'FJ'
+      const { error } = await supabase
+        .from('academico_frequencias_dia')
+        .update({
+          status: 'FJ',
+          snapshot_anterior: manter ? existing.snapshot_anterior : { status: existing.status },
+          updated_by: pessoaId,
+          ...(manter
+            ? {}
+            : {
+                justificativa_id: null,
+                justificativa_observacao: null,
+                justificativa_origem: null,
+                justificativa_abonada: null,
+                justificativa_periodo_id: null,
+              }),
+        })
+        .eq('id', existing.id)
+
+      if (error) throw error
+    } else {
+      const { error } = await supabase
+        .from('academico_frequencias_dia')
+        .insert({
+          school_id: schoolId,
+          turma_id: turmaId,
+          aluno_id: alunoId,
+          dia_letivo: diaLetivo,
+          status,
+          snapshot_anterior: {},
+          created_by: pessoaId,
+          updated_by: pessoaId,
+        })
+
+      if (error) throw error
+    }
+  } else if (status) {
     if (existing) {
       const { error } = await supabase
         .from('academico_frequencias_dia')
-        .update({ status, updated_by: pessoaId })
+        .update({
+          status,
+          justificativa_id: null,
+          justificativa_observacao: null,
+          justificativa_origem: null,
+          justificativa_abonada: null,
+          justificativa_periodo_id: null,
+          snapshot_anterior: null,
+          updated_by: pessoaId,
+        })
         .eq('id', existing.id)
-
       if (error) throw error
     } else {
       const { error } = await supabase
@@ -606,16 +670,10 @@ export async function registrarFrequenciaDia(
           created_by: pessoaId,
           updated_by: pessoaId,
         })
-
       if (error) throw error
     }
-  } else {
-    await supabase
-      .from('academico_frequencias_dia')
-      .delete()
-      .eq('turma_id', turmaId)
-      .eq('aluno_id', alunoId)
-      .eq('dia_letivo', diaLetivo)
+  } else if (existing) {
+    await supabase.from('academico_frequencias_dia').delete().eq('id', existing.id)
   }
 
   await registrarFrequenciaAgg(pessoaId, 'academico_frequencias_dia', turmaId, {
@@ -636,10 +694,10 @@ export async function registrarFrequenciaDiaLote(
   pessoaId: string | null
 ) {
   try {
-    if (alunoIds.length === 0) return { success: true, quantidade: 0 }
+    if (alunoIds.length === 0) return { success: true, quantidade: 0, bloqueados: [] }
 
     if (diaLetivo > new Date().toISOString().split('T')[0]) {
-      return { success: false, error: 'Não é permitido registrar frequência em data futura' }
+      return { success: false, error: 'Não é permitido registrar frequência em data futura', bloqueados: [] }
     }
 
     if (pessoaId) {
@@ -648,16 +706,79 @@ export async function registrarFrequenciaDiaLote(
     }
 
     if (await verificarTurmaFechada(turmaId)) {
-      return { success: false, error: 'A turma está fechada. Não é possível registrar frequência.' }
+      return { success: false, error: 'A turma está fechada. Não é possível registrar frequência.', bloqueados: [] }
     }
 
-    if (status) {
-      const linhas = alunoIds.map(alunoId => ({
+    const { data: existentes } = await supabase
+      .from('academico_frequencias_dia')
+      .select('id, aluno_id, status, justificativa_id, justificativa_observacao, justificativa_origem, justificativa_abonada, justificativa_periodo_id, snapshot_anterior')
+      .eq('turma_id', turmaId)
+      .in('aluno_id', alunoIds)
+      .eq('dia_letivo', diaLetivo)
+
+    const mapa = new Map((existentes || []).map(e => [e.aluno_id, e]))
+    const bloqueados = (existentes || [])
+      .filter(e => e.justificativa_origem === 'coordenacao' || e.justificativa_origem === 'secretaria')
+      .map(e => ({ tipo: 'dia' as const, data: diaLetivo, aluno_id: e.aluno_id }))
+
+    const permitidos = alunoIds.filter(id => !bloqueados.some(b => b.aluno_id === id))
+    if (permitidos.length === 0) return { success: true, quantidade: 0, bloqueados }
+
+    if (status === 'FJ') {
+      const linhas = permitidos.map(alunoId => {
+        const existente = mapa.get(alunoId)
+        if (existente && existente.status === 'FJ') {
+          return {
+            school_id: schoolId,
+            turma_id: turmaId,
+            aluno_id: alunoId,
+            dia_letivo: diaLetivo,
+            status,
+            justificativa_id: existente.justificativa_id,
+            justificativa_observacao: existente.justificativa_observacao,
+            justificativa_origem: existente.justificativa_origem,
+            justificativa_abonada: existente.justificativa_abonada,
+            justificativa_periodo_id: existente.justificativa_periodo_id,
+            snapshot_anterior: existente.snapshot_anterior,
+            created_by: pessoaId,
+            updated_by: pessoaId,
+          }
+        }
+        return {
+          school_id: schoolId,
+          turma_id: turmaId,
+          aluno_id: alunoId,
+          dia_letivo: diaLetivo,
+          status,
+          justificativa_id: null,
+          justificativa_observacao: null,
+          justificativa_origem: null,
+          justificativa_abonada: null,
+          justificativa_periodo_id: null,
+          snapshot_anterior: existente ? { status: existente.status } : {},
+          created_by: pessoaId,
+          updated_by: pessoaId,
+        }
+      })
+
+      const { error } = await supabase
+        .from('academico_frequencias_dia')
+        .upsert(linhas, { onConflict: 'turma_id,aluno_id,dia_letivo' })
+
+      if (error) return { success: false, error: error.message, bloqueados }
+    } else if (status) {
+      const linhas = permitidos.map(alunoId => ({
         school_id: schoolId,
         turma_id: turmaId,
         aluno_id: alunoId,
         dia_letivo: diaLetivo,
         status,
+        justificativa_id: null,
+        justificativa_observacao: null,
+        justificativa_origem: null,
+        justificativa_abonada: null,
+        justificativa_periodo_id: null,
+        snapshot_anterior: null,
         created_by: pessoaId,
         updated_by: pessoaId,
       }))
@@ -666,27 +787,47 @@ export async function registrarFrequenciaDiaLote(
         .from('academico_frequencias_dia')
         .upsert(linhas, { onConflict: 'turma_id,aluno_id,dia_letivo' })
 
-      if (error) return { success: false, error: error.message }
+      if (error) return { success: false, error: error.message, bloqueados }
     } else {
       const { error } = await supabase
         .from('academico_frequencias_dia')
         .delete()
         .eq('turma_id', turmaId)
-        .in('aluno_id', alunoIds)
+        .in('aluno_id', permitidos)
         .eq('dia_letivo', diaLetivo)
 
-      if (error) return { success: false, error: error.message }
+      if (error) return { success: false, error: error.message, bloqueados }
     }
 
     await registrarFrequenciaAgg(pessoaId, 'academico_frequencias_dia', turmaId, {
       turma_id: turmaId,
       periodo: diaLetivo,
-      quantidade: alunoIds.length,
+      quantidade: permitidos.length,
     })
 
-    return { success: true, quantidade: alunoIds.length }
+    return { success: true, quantidade: permitidos.length, bloqueados }
   } catch (e: any) {
-    return { success: false, error: e?.message || 'Erro interno' }
+    return { success: false, error: e?.message || 'Erro interno', bloqueados: [] }
+  }
+}
+
+const COLUNAS_JUSTIFICATIVA =
+  'justificativa_id, justificativa_observacao, justificativa_origem, justificativa_abonada, justificativa_periodo_id, academico_justificativas_falta(descricao, ativo)'
+
+function mapearJustificativa(row: Record<string, unknown>) {
+  const just = row.academico_justificativas_falta as { descricao?: string; ativo?: boolean } | null
+  const status = row.status as 'P' | 'F' | 'FJ' | null
+  const origem = (row.justificativa_origem as 'professor' | 'coordenacao' | 'secretaria' | null) ?? null
+  return {
+    justificativa_id: (row.justificativa_id as string | null) ?? null,
+    justificativa_descricao: just?.descricao ?? null,
+    justificativa_inativa: just ? just.ativo === false : false,
+    justificativa_observacao: (row.justificativa_observacao as string | null) ?? null,
+    justificativa_origem: origem,
+    justificativa_abonada: (row.justificativa_abonada as boolean | null) ?? null,
+    justificativa_periodo_id: (row.justificativa_periodo_id as string | null) ?? null,
+    pendente: status === 'FJ' && !row.justificativa_id,
+    bloqueada: origem === 'coordenacao' || origem === 'secretaria',
   }
 }
 
@@ -698,13 +839,19 @@ export async function listarFrequenciasDia(turmaId: string, ano: number, mes: nu
 
   const { data, error } = await supabase
     .from('academico_frequencias_dia')
-    .select('id, aluno_id, dia_letivo, status')
+    .select(`id, aluno_id, dia_letivo, status, ${COLUNAS_JUSTIFICATIVA}`)
     .eq('turma_id', turmaId)
     .gte('dia_letivo', primeiroDia)
     .lte('dia_letivo', ultimoDia)
 
   if (error) throw error
-  return (data || []) as FrequenciaDia[]
+  return (data || []).map((row) => ({
+    id: row.id,
+    aluno_id: row.aluno_id,
+    dia_letivo: row.dia_letivo,
+    status: row.status as 'P' | 'F' | 'FJ' | null,
+    ...mapearJustificativa(row as unknown as Record<string, unknown>),
+  })) as FrequenciaDia[]
 }
 
 export async function getMetodoAvaliacaoDaTurma(turmaId: string) {
@@ -977,6 +1124,15 @@ export type FrequenciaAula = {
   aluno_id: string
   data_aula: string
   status: 'P' | 'F' | 'FJ' | null
+  justificativa_id?: string | null
+  justificativa_descricao?: string | null
+  justificativa_inativa?: boolean
+  justificativa_observacao?: string | null
+  justificativa_origem?: 'professor' | 'coordenacao' | 'secretaria' | null
+  justificativa_abonada?: boolean | null
+  justificativa_periodo_id?: string | null
+  pendente?: boolean
+  bloqueada?: boolean
 }
 
 export async function registrarFrequenciaAula(
@@ -1008,19 +1164,74 @@ export async function registrarFrequenciaAula(
     }
     const disciplinaId = resolvido.disciplinaId
 
-    if (status) {
-      const { data: existing } = await supabase
-        .from('academico_frequencias_aula')
-        .select('id')
-        .eq('horario_id', horarioId)
-        .eq('aluno_id', alunoId)
-        .eq('data_aula', dataAula)
-        .maybeSingle()
+    const { data: existing } = await supabase
+      .from('academico_frequencias_aula')
+      .select('id, status, justificativa_id, justificativa_origem, justificativa_periodo_id, snapshot_anterior')
+      .eq('horario_id', horarioId)
+      .eq('aluno_id', alunoId)
+      .eq('data_aula', dataAula)
+      .maybeSingle()
 
+    if (existing && (existing.justificativa_origem === 'coordenacao' || existing.justificativa_origem === 'secretaria')) {
+      return {
+        success: false,
+        error: 'Justificada pela coordenação/secretaria. Procure a coordenação para ajustar.',
+        bloqueados: [{ tipo: 'aula' as const, horario_id: horarioId, data: dataAula, aluno_id: alunoId }],
+      }
+    }
+
+    if (status === 'FJ') {
+      if (existing) {
+        const manter = existing.status === 'FJ'
+        const { error } = await supabase
+          .from('academico_frequencias_aula')
+          .update({
+            status: 'FJ',
+            snapshot_anterior: manter ? existing.snapshot_anterior : { status: existing.status },
+            updated_by: pessoaId,
+            ...(manter
+              ? {}
+              : {
+                  justificativa_id: null,
+                  justificativa_observacao: null,
+                  justificativa_origem: null,
+                  justificativa_abonada: null,
+                  justificativa_periodo_id: null,
+                }),
+          })
+          .eq('id', existing.id)
+        if (error) return { success: false, error: error.message }
+      } else {
+        const { error } = await supabase
+          .from('academico_frequencias_aula')
+          .insert({
+            school_id: schoolId,
+            turma_id: turmaId,
+            horario_id: horarioId,
+            aluno_id: alunoId,
+            disciplina_id: disciplinaId,
+            data_aula: dataAula,
+            status,
+            snapshot_anterior: {},
+            created_by: pessoaId,
+            updated_by: pessoaId,
+          })
+        if (error) return { success: false, error: error.message }
+      }
+    } else if (status) {
       if (existing) {
         const { error } = await supabase
           .from('academico_frequencias_aula')
-          .update({ status, updated_by: pessoaId })
+          .update({
+            status,
+            justificativa_id: null,
+            justificativa_observacao: null,
+            justificativa_origem: null,
+            justificativa_abonada: null,
+            justificativa_periodo_id: null,
+            snapshot_anterior: null,
+            updated_by: pessoaId,
+          })
           .eq('id', existing.id)
         if (error) return { success: false, error: error.message }
       } else {
@@ -1039,13 +1250,8 @@ export async function registrarFrequenciaAula(
           })
         if (error) return { success: false, error: error.message }
       }
-    } else {
-      const { error } = await supabase
-        .from('academico_frequencias_aula')
-        .delete()
-        .eq('horario_id', horarioId)
-        .eq('aluno_id', alunoId)
-        .eq('data_aula', dataAula)
+    } else if (existing) {
+      const { error } = await supabase.from('academico_frequencias_aula').delete().eq('id', existing.id)
       if (error) return { success: false, error: error.message }
     }
 
@@ -1071,10 +1277,10 @@ export async function registrarFrequenciaAulaLote(
   pessoaId: string | null
 ) {
   try {
-    if (alunoIds.length === 0) return { success: true, quantidade: 0 }
+    if (alunoIds.length === 0) return { success: true, quantidade: 0, bloqueados: [] }
 
     if (dataAula > new Date().toISOString().split('T')[0]) {
-      return { success: false, error: 'Não é permitido registrar frequência em data futura' }
+      return { success: false, error: 'Não é permitido registrar frequência em data futura', bloqueados: [] }
     }
 
     if (pessoaId) {
@@ -1083,16 +1289,78 @@ export async function registrarFrequenciaAulaLote(
     }
 
     if (await verificarTurmaFechada(turmaId)) {
-      return { success: false, error: 'A turma está fechada. Não é possível registrar frequência.' }
+      return { success: false, error: 'A turma está fechada. Não é possível registrar frequência.', bloqueados: [] }
     }
 
-    if (status) {
-      const resolvido = await resolverDisciplinaDoHorario(turmaId, horarioId)
-      if ('error' in resolvido) {
-        return { success: false, error: resolvido.error }
-      }
+    const resolvido = await resolverDisciplinaDoHorario(turmaId, horarioId)
+    if ('error' in resolvido) {
+      return { success: false, error: resolvido.error, bloqueados: [] }
+    }
 
-      const linhas = alunoIds.map(alunoId => ({
+    const { data: existentes } = await supabase
+      .from('academico_frequencias_aula')
+      .select('id, aluno_id, status, justificativa_id, justificativa_observacao, justificativa_origem, justificativa_abonada, justificativa_periodo_id, snapshot_anterior')
+      .eq('horario_id', horarioId)
+      .in('aluno_id', alunoIds)
+      .eq('data_aula', dataAula)
+
+    const mapa = new Map((existentes || []).map(e => [e.aluno_id, e]))
+    const bloqueados = (existentes || [])
+      .filter(e => e.justificativa_origem === 'coordenacao' || e.justificativa_origem === 'secretaria')
+      .map(e => ({ tipo: 'aula' as const, horario_id: horarioId, data: dataAula, aluno_id: e.aluno_id }))
+
+    const permitidos = alunoIds.filter(id => !bloqueados.some(b => b.aluno_id === id))
+    if (permitidos.length === 0) return { success: true, quantidade: 0, bloqueados }
+
+    if (status === 'FJ') {
+      const linhas = permitidos.map(alunoId => {
+        const existente = mapa.get(alunoId)
+        const base = {
+          school_id: schoolId,
+          turma_id: turmaId,
+          horario_id: horarioId,
+          aluno_id: alunoId,
+          disciplina_id: resolvido.disciplinaId,
+          data_aula: dataAula,
+          status,
+          created_by: pessoaId,
+          updated_by: pessoaId,
+        }
+        if (existente && existente.status === 'FJ') {
+          return {
+            ...base,
+            justificativa_id: existente.justificativa_id,
+            justificativa_observacao: existente.justificativa_observacao,
+            justificativa_origem: existente.justificativa_origem,
+            justificativa_abonada: existente.justificativa_abonada,
+            justificativa_periodo_id: existente.justificativa_periodo_id,
+            snapshot_anterior: existente.snapshot_anterior,
+          }
+        }
+        return {
+          ...base,
+          justificativa_id: null,
+          justificativa_observacao: null,
+          justificativa_origem: null,
+          justificativa_abonada: null,
+          justificativa_periodo_id: null,
+          snapshot_anterior: existente ? { status: existente.status } : {},
+        }
+      })
+
+      const { error } = await supabase
+        .from('academico_frequencias_aula')
+        .upsert(linhas, { onConflict: 'horario_id,aluno_id,data_aula' })
+
+      if (error) return { success: false, error: error.message, bloqueados }
+
+      await registrarFrequenciaAgg(pessoaId, 'academico_frequencias_aula', turmaId, {
+        turma_id: turmaId,
+        periodo: dataAula,
+        quantidade: permitidos.length,
+      }, resolvido.disciplinaId)
+    } else if (status) {
+      const linhas = permitidos.map(alunoId => ({
         school_id: schoolId,
         turma_id: turmaId,
         horario_id: horarioId,
@@ -1100,6 +1368,12 @@ export async function registrarFrequenciaAulaLote(
         disciplina_id: resolvido.disciplinaId,
         data_aula: dataAula,
         status,
+        justificativa_id: null,
+        justificativa_observacao: null,
+        justificativa_origem: null,
+        justificativa_abonada: null,
+        justificativa_periodo_id: null,
+        snapshot_anterior: null,
         created_by: pessoaId,
         updated_by: pessoaId,
       }))
@@ -1108,33 +1382,33 @@ export async function registrarFrequenciaAulaLote(
         .from('academico_frequencias_aula')
         .upsert(linhas, { onConflict: 'horario_id,aluno_id,data_aula' })
 
-      if (error) return { success: false, error: error.message }
+      if (error) return { success: false, error: error.message, bloqueados }
 
       await registrarFrequenciaAgg(pessoaId, 'academico_frequencias_aula', turmaId, {
         turma_id: turmaId,
         periodo: dataAula,
-        quantidade: alunoIds.length,
+        quantidade: permitidos.length,
       }, resolvido.disciplinaId)
     } else {
       const { error } = await supabase
         .from('academico_frequencias_aula')
         .delete()
         .eq('horario_id', horarioId)
-        .in('aluno_id', alunoIds)
+        .in('aluno_id', permitidos)
         .eq('data_aula', dataAula)
 
-      if (error) return { success: false, error: error.message }
+      if (error) return { success: false, error: error.message, bloqueados }
 
       await registrarFrequenciaAgg(pessoaId, 'academico_frequencias_aula', turmaId, {
         turma_id: turmaId,
         periodo: dataAula,
-        quantidade: alunoIds.length,
+        quantidade: permitidos.length,
       })
     }
 
-    return { success: true, quantidade: alunoIds.length }
+    return { success: true, quantidade: permitidos.length, bloqueados }
   } catch (e: any) {
-    return { success: false, error: e?.message || 'Erro interno' }
+    return { success: false, error: e?.message || 'Erro interno', bloqueados: [] }
   }
 }
 
@@ -1153,16 +1427,20 @@ export async function listarFrequenciasAula(
 
   const { data, error } = await supabase
     .from('academico_frequencias_aula')
-    .select('id, horario_id, aluno_id, data_aula, status')
+    .select(`id, horario_id, aluno_id, data_aula, status, ${COLUNAS_JUSTIFICATIVA}`)
     .eq('turma_id', turmaId)
     .eq('disciplina_id', matrizDisciplinaId)
     .gte('data_aula', primeiroDia)
     .lte('data_aula', ultimoDia)
 
   if (error) throw error
-  return (data || []).map(d => ({
-    ...d,
-    status: d.status as 'P' | 'F' | 'FJ' | null,
+  return (data || []).map((row) => ({
+    id: row.id,
+    horario_id: row.horario_id,
+    aluno_id: row.aluno_id,
+    data_aula: row.data_aula,
+    status: row.status as 'P' | 'F' | 'FJ' | null,
+    ...mapearJustificativa(row as unknown as Record<string, unknown>),
   })) as FrequenciaAula[]
 }
 
@@ -1189,7 +1467,7 @@ export async function getFrequenciasAlunosTurma(
   if (criterio === 'por_aula') {
     const { data } = await supabase
       .from('academico_frequencias_aula')
-      .select('aluno_id, status')
+      .select('aluno_id, status, justificativa_abonada')
       .eq('turma_id', turmaId)
 
     return agruparFrequencia(data || [])
@@ -1197,20 +1475,24 @@ export async function getFrequenciasAlunosTurma(
 
   const { data } = await supabase
     .from('academico_frequencias_dia')
-    .select('aluno_id, status')
+    .select('aluno_id, status, justificativa_abonada')
     .eq('turma_id', turmaId)
 
   return agruparFrequencia(data || [])
 }
 
-function agruparFrequencia(registros: { aluno_id: string; status: string }[]): FrequenciaAluno[] {
+function agruparFrequencia(
+  registros: { aluno_id: string; status: string; justificativa_abonada?: boolean | null }[]
+): FrequenciaAluno[] {
   const grupos = new Map<string, { presencas: number; total: number }>()
 
   for (const r of registros) {
     if (!r.status) continue
+    const classificacao = classificarRegistroFrequencia(r.status, r.justificativa_abonada)
+    if (!classificacao.presenca && !classificacao.falta) continue
     const g = grupos.get(r.aluno_id) || { presencas: 0, total: 0 }
     g.total++
-    if (r.status === 'P' || r.status === 'FJ') g.presencas++
+    if (classificacao.presenca) g.presencas++
     grupos.set(r.aluno_id, g)
   }
 

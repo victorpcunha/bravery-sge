@@ -26,6 +26,7 @@ export type TabEntry = {
   pathname: string
   search: string
   params: TabParams
+  module: TabModuleId
   Component: ComponentType
 }
 
@@ -66,6 +67,7 @@ function createDashboardTab(): TabData {
         pathname: '/',
         search: '',
         params: {},
+        module: HOME_MODULE,
         Component: resolved.Component,
       },
     ],
@@ -76,13 +78,14 @@ function createDashboardTab(): TabData {
 function makeEntry(
   pathname: string,
   search: string,
-  resolved: { params: TabParams; Component: ComponentType }
+  resolved: { module: TabModuleId; params: TabParams; Component: ComponentType }
 ): TabEntry {
   return {
     key: `${pathname}${search}`,
     pathname,
     search,
     params: resolved.params,
+    module: resolved.module,
     Component: resolved.Component,
   }
 }

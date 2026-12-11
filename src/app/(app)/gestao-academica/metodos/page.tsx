@@ -37,6 +37,7 @@ export default function MetodosAvaliacaoPage() {
   const [statusFilter, setStatusFilter] = useState<'ativos' | 'inativos'>('ativos')
   const tabActive = useTabActive()
   const primeiroAtivo = useRef(true)
+  const jaCarregouRef = useRef(false)
 
   useEffect(() => {
     if (!authLoading && !user) router.push('/login')
@@ -50,13 +51,14 @@ export default function MetodosAvaliacaoPage() {
 
   const loadMetodos = useCallback(async () => {
     if (!effectiveSchoolId) return
-    setLoading(true)
+    if (!jaCarregouRef.current) setLoading(true)
     try {
       const data = await getMetodos(effectiveSchoolId)
       setMetodos(data)
     } catch {
       toast.error('Erro ao carregar métodos')
     } finally {
+      jaCarregouRef.current = true
       setLoading(false)
     }
   }, [effectiveSchoolId])

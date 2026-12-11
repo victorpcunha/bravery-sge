@@ -2,6 +2,7 @@
 
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoriaAgregada } from '@/lib/auditoria'
+import { classificarRegistroFrequencia } from '@/lib/frequencia-regras'
 
 const supabase = getSupabaseAdmin()
 
@@ -242,31 +243,35 @@ export async function listarAlunosAbaixoMedia(
   if (criterioFrequencia === 'por_aula') {
     const { data: freqAulas } = await supabase
       .from('academico_frequencias_aula')
-      .select('aluno_id, disciplina_id, status')
+      .select('aluno_id, disciplina_id, status, justificativa_abonada')
       .eq('turma_id', turmaId)
       .in('aluno_id', alunoIds)
       .in('disciplina_id', disciplinaIds)
     for (const f of freqAulas || []) {
       if (!f.status) continue
+      const classificacao = classificarRegistroFrequencia(f.status, f.justificativa_abonada)
+      if (!classificacao.presenca && !classificacao.falta) continue
       const key = `${f.aluno_id}|${f.disciplina_id}`
       const e = freqPorAlunoDisc.get(key) || { presencas: 0, faltas: 0, total: 0 }
       e.total++
-      if (f.status === 'P' || f.status === 'FJ') e.presencas++
-      if (f.status === 'F' || f.status === 'FJ') e.faltas++
+      if (classificacao.presenca) e.presencas++
+      if (classificacao.falta) e.faltas++
       freqPorAlunoDisc.set(key, e)
     }
   } else {
     const { data: freqDias } = await supabase
       .from('academico_frequencias_dia')
-      .select('aluno_id, status')
+      .select('aluno_id, status, justificativa_abonada')
       .eq('turma_id', turmaId)
       .in('aluno_id', alunoIds)
     for (const f of freqDias || []) {
       if (!f.status) continue
+      const classificacao = classificarRegistroFrequencia(f.status, f.justificativa_abonada)
+      if (!classificacao.presenca && !classificacao.falta) continue
       const e = freqPorAluno.get(f.aluno_id) || { presencas: 0, faltas: 0, total: 0 }
       e.total++
-      if (f.status === 'P' || f.status === 'FJ') e.presencas++
-      if (f.status === 'F' || f.status === 'FJ') e.faltas++
+      if (classificacao.presenca) e.presencas++
+      if (classificacao.falta) e.faltas++
       freqPorAluno.set(f.aluno_id, e)
     }
   }

@@ -1,9 +1,10 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
+import { useListagem } from '@/hooks/use-listagem'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -16,7 +17,7 @@ import { FilterBar, FilterField } from '@/components/layout/filter-bar'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { StatusBadge } from '@/components/feedback/status-badge'
-import { Plus, Pencil, Trash2, GraduationCap } from 'lucide-react'
+import { Plus, Pencil, Trash2, GraduationCap, AlertCircle, RefreshCcw, Loader2 } from 'lucide-react'
 import { getEtapasEnsino } from '@/lib/actions/etapas-ensino'
 import {
   getTurmas, deleteTurma, toggleTurmaAtiva,
@@ -38,8 +39,7 @@ export default function TurmasPage() {
   const { pessoaId } = usePermissoes(schoolId)
   const [anoLetivo, setAnoLetivo] = useState<{ id: string; descricao: string } | null>(null)
   const [anosLetivos, setAnosLetivos] = useState<any[]>([])
-  const [turmas, setTurmas] = useState<any[]>([])
-  const [loading, setLoading] = useState(true)
+  const [anosResolvidos, setAnosResolvidos] = useState(false)
   const [search, setSearch] = useState('')
   const [etapas, setEtapas] = useState<any[]>([])
 
@@ -51,6 +51,8 @@ export default function TurmasPage() {
   const [editId, setEditId] = useState<string | null>(null)
   const [deleteId, setDeleteId] = useState<string | null>(null)
 
+  const effectiveSchoolId = selectedSchoolId || schoolId
+
   useEffect(() => {
     if (!authLoading && !user) router.push('/login')
   }, [user, authLoading, router])
@@ -60,39 +62,48 @@ export default function TurmasPage() {
       setSelectedSchoolId(allSchools[0].id)
       return
     }
-    const effectiveSchoolId = selectedSchoolId || schoolId
-    if (!effectiveSchoolId) return
+    const escola = selectedSchoolId || schoolId
+    if (!escola) return
+    let cancelado = false
+    setAnosResolvidos(false)
     Promise.all([
-      getAnoLetivoAtivo(effectiveSchoolId),
-      getAnosLetivosAdmin(effectiveSchoolId),
+      getAnoLetivoAtivo(escola),
+      getAnosLetivosAdmin(escola),
     ]).then(async ([ano, anos]) => {
+      if (cancelado) return
       if (ano) setAnoLetivo(ano)
       setAnosLetivos(anos || [])
-      if (ano) setAnoLetivoFiltro(ano.id)
-      const etapasResult = await getEtapasEnsino(effectiveSchoolId, ano?.id)
+      const etapasResult = await getEtapasEnsino(escola, ano?.id)
+      if (cancelado) return
       setEtapas(etapasResult || [])
-    }).catch(() => {})
+      setAnosResolvidos(true)
+    }).catch(() => {
+      if (!cancelado) setAnosResolvidos(true)
+    })
+    return () => {
+      cancelado = true
+    }
   }, [schoolId, selectedSchoolId, isSuperAdmin, allSchools])
 
-  const loadTurmas = useCallback(async () => {
-    const effectiveSchoolId = selectedSchoolId || schoolId
-    if (!effectiveSchoolId) return
-    setLoading(true)
-    try {
-      const anoLetivoId = anoLetivoFiltro || anoLetivo?.id
-      const data = await getTurmas(
+  const anoEfetivo = anoLetivoFiltro || anoLetivo?.id || ''
+  const {
+    dados: turmas,
+    hasLoadedOnce,
+    refreshing,
+    erro,
+    recarregar,
+  } = useListagem<any>({
+    habilitado: Boolean(effectiveSchoolId && anosResolvidos),
+    chave: `${effectiveSchoolId ?? ''}|${anoEfetivo || 'todos'}|${tipoTurmaFiltro}|${search}`,
+    buscar: () =>
+      getTurmas(
         effectiveSchoolId,
         search || undefined,
         undefined,
-        anoLetivoId,
-        tipoTurmaFiltro || undefined,
-      )
-      setTurmas(data)
-    } catch { toast.error('Erro ao carregar turmas') }
-    finally { setLoading(false) }
-  }, [schoolId, isSuperAdmin, selectedSchoolId, search, anoLetivoFiltro, anoLetivo, tipoTurmaFiltro])
-
-  useEffect(() => { loadTurmas() }, [loadTurmas])
+        anoEfetivo || undefined,
+        tipoTurmaFiltro || undefined
+      ),
+  })
 
   const handleOpenNew = () => {
     setEditId(null)
@@ -115,7 +126,7 @@ export default function TurmasPage() {
   const handleSaved = () => {
     setDialogOpen(false)
     setEditId(null)
-    loadTurmas()
+    void recarregar()
   }
 
   const handleDelete = async () => {
@@ -124,7 +135,7 @@ export default function TurmasPage() {
       await deleteTurma(deleteId, pessoaId)
       toast.success('Turma excluída')
       setDeleteId(null)
-      loadTurmas()
+      void recarregar()
     } catch (e: any) { toast.error(e?.message || 'Erro ao excluir') }
   }
 
@@ -132,7 +143,7 @@ export default function TurmasPage() {
     try {
       await toggleTurmaAtiva(id, ativo, pessoaId)
       toast.success(ativo ? 'Turma ativada' : 'Turma inativada')
-      loadTurmas()
+      void recarregar()
     } catch (e: any) { toast.error(e?.message || 'Erro ao alterar status') }
   }
 
@@ -164,6 +175,7 @@ export default function TurmasPage() {
             onSearchChange={setSearch}
             searchPlaceholder="Buscar turma por nome..."
             searchLabel="Buscar"
+            searchDebounceMs={300}
           >
             {isSuperAdmin && allSchools.length > 0 && (
               <FilterField label="Unidade Escolar">
@@ -217,7 +229,7 @@ export default function TurmasPage() {
           </FilterBar>
         </PageSection>
 
-        {loading ? (
+        {!hasLoadedOnce ? (
           <Card className="shadow-sm">
             <div className="p-6 space-y-3">
               {[1, 2, 3].map(i => (
@@ -225,12 +237,29 @@ export default function TurmasPage() {
               ))}
             </div>
           </Card>
+        ) : erro && turmas.length === 0 ? (
+          <Card className="shadow-sm">
+            <EmptyState
+              icon={AlertCircle}
+              title="Não foi possível carregar as turmas"
+              description={erro}
+              action={
+                <Button onClick={() => void recarregar()}>
+                  <RefreshCcw className="mr-2 h-4 w-4" /> Tentar novamente
+                </Button>
+              }
+            />
+          </Card>
         ) : turmas.length === 0 ? (
           <Card className="shadow-sm">
             <EmptyState
               icon={GraduationCap}
-              title="Nenhuma turma encontrada"
-              description='Clique em "Nova Turma" para cadastrar.'
+              title={search ? 'Nenhuma turma encontrada para a busca' : 'Nenhuma turma cadastrada'}
+              description={
+                search
+                  ? 'Ajuste o termo ou limpe a busca para ver todas as turmas.'
+                  : 'Clique em "Nova Turma" para cadastrar.'
+              }
               action={
                 <Button onClick={handleOpenNew}>
                   <Plus className="mr-2 h-4 w-4" /> Nova Turma
@@ -240,9 +269,14 @@ export default function TurmasPage() {
           </Card>
         ) : (
           <PageSection variant="flush" title={`${turmas.length} turma(s)`} actions={
-            <Button onClick={handleOpenNew} size="sm">
-              <Plus className="mr-2 h-4 w-4" /> Nova Turma
-            </Button>
+            <div className="flex items-center gap-2">
+              {refreshing && (
+                <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Atualizando" />
+              )}
+              <Button onClick={handleOpenNew} size="sm">
+                <Plus className="mr-2 h-4 w-4" /> Nova Turma
+              </Button>
+            </div>
           }>
             <Table>
               <TableHeader className="bg-muted">

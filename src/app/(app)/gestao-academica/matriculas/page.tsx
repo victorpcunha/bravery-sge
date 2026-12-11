@@ -1,10 +1,11 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
+import { useListagem } from '@/hooks/use-listagem'
 import { PlanoDialog } from '@/components/faturamento/plano-dialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -17,11 +18,10 @@ import { FilterBar, FilterField } from '@/components/layout/filter-bar'
 import { EmptyState } from '@/components/ui/empty-state'
 import { StatusBadge } from '@/components/feedback/status-badge'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
-import { Plus, DoorOpen, GraduationCap, Pencil, Trash2, Wallet } from 'lucide-react'
+import { AlertCircle, Plus, DoorOpen, GraduationCap, Pencil, RefreshCcw, Trash2, Wallet } from 'lucide-react'
 import { getMatriculas, deleteMatricula } from '@/lib/actions/matriculas'
 import { getTurmasAtivas } from '@/lib/actions/matriculas'
 import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
-import { useTabActive } from '@/lib/tab-params'
 import { labelSituacaoMatricula, variantSituacaoMatricula, SITUACOES_MATRICULA } from '@/lib/situacoes-matricula'
 import { toast } from 'sonner'
 
@@ -44,8 +44,7 @@ export default function AlunosMatriculadosPage() {
   const podeVerFinanceiro = pode.visualizar('faturamento.cobrancas')
   const [planoTarget, setPlanoTarget] = useState<{ id: string; nome: string } | null>(null)
   const router = useRouter()
-  const [matriculas, setMatriculas] = useState<any[]>([])
-  const [loading, setLoading] = useState(true)
+  const [anosResolvidos, setAnosResolvidos] = useState(false)
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [situacaoFilter, setSituacaoFilter] = useState('__all__')
@@ -54,7 +53,6 @@ export default function AlunosMatriculadosPage() {
   const [turmaFiltro, setTurmaFiltro] = useState('__all__')
   const [turmas, setTurmas] = useState<any[]>([])
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
-  const tabActive = useTabActive()
 
   useEffect(() => { if (!authLoading && !user) router.push('/login') }, [user, authLoading, router])
 
@@ -70,27 +68,38 @@ export default function AlunosMatriculadosPage() {
 
   useEffect(() => {
     if (isSuperAdmin && allSchools.length > 0 && !selectedSchoolId) return
-    if (!effectiveSchoolId) { setLoading(false); return }
+    if (!effectiveSchoolId) { setAnosResolvidos(true); return }
+    let cancelado = false
+    setAnosResolvidos(false)
     getAnosLetivosAtivos(effectiveSchoolId).then(anos => {
+      if (cancelado) return
       setAnosLetivos(anos)
       const ativo = anos.find((a: any) => a.status === 'ativo')
       if (ativo) setAnoLetivoFiltro(ativo.id)
       else if (anos.length > 0) setAnoLetivoFiltro(anos[0].id)
+      setAnosResolvidos(true)
+    }).catch(() => {
+      if (!cancelado) setAnosResolvidos(true)
     })
+    return () => {
+      cancelado = true
+    }
   }, [effectiveSchoolId, isSuperAdmin, allSchools, selectedSchoolId])
 
-  const loadMatriculas = useCallback(async () => {
-    if (!effectiveSchoolId) return
-    setLoading(true)
-    try {
-      const data = await getMatriculas(effectiveSchoolId, {
+  const {
+    dados: matriculasCarregadas,
+    hasLoadedOnce,
+    erro,
+    recarregar,
+  } = useListagem<any>({
+    habilitado: Boolean(effectiveSchoolId && anosResolvidos),
+    chave: `${effectiveSchoolId ?? ''}|${anoLetivoFiltro || 'todos'}|${turmaFiltro}`,
+    buscar: () =>
+      getMatriculas(effectiveSchoolId, {
         ano_letivo_id: anoLetivoFiltro || undefined,
         turma_id: turmaFiltro !== '__all__' ? turmaFiltro : undefined,
-      })
-      setMatriculas(data)
-    } catch { toast.error('Erro ao carregar matrículas') }
-    finally { setLoading(false) }
-  }, [effectiveSchoolId, anoLetivoFiltro, turmaFiltro])
+      }),
+  })
 
   useEffect(() => {
     if (!effectiveSchoolId || !anoLetivoFiltro) { setTurmas([]); return }
@@ -108,15 +117,11 @@ export default function AlunosMatriculadosPage() {
       await deleteMatricula(deleteTarget, pessoaId || '')
       toast.success('Vínculo excluído')
       setDeleteTarget(null)
-      loadMatriculas()
+      void recarregar()
     } catch (e: any) { toast.error(e.message || 'Erro ao excluir vínculo') }
   }
 
-  useEffect(() => {
-    if (tabActive) loadMatriculas()
-  }, [tabActive, loadMatriculas])
-
-  const filtered = matriculas.filter(m => {
+  const filtered = matriculasCarregadas.filter(m => {
     const nome = m.aluno?.nome_completo || m.pessoa?.nome_completo || ''
     if (search && !nome.toLowerCase().includes(search.toLowerCase())) return false
     if (situacaoFilter !== '__all__' && labelSituacaoMatricula(m.situacao || 'Ativo') !== situacaoFilter) return false
@@ -188,8 +193,10 @@ export default function AlunosMatriculadosPage() {
 
       {isSuperAdmin && !selectedSchoolId ? (
         <Card className="shadow-sm"><CardContent className="py-16"><EmptyState icon={DoorOpen} title="Selecione uma Escola" description="Escolha uma escola para ver as matrículas." /></CardContent></Card>
-      ) : loading ? (
+      ) : !hasLoadedOnce ? (
         <Card className="shadow-sm"><CardContent className="p-6 space-y-3">{[1,2,3].map(i => <div key={i} className="h-10 bg-muted rounded-lg animate-pulse" />)}</CardContent></Card>
+      ) : erro && filtered.length === 0 ? (
+        <Card className="shadow-sm"><CardContent className="py-16"><EmptyState icon={AlertCircle} title="Não foi possível carregar as matrículas" description={erro} action={<Button onClick={() => void recarregar()}><RefreshCcw className="mr-2 h-4 w-4" />Tentar novamente</Button>} /></CardContent></Card>
       ) : filtered.length === 0 ? (
         <Card className="shadow-sm"><CardContent className="py-16"><EmptyState icon={DoorOpen} title={search ? 'Nenhum aluno encontrado' : 'Nenhuma matrícula'} description={search ? 'Tente outro nome.' : 'Cadastre a primeira matrícula.'} action={<Link href={cadastroHref()}><Button><Plus className="mr-2 h-4 w-4" />Nova Matrícula</Button></Link>} /></CardContent></Card>
       ) : (
@@ -317,7 +324,7 @@ export default function AlunosMatriculadosPage() {
           matriculaId={planoTarget.id}
           alunoNome={planoTarget.nome}
           pessoaId={pessoaId || null}
-          onDone={loadMatriculas}
+          onDone={() => void recarregar()}
         />
       )}
     </PageContainer>

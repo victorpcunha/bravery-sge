@@ -73,12 +73,13 @@ export default function EscolasPage() {
   const [currentPage, setCurrentPage] = useState(1)
   const tabActive = useTabActive()
   const primeiroAtivo = useRef(true)
+  const jaCarregouRef = useRef(false)
 
   const podeCriar = pode.criar('escolas')
   const podeVisualizar = pode.visualizar('escolas')
 
   const loadSchools = useCallback(async () => {
-    setLoading(true)
+    if (!jaCarregouRef.current) setLoading(true)
     try {
       const sIds = isSuperAdmin ? null : allSchools.map((s) => s.id)
       const data = await getSchoolsEscopadas(sIds && sIds.length > 0 ? sIds : null)
@@ -86,6 +87,7 @@ export default function EscolasPage() {
     } catch {
       toast.error('Erro ao carregar unidades escolares')
     } finally {
+      jaCarregouRef.current = true
       setLoading(false)
     }
   }, [isSuperAdmin, allSchools])

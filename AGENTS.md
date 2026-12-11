@@ -403,6 +403,25 @@ Sistema de Gestão Escolar completo: turmas, quadro de aulas, indicadores de ava
   - **Verificado**: `npx tsc --noEmit` limpo + `npx next build` verde (56 rotas) + eslint sem novos achados nos arquivos alterados; migration e QA do quickstart §3–§11 pendentes de ambiente
   - 1 migration (a aplicar); 0 novas deps npm; 0 novos recursos de permissão
 
+- **Correções de Comportamento — Lançamentos, Sessão e Listagens (spec 050, implementada 2026-12-10)**:
+  - Spec/plan/research/data-model/contracts/quickstart/tasks/relatorio em `specs/050-correcoes-comportamento/`
+  - **Lançamentos**: `src/lib/salvamento-fila.ts` (1 escrita em voo por chave, coalescência, geração) + `src/hooks/use-campo-persistido.ts` (rascunho local, flush em blur/Enter, retry) + `campo-persistido.tsx`; aplicado em nota/recuperações, indicadores (nível + observação), frequência por dia/aula e conselho de classe; `salvarDataAvaliacao` evita regravar o valor ao mudar a data; `salvarAvaliacaoIndicador` aceita atualização parcial
+  - **Sessão e acesso**: `app-auth-gate.tsx` no layout interno (sem sessão → login sem shell; verificando → tela neutra); `schoolResolved` no AuthProvider; `resolved` em `use-permissoes`; `navegacao.tsx` (manifesto único) + `route-access.ts` (`MODULE_ACCESS` derivado, rota sem regra = negada); `sidebar-skeleton.tsx`; `tab-access-guard.tsx` no `EntryPane`; `/docentes` como rota oculta e negada
+  - **Listagens**: `use-listagem.ts` (`hasLoadedOnce`, `refreshing`, `requestSeq`, revalidação na aba); `SearchInput` com debounce cancelável + `FilterBar.searchDebounceMs`; correção de carga dupla/skeleton em Turmas, Alunos Matriculados, Quadro de Aulas, Usuários, Faturamento (3 telas), Comunicados, Plano de Ensino, Matrizes, Métodos, Perfis, Escolas e Ocorrências; BNCC fica para segunda etapa (debounce + `requestSeq`)
+  - **Verificado**: `npx tsc --noEmit` limpo + `npx next build` verde (mesmas rotas) + smoke HTTP 200 em `/` e `/login`; eslint apenas com achados pré-existentes (`any`, `set-state-in-effect`, `exhaustive-deps`)
+  - **Pendências**: QA ao vivo do throttle, matriz rota × perfil e L1–L10 das listagens; dívida P1 registrada no relatório (isSetup + identidade no servidor)
+  - Notas: 0 migrations; 0 novas deps npm; 0 novos recursos de permissão
+
+- **Faltas Justificadas (spec 051, implementada 2026-12-10)**:
+  - Spec/plan/research/data-model/contracts/quickstart/tasks em `specs/051-faltas-justificadas/`
+  - **Catálogo** em Configurações > Justificativas de Falta (recurso `configuracoes.justificativas-falta`): filtros por tipo/situação, "Salvar e continuar", inativação sem exclusão (rótulo "(inativa)" nos registros) e confirmação ao alterar o abono
+  - **Diário**: `FJ` pode ser salva pendente (conta como falta) e justificada depois; modal com justificativa/observação e prévia do tratamento; excluir restaura o tipo anterior; justificativa da coordenação/secretaria é somente leitura e bloqueia o professor, com alerta listando aulas/dias não alterados
+  - **Lançamento em lote** em Gestão Acadêmica > Faltas Justificadas (recurso `gestao-academica.faltas-justificadas`): período por aluno com elegibilidade calendário∩quadro∩matrícula, sábados letivos e aulas extras, datas futuras, bloqueio de sobreposição, confirmação com listas completas e restauração na edição/exclusão
+  - **Regra única de cálculo** `src/lib/frequencia-regras.ts`: `FJ` abonada = presença; `FJ` não abonada, pendente ou legada = falta justificada; aplicada em Diário, Boletim, Rendimento, Painel do Aluno, Dashboard, Fechamento, Conselho e Portal
+  - **Dados**: `justificativas_falta.sql` (catálogo + períodos + 6 colunas em cada tabela de frequência + RPCs `aplicar_justificativa_periodo`/`remover_justificativa_periodo`) e `patch_recursos_justificativas.sql` — **aplicar via SQL Editor**
+  - **Verificado**: `npx tsc --noEmit` limpo + `npx next build` verde (58 rotas); eslint sem erros nos arquivos novos (1 warning de RHF); QA do quickstart e migrations pendentes de ambiente
+  - Notas: 2 migrations (a aplicar); 0 novas deps npm
+
 ## Known Issues
 - All server actions use `'use server'` + `getSupabaseAdmin()` (service_role, bypass RLS)
 - `academico_anos_letivos` usa coluna `status` (string), NÃO `ativo` (boolean)
@@ -587,10 +606,10 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/049-dashboard-personalizacao/plan.md
-Feature: Dashboard — Aba Fixa, Cabeçalho Enxuto e Personalização por Profissional
-Spec: specs/049-dashboard-personalizacao/spec.md
-Data model: specs/049-dashboard-personalizacao/data-model.md
-Quickstart: specs/049-dashboard-personalizacao/quickstart.md
-Contracts: specs/049-dashboard-personalizacao/contracts/dashboard-ui.md
+Current plan: specs/051-faltas-justificadas/plan.md
+Feature: Faltas Justificadas — Catálogo, Diário e Lançamento em Lote
+Spec: specs/051-faltas-justificadas/spec.md
+Data model: specs/051-faltas-justificadas/data-model.md
+Quickstart: specs/051-faltas-justificadas/quickstart.md
+Contracts: specs/051-faltas-justificadas/contracts/
 <!-- SPECKIT END -->

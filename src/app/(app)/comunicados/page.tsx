@@ -42,11 +42,13 @@ export default function ComunicadosPage() {
 
   const [comunicados, setComunicados] = useState<ComunicadoLista[]>([])
   const [loading, setLoading] = useState(true)
+  const [anosResolvidos, setAnosResolvidos] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const tabActive = useTabActive()
   const primeiroAtivo = useRef(true)
+  const jaCarregouRef = useRef(false)
 
   const { loaded: permLoaded, pessoaId: pid, pode } = usePermissoes(schoolId || '')
 
@@ -77,14 +79,23 @@ export default function ComunicadosPage() {
   }, [anoLetivoId, etapaId, turmaId, dataEnvio, dataFinal])
 
   useEffect(() => {
-    if (!effectiveSchoolId) return
+    if (!effectiveSchoolId) { setAnosResolvidos(true); return }
+    let cancelado = false
+    setAnosResolvidos(false)
     getAnosLetivos(effectiveSchoolId)
       .then(list => {
+        if (cancelado) return
         setAnos(list.map(a => ({ id: a.id, descricao: a.descricao })))
         const ativo = list.find(a => a.status === 'ativo')
         setAnoLetivoId(ativo?.id || '')
+        setAnosResolvidos(true)
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!cancelado) setAnosResolvidos(true)
+      })
+    return () => {
+      cancelado = true
+    }
   }, [effectiveSchoolId])
 
   useEffect(() => {
@@ -117,12 +128,12 @@ export default function ComunicadosPage() {
       if (permLoaded) setLoading(false)
       return
     }
-    if (!effectiveSchoolId || !anoLetivoId) {
+    if (!effectiveSchoolId || !anoLetivoId || !anosResolvidos) {
       setComunicados([])
       setLoading(false)
       return
     }
-    setLoading(true)
+    if (!jaCarregouRef.current) setLoading(true)
     listarComunicados(effectiveSchoolId, {
       anoLetivoId,
       dataEnvio: dataEnvio || undefined,
@@ -132,8 +143,11 @@ export default function ComunicadosPage() {
     }, pessoaId)
       .then(setComunicados)
       .catch(() => toast.error('Erro ao carregar comunicados'))
-      .finally(() => setLoading(false))
-  }, [effectiveSchoolId, pessoaId, anoLetivoId, etapaId, turmaId, dataEnvio, dataFinal, permLoaded, podeVisualizar])
+      .finally(() => {
+        jaCarregouRef.current = true
+        setLoading(false)
+      })
+  }, [effectiveSchoolId, pessoaId, anoLetivoId, etapaId, turmaId, dataEnvio, dataFinal, permLoaded, podeVisualizar, anosResolvidos])
 
   useEffect(() => {
     carregar()

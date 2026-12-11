@@ -4,6 +4,7 @@ import { getSupabaseAdmin } from '@/lib/auth'
 import { getNumericoConfigCompleta, type ConfigNumericaCompleta } from './avaliacoes-numericas'
 import { SITUACOES_RESULTADO_FINAL, SITUACOES_SAIDA, ETAPAS_FINAIS_INEP } from '@/lib/situacoes-matricula'
 import { registrarAuditoriaAgregada } from '@/lib/auditoria'
+import { classificarRegistroFrequencia } from '@/lib/frequencia-regras'
 
 const supabase = getSupabaseAdmin()
 
@@ -72,7 +73,7 @@ export type DadosFechamentoTurma = {
 type NotaRow = { aluno_id: string; disciplina_id: string; periodo: number; valor: number | string | null; descricao: string | null }
 type RecRow = { aluno_id: string; disciplina_id: string; periodo: number | null; tipo: string; valor: number | string | null; descricao: string | null }
 type ConselhoRow = { aluno_id: string; matriz_disciplina_id: string; periodo: number; nota_conselho: number | null }
-type FrequenciaRow = { aluno_id: string; status: string | null; disciplina_id?: string | null; horario_id?: string | null }
+type FrequenciaRow = { aluno_id: string; status: string | null; justificativa_abonada?: boolean | null; disciplina_id?: string | null; horario_id?: string | null }
 
 // ------- Helpers -------
 
@@ -535,17 +536,19 @@ async function resolverFrequencias(
 ): Promise<Map<string, number>> {
   // por_aula traz disciplina_id (vínculo p/ bypass); por_dia não tem o campo
   const { data } = criterio === 'por_aula'
-    ? await supabase.from('academico_frequencias_aula').select('aluno_id, status, disciplina_id').eq('turma_id', turmaId)
-    : await supabase.from('academico_frequencias_dia').select('aluno_id, status').eq('turma_id', turmaId)
+    ? await supabase.from('academico_frequencias_aula').select('aluno_id, status, disciplina_id, justificativa_abonada').eq('turma_id', turmaId)
+    : await supabase.from('academico_frequencias_dia').select('aluno_id, status, justificativa_abonada').eq('turma_id', turmaId)
 
   const grupos = new Map<string, { presencas: number; total: number }>()
   for (const r of (data || []) as FrequenciaRow[]) {
     if (!r.status) continue
     // spec 032: "Não reprova por frequência" exclui os registros da disciplina (só por_aula tem vínculo)
     if (criterio === 'por_aula' && ignorarDiscIds && r.disciplina_id && ignorarDiscIds.has(r.disciplina_id)) continue
+    const classificacao = classificarRegistroFrequencia(r.status, r.justificativa_abonada)
+    if (!classificacao.presenca && !classificacao.falta) continue
     const g = grupos.get(r.aluno_id) || { presencas: 0, total: 0 }
     g.total++
-    if (r.status === 'P' || r.status === 'FJ') g.presencas++
+    if (classificacao.presenca) g.presencas++
     grupos.set(r.aluno_id, g)
   }
 

@@ -12,7 +12,7 @@ type Props = {
   alunos: AlunoDesempenho[]
   loading: boolean
   error: string | null
-  onSalvarNota: (alunoId: string, disciplinaId: string, field: 'nota_conselho' | 'parecer', value: string) => void
+  onSalvarNota: (alunoId: string, disciplinaId: string, field: 'nota_conselho' | 'parecer', value: string) => Promise<void>
   readonly: boolean
 }
 

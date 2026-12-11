@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useAuth } from '@/components/providers/auth-provider'
@@ -14,7 +14,7 @@ import { PageHeader } from '@/components/layout/page-header'
 import { PageSection } from '@/components/layout/page-section'
 import { EmptyState } from '@/components/ui/empty-state'
 import { StatCard } from '@/components/ui/stat-card'
-import { LayoutDashboard, ShieldAlert, ArrowRight, Wallet } from 'lucide-react'
+import { LayoutDashboard, Loader2, ShieldAlert, ArrowRight, Wallet } from 'lucide-react'
 import { getVisaoGeral } from '@/lib/actions/faturamento'
 import { getTurmasAtivas } from '@/lib/actions/matriculas'
 import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
@@ -42,8 +42,11 @@ export default function VisaoGeralClient() {
   const [turmas, setTurmas] = useState<any[]>([])
   const [turmaId, setTurmaId] = useState('__all__')
   const [dados, setDados] = useState<Awaited<ReturnType<typeof getVisaoGeral>> | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [wizardOpen, setWizardOpen] = useState(false)
+  const seqRef = useRef(0)
+  const primeiroAtivo = useRef(true)
 
   const effectiveSchoolId = selectedSchoolId || schoolId
   const podeGerar = pode.criar('faturamento.cobrancas')
@@ -51,7 +54,7 @@ export default function VisaoGeralClient() {
   useEffect(() => { if (!authLoading && !user) router.push('/login') }, [user, authLoading, router])
 
   useEffect(() => {
-    if (!effectiveSchoolId) { setLoading(false); return }
+    if (!effectiveSchoolId) return
     getAnosLetivosAtivos(effectiveSchoolId).then(lista => {
       setAnos(lista)
       const ativo = lista.find((a: any) => a.status === 'ativo')
@@ -65,18 +68,36 @@ export default function VisaoGeralClient() {
   }, [effectiveSchoolId, anoId])
 
   const load = useCallback(async () => {
-    if (!effectiveSchoolId || !anoId) { setLoading(false); return }
-    setLoading(true)
+    if (!effectiveSchoolId || !anoId) return
+    const seq = ++seqRef.current
+    setRefreshing(true)
     try {
-      setDados(await getVisaoGeral(effectiveSchoolId, {
+      const resultado = await getVisaoGeral(effectiveSchoolId, {
         anoLetivoId: anoId,
         turmaId: turmaId !== '__all__' ? turmaId : undefined,
-      }))
-    } catch { toast.error('Erro ao carregar visão geral') }
-    finally { setLoading(false) }
+      })
+      if (seq !== seqRef.current) return
+      setDados(resultado)
+      setHasLoadedOnce(true)
+    } catch {
+      if (seq === seqRef.current) toast.error('Erro ao carregar visão geral')
+    } finally {
+      if (seq === seqRef.current) {
+        setRefreshing(false)
+      }
+    }
   }, [effectiveSchoolId, anoId, turmaId])
 
-  useEffect(() => { if (tabActive) load() }, [tabActive, load])
+  useEffect(() => { void load() }, [load])
+
+  useEffect(() => {
+    if (!tabActive) {
+      primeiroAtivo.current = false
+      return
+    }
+    if (primeiroAtivo.current) return
+    void load()
+  }, [tabActive, load])
 
   if (authLoading) {
     return <PageContainer><div className="flex items-center justify-center py-16"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" /></div></PageContainer>
@@ -92,7 +113,14 @@ export default function VisaoGeralClient() {
         icon={LayoutDashboard}
         title="Faturamento"
         description="Previsto, recebido, em aberto e vencido — e o que exige atenção."
-        actions={podeGerar && effectiveSchoolId && anoId ? <Button onClick={() => setWizardOpen(true)}><Wallet className="h-4 w-4" />Gerar planos</Button> : undefined}
+        actions={
+          <div className="flex items-center gap-2">
+            {refreshing && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Atualizando" />}
+            {podeGerar && effectiveSchoolId && anoId && (
+              <Button onClick={() => setWizardOpen(true)}><Wallet className="h-4 w-4" />Gerar planos</Button>
+            )}
+          </div>
+        }
       />
 
       <PageSection variant="compact" title="Contexto" className="mb-6">
@@ -130,7 +158,7 @@ export default function VisaoGeralClient() {
         </div>
       </PageSection>
 
-      {loading ? (
+      {!hasLoadedOnce ? (
         <Card><div className="p-6 space-y-3"><div className="h-10 bg-muted rounded-lg animate-pulse" /></div></Card>
       ) : dados ? (
         <>

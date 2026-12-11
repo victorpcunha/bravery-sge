@@ -12,9 +12,10 @@ import { CopyChip } from '@/components/usuarios/copy-chip'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Pagination } from '@/components/ui/pagination'
-import { Plus, Pencil, Trash2, Users, GraduationCap, Briefcase, HeartHandshake, School } from 'lucide-react'
+import { Plus, Pencil, Trash2, Users, GraduationCap, Briefcase, HeartHandshake, School, Loader2, RefreshCcw } from 'lucide-react'
 import { getPeople, getPerson, deletePerson, inativarPessoa, reativarPessoa, type Person } from '@/lib/actions/people'
 import { PessoaForm } from './PessoaForm'
+import { useListagem } from '@/hooks/use-listagem'
 import { toast } from 'sonner'
 import { PageContainer } from '@/components/layout/page-container'
 import { PageHeader } from '@/components/layout/page-header'
@@ -64,9 +65,7 @@ function formatCpf(cpf: string | null) {
 export default function UsuariosPage() {
   const { user, loading: authLoading, schoolId, isSuperAdmin, allSchools, pessoaId } = useAuth()
   const router = useRouter()
-  const [pessoas, setPessoas] = useState<Person[]>([])
   const [basePessoas, setBasePessoas] = useState<Person[]>([])
-  const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [perfilFiltro, setPerfilFiltro] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
@@ -80,6 +79,27 @@ export default function UsuariosPage() {
   const editUrlProcessed = useRef(false)
 
   const effectiveSchoolId = isSuperAdmin ? selectedSchoolId : schoolId
+
+  const {
+    dados: pessoas,
+    hasLoadedOnce,
+    refreshing,
+    erro,
+    recarregar,
+  } = useListagem<Person>({
+    habilitado: Boolean(effectiveSchoolId),
+    chave: `${effectiveSchoolId ?? ''}|${search}|${perfilFiltro}|${statusFiltro}`,
+    buscar: async () => {
+      const mostrarInativos = statusFiltro !== 'ativos'
+      const data = await getPeople(
+        effectiveSchoolId,
+        search || undefined,
+        perfilFiltro || undefined,
+        mostrarInativos
+      )
+      return statusFiltro === 'inativos' ? data.filter(p => !p.ativo) : data
+    },
+  })
 
   useEffect(() => {
     const stored = sessionStorage.getItem('usuarios_search')
@@ -112,28 +132,8 @@ export default function UsuariosPage() {
     if (!authLoading && !user) router.push('/login')
   }, [user, authLoading, router])
 
-  const loadPessoas = useCallback(async () => {
-    if (isSuperAdmin && !selectedSchoolId) {
-      setPessoas([])
-      setLoading(false)
-      return
-    }
-    setLoading(true)
-    try {
-      const mostrarInativos = statusFiltro !== 'ativos'
-      const data = await getPeople(effectiveSchoolId, search || undefined, perfilFiltro || undefined, mostrarInativos)
-      setPessoas(statusFiltro === 'inativos' ? data.filter(p => !p.ativo) : data)
-    } catch {
-      toast.error('Erro ao carregar usuários')
-    } finally {
-      setLoading(false)
-    }
-  }, [effectiveSchoolId, isSuperAdmin, selectedSchoolId, search, perfilFiltro, statusFiltro])
-
-  useEffect(() => { loadPessoas() }, [loadPessoas])
-
   const loadKpis = useCallback(async () => {
-    if (isSuperAdmin && !selectedSchoolId) {
+    if (!effectiveSchoolId) {
       setBasePessoas([])
       return
     }
@@ -143,7 +143,7 @@ export default function UsuariosPage() {
     } catch {
       // KPIs são acessórios: falha silenciosa mantém zeros
     }
-  }, [effectiveSchoolId, isSuperAdmin, selectedSchoolId])
+  }, [effectiveSchoolId])
 
   useEffect(() => { loadKpis() }, [loadKpis])
 
@@ -165,7 +165,7 @@ export default function UsuariosPage() {
       await deletePerson(deleteTarget.id, pessoaId)
       toast.success('Usuário excluído permanentemente')
       setDeleteTarget(null)
-      loadPessoas()
+      void recarregar()
       loadKpis()
     } catch {
       toast.error('Erro ao excluir usuário')
@@ -179,7 +179,7 @@ export default function UsuariosPage() {
     try {
       await inativarPessoa(id, pessoaId)
       toast.success('Usuário inativado')
-      loadPessoas()
+      void recarregar()
       loadKpis()
     } catch {
       toast.error('Erro ao inativar usuário')
@@ -193,7 +193,7 @@ export default function UsuariosPage() {
     try {
       await reativarPessoa(id, pessoaId)
       toast.success('Usuário reativado')
-      loadPessoas()
+      void recarregar()
       loadKpis()
     } catch {
       toast.error('Erro ao reativar usuário')
@@ -237,7 +237,7 @@ export default function UsuariosPage() {
   const handleSaved = () => {
     setModalOpen(false)
     setEditPerson(null)
-    loadPessoas()
+    void recarregar()
     loadKpis()
   }
 
@@ -273,6 +273,7 @@ export default function UsuariosPage() {
             onSearchChange={setSearch}
             searchPlaceholder="Buscar por nome..."
             searchLabel="Buscar"
+            searchDebounceMs={300}
           >
             {isSuperAdmin && allSchools.length > 0 && (
               <FilterField label="Unidade Escolar">
@@ -328,13 +329,27 @@ export default function UsuariosPage() {
               description="Escolha uma unidade escolar no filtro acima para listar os usuários."
             />
           </Card>
-        ) : loading ? (
+        ) : !hasLoadedOnce ? (
           <Card className="shadow-sm">
             <div className="p-6 space-y-3">
               {[1, 2, 3].map(i => (
                 <div key={i} className="h-10 bg-muted rounded-lg animate-pulse" />
               ))}
             </div>
+          </Card>
+        ) : erro && pessoas.length === 0 ? (
+          <Card className="shadow-sm">
+            <EmptyState
+              icon={Users}
+              title="Não foi possível carregar os usuários"
+              description={erro}
+              action={
+                <Button onClick={() => void recarregar()}>
+                  <RefreshCcw className="mr-2 h-4 w-4" />
+                  Tentar novamente
+                </Button>
+              }
+            />
           </Card>
         ) : pessoas.length === 0 ? (
           <Card className="shadow-sm">
@@ -365,10 +380,15 @@ export default function UsuariosPage() {
           </Card>
         ) : (
           <PageSection variant="flush" title={`${pessoas.length} usuário(s)`} actions={
-            <Button onClick={handleCreate} size="sm">
-              <Plus className="mr-2 h-4 w-4" />
-              Novo Usuário
-            </Button>
+            <div className="flex items-center gap-2">
+              {refreshing && (
+                <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Atualizando" />
+              )}
+              <Button onClick={handleCreate} size="sm">
+                <Plus className="mr-2 h-4 w-4" />
+                Novo Usuário
+              </Button>
+            </div>
           }>
             {/* Mobile: lista de cards (PE-602) */}
             <ul className="block md:hidden space-y-3 p-4">

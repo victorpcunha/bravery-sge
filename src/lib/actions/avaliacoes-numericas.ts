@@ -330,6 +330,60 @@ export async function salvarNota(
   }
 }
 
+export async function salvarDataAvaliacao(
+  schoolId: string | null,
+  turmaId: string,
+  alunoId: string,
+  disciplinaId: string,
+  periodo: number,
+  descricao: string | null,
+  dataAplicacao: string | null,
+  notaId: string | null,
+  pessoaId: string | null
+) {
+  try {
+    await garantirTurmaAberta(turmaId)
+    if (pessoaId) {
+      const { validarPermissaoServer } = await import('./perfis')
+      await validarPermissaoServer(pessoaId, 'gestao-pedagogica.diario-classe.avaliacoes', 'editar')
+    }
+
+    if (notaId) {
+      const { data, error } = await supabase
+        .from('academico_notas')
+        .update({ data_aplicacao: dataAplicacao, updated_by: pessoaId })
+        .eq('id', notaId)
+        .select('id')
+        .maybeSingle()
+      if (error) return { success: false, error: error.message }
+      await registrarNotasAgg(pessoaId, turmaId, disciplinaId, periodo, 1, 'Diário de Classe — Notas', 'academico_notas')
+      return { success: true, id: data?.id || notaId }
+    }
+
+    const { data, error } = await supabase
+      .from('academico_notas')
+      .insert({
+        school_id: schoolId,
+        turma_id: turmaId,
+        aluno_id: alunoId,
+        disciplina_id: disciplinaId,
+        periodo,
+        valor: null,
+        descricao,
+        data_aplicacao: dataAplicacao,
+        created_by: pessoaId,
+        updated_by: pessoaId,
+      })
+      .select('id')
+      .maybeSingle()
+    if (error) return { success: false, error: error.message }
+    await registrarNotasAgg(pessoaId, turmaId, disciplinaId, periodo, 1, 'Diário de Classe — Notas', 'academico_notas')
+    return { success: true, id: data?.id }
+  } catch (e: unknown) {
+    return { success: false, error: mensagemErro(e) || 'Erro interno ao salvar data da avaliação' }
+  }
+}
+
 export async function listarNotas(turmaId: string, periodo: number, disciplinaId: string, pessoaId?: string | null) {
   await validarPermRead('gestao-pedagogica.diario-classe.avaliacoes', pessoaId)
   const { data, error } = await supabase

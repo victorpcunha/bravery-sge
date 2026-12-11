@@ -71,6 +71,7 @@ type FrequenciaDia = {
   turma_id: string
   aluno_id: string
   status: string | null
+  justificativa_abonada?: boolean | null
   dia_letivo: string | null
 }
 
@@ -78,6 +79,7 @@ type FrequenciaAula = {
   turma_id: string
   aluno_id: string
   status: string | null
+  justificativa_abonada?: boolean | null
   horario_id: string | null
   data_aula: string | null
 }
@@ -520,7 +522,7 @@ async function getRiscoEvasao(
   if (turmasPorDia.length > 0) {
     const { data } = await supabase
       .from('academico_frequencias_dia')
-      .select('turma_id, aluno_id, status, dia_letivo')
+      .select('turma_id, aluno_id, status, dia_letivo, justificativa_abonada')
       .eq('school_id', schoolId)
       .in('turma_id', turmasPorDia)
 
@@ -550,7 +552,7 @@ async function getRiscoEvasao(
     if (quadroIds.length > 0) {
       const { data } = await supabase
         .from('academico_frequencias_aula')
-        .select('turma_id, aluno_id, status, horario_id, data_aula')
+        .select('turma_id, aluno_id, status, horario_id, data_aula, justificativa_abonada')
         .eq('school_id', schoolId)
         .in('turma_id', turmasPorAula)
 

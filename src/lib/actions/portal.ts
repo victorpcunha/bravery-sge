@@ -415,7 +415,8 @@ type FrequenciaAgregada = {
 /**
  * Totais gerais de frequência. O engine acumula o `geral` só no critério
  * por_dia; no por_aula o geral vem zerado e precisa ser agregado das
- * disciplinas (mesma matemática: FJ conta presença E falta).
+ * disciplinas (mesma regra única: FJ abonada conta presença; FJ não abonada
+ * conta falta justificada).
  */
 function agregarGeralFrequencia(
   freq: { porDisciplina: Map<string, FrequenciaAgregada>; geral: FrequenciaAgregada },

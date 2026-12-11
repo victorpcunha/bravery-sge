@@ -1,9 +1,9 @@
 'use client'
 
-import { useRef, useCallback } from 'react'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { TableRow, TableCell } from '@/components/ui/table'
+import { CampoPersistido } from '@/components/diario-classe/campo-persistido'
 import { cn } from '@/lib/utils'
 
 type Props = {
@@ -17,32 +17,20 @@ type Props = {
     nota_conselho: number | null
     parecer: string | null
   }
-  onUpdate: (disciplinaId: string, field: 'nota_conselho' | 'parecer', value: string) => void
+  onUpdate: (disciplinaId: string, field: 'nota_conselho' | 'parecer', value: string) => Promise<void>
   readonly: boolean
 }
 
 export default function ConselhoClasseLinhaDisciplina({ disciplina, onUpdate, readonly }: Props) {
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const pendingRef = useRef<{ field: 'nota_conselho' | 'parecer'; value: string } | null>(null)
-
-  const flush = useCallback(() => {
-    if (debounceRef.current !== null) {
-      clearTimeout(debounceRef.current)
-      debounceRef.current = null
+  const mesmoNumero = (a: string, b: string) => {
+    const normalizar = (valor: string) => {
+      const texto = valor.trim()
+      if (texto === '') return null
+      const numero = Number.parseFloat(texto.replace(',', '.'))
+      return Number.isFinite(numero) ? numero : null
     }
-    if (pendingRef.current) {
-      onUpdate(disciplina.disciplina_id, pendingRef.current.field, pendingRef.current.value)
-      pendingRef.current = null
-    }
-  }, [disciplina.disciplina_id, onUpdate])
-
-  const handleChange = useCallback((field: 'nota_conselho' | 'parecer', value: string) => {
-    pendingRef.current = { field, value }
-    if (debounceRef.current !== null) {
-      clearTimeout(debounceRef.current)
-    }
-    debounceRef.current = setTimeout(flush, 800)
-  }, [flush])
+    return normalizar(a) === normalizar(b)
+  }
 
   return (
     <>
@@ -73,17 +61,38 @@ export default function ConselhoClasseLinhaDisciplina({ disciplina, onUpdate, re
             {readonly ? (
               <span className="text-[15px] tabular-nums">{disciplina.nota_conselho?.toFixed(2) ?? '-'}</span>
             ) : (
-              <Input
-                type="number"
-                step="0.01"
-                min="0"
-                max="10"
-                defaultValue={disciplina.nota_conselho ?? undefined}
-                onChange={e => handleChange('nota_conselho', e.target.value)}
-                onBlur={flush}
-                className="w-20 h-8 text-[14px] text-center tabular-nums"
-                placeholder="-"
-              />
+              <CampoPersistido<string>
+                key={`nota_${disciplina.disciplina_id}`}
+                chave={`nota_${disciplina.disciplina_id}`}
+                valorServidor={
+                  disciplina.nota_conselho !== null ? String(disciplina.nota_conselho) : ''
+                }
+                salvar={async valor => {
+                  await onUpdate(disciplina.disciplina_id, 'nota_conselho', valor)
+                  return { ok: true, valor }
+                }}
+                comparar={mesmoNumero}
+              >
+                {({ valor, atualizar, confirmar, erro }) => (
+                  <Input
+                    type="text"
+                    inputMode="decimal"
+                    value={valor}
+                    onChange={e => atualizar(e.target.value)}
+                    onBlur={confirmar}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') confirmar()
+                    }}
+                    aria-invalid={Boolean(erro)}
+                    aria-label={`Nota do conselho de ${disciplina.nome}`}
+                    className={cn(
+                      'w-20 h-8 text-[14px] text-center tabular-nums',
+                      erro && 'border-destructive'
+                    )}
+                    placeholder="-"
+                  />
+                )}
+              </CampoPersistido>
             )}
           </div>
         </TableCell>
@@ -96,13 +105,31 @@ export default function ConselhoClasseLinhaDisciplina({ disciplina, onUpdate, re
               <p className="mt-1">{disciplina.parecer ?? '-'}</p>
             </div>
           ) : (
-            <Textarea
-              defaultValue={disciplina.parecer ?? ''}
-              onChange={e => handleChange('parecer', e.target.value)}
-              onBlur={flush}
-              className="h-auto min-h-16 bg-card text-[15px] border-border"
-              placeholder="Parecer do conselho..."
-            />
+            <CampoPersistido<string>
+              key={`parecer_${disciplina.disciplina_id}`}
+              chave={`parecer_${disciplina.disciplina_id}`}
+              valorServidor={disciplina.parecer ?? ''}
+              salvar={async valor => {
+                await onUpdate(disciplina.disciplina_id, 'parecer', valor)
+                return { ok: true, valor }
+              }}
+              comparar={(a, b) => a.trim() === b.trim()}
+            >
+              {({ valor, atualizar, confirmar, erro }) => (
+                <Textarea
+                  value={valor}
+                  onChange={e => atualizar(e.target.value)}
+                  onBlur={confirmar}
+                  aria-invalid={Boolean(erro)}
+                  aria-label={`Parecer do conselho de ${disciplina.nome}`}
+                  className={cn(
+                    'h-auto min-h-16 bg-card text-[15px] border-border',
+                    erro && 'border-destructive'
+                  )}
+                  placeholder="Parecer do conselho..."
+                />
+              )}
+            </CampoPersistido>
           )}
         </TableCell>
       </TableRow>

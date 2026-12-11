@@ -5,6 +5,7 @@ import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
 import {
   salvarNota,
+  salvarDataAvaliacao,
   salvarRecuperacao,
   listarNotasTurmaDisciplina,
   listarRecuperacoes,
@@ -18,6 +19,7 @@ import {
   type ConfigNumericaCompleta,
   type AvaliacaoPredefinida,
 } from '@/lib/actions/avaliacoes-numericas'
+import type { ResultadoSalvamento } from '@/lib/salvamento-fila'
 import { type AlunoMatriculado } from '@/lib/actions/diario-classe'
 import {
   Accordion,
@@ -36,6 +38,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { StatusBadge } from '@/components/feedback/status-badge'
+import { CampoPersistido } from '@/components/diario-classe/campo-persistido'
+import { flushCamposPendentes, type StatusCampo } from '@/hooks/use-campo-persistido'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Progress } from '@/components/ui/progress'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -119,7 +123,7 @@ const recTabMeta: Record<RecTipo, { label: string; icon: LucideIcon }> = {
 
 const recTipoOrder: RecTipo[] = ['avaliacao', 'periodo', 'final']
 
-type FeedbackEstado = { state: 'idle' | 'saving' | 'saved'; updatedAt?: string }
+type FeedbackEstado = { state: 'idle' | 'saving' | 'saved' | 'error'; updatedAt?: string }
 
 function formatarHora(iso?: string | null): string {
   if (!iso) return ''
@@ -138,6 +142,14 @@ function SaveStatus({ feedback }: { feedback?: FeedbackEstado }) {
       <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
         <Loader2 className="h-3 w-3 animate-spin" />
         Salvando...
+      </span>
+    )
+  }
+  if (feedback.state === 'error') {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-semibold text-destructive">
+        <AlertCircle className="h-3 w-3" />
+        Não salvo
       </span>
     )
   }
@@ -207,14 +219,13 @@ export default function AvaliacoesNumericas({
   const [loading, setLoading] = useState(true)
   const [feedback, setFeedback] = useState<Record<string, FeedbackEstado>>({})
 
-  const timersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
   const recalcTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const notaIdsRef = useRef<Map<string, string>>(new Map())
+  const dadosKeyRef = useRef('')
+  const [resetKey, setResetKey] = useState(0)
 
   useEffect(() => {
-    const timers = timersRef.current
     return () => {
-      Object.values(timers).forEach(t => clearTimeout(t))
       if (recalcTimerRef.current) clearTimeout(recalcTimerRef.current)
     }
   }, [])
@@ -318,8 +329,9 @@ export default function AvaliacoesNumericas({
     return 'cinza'
   }
 
-  const carregar = useCallback(async () => {
+  const carregar = useCallback(async (forcar = false) => {
     if (!disciplinaId || !turmaId) {
+      dadosKeyRef.current = ''
       setNotas([])
       setRecuperacoes([])
       setDescricoes([])
@@ -329,6 +341,9 @@ export default function AvaliacoesNumericas({
       setLoading(false)
       return
     }
+    const chaveDados = `${turmaId}|${disciplinaId}|${periodoAtivo}|${metodoId ?? ''}|${quantidadePeriodosNumerico}`
+    if (!forcar && dadosKeyRef.current === chaveDados) return
+    dadosKeyRef.current = chaveDados
     setLoading(true)
     try {
       const [notasData, recsData, descs, cfg] = await Promise.all([
@@ -393,87 +408,49 @@ export default function AvaliacoesNumericas({
     }, 600)
   }, [turmaId, disciplinaId, quantidadePeriodosNumerico, pessoaId])
 
-  const agendarSalvarNota = useCallback(
-    (alunoId: string, descricao: string, valor: number | null, dataAplicacao: string | null) => {
-      const p = periodoAtivo
-      const key = `${alunoId}_${p}_${descricao}`
-      const timerKey = `nota_${key}`
-      const cardKey = `${alunoId}_${p}`
-      if (timersRef.current[timerKey]) clearTimeout(timersRef.current[timerKey])
+  const chaveNota = (alunoId: string, descricao: string, periodo: number) =>
+    `${alunoId}_${periodo}_${descricao}`
 
-      timersRef.current[timerKey] = setTimeout(async () => {
-        setFeedback(prev => ({ ...prev, [cardKey]: { state: 'saving' } }))
-        try {
-          const rowId = notaIdsRef.current.get(key) || null
-          const result = await salvarNota(
-            schoolId,
-            turmaId,
-            alunoId,
-            disciplinaId,
-            p,
-            valor,
-            descricao,
-            dataAplicacao,
-            rowId,
-            pessoaId
-          )
-          if (!result.success) {
-            toast.error('Erro ao salvar nota: ' + result.error)
-            setFeedback(prev => ({ ...prev, [cardKey]: { state: 'idle' } }))
-            return
-          }
-          if (result.id) notaIdsRef.current.set(key, result.id)
-          setNotas(prev => {
-            const idx = prev.findIndex(
-              n => n.aluno_id === alunoId && n.periodo === p && n.descricao === descricao
-            )
-            if (idx < 0) {
-              return [
-                ...prev,
-                {
-                  id: result.id || '',
-                  aluno_id: alunoId,
-                  disciplina_id: disciplinaId,
-                  periodo: p,
-                  valor,
-                  descricao,
-                  data_aplicacao: dataAplicacao,
-                },
-              ]
-            }
-            const next = [...prev]
-            next[idx] = {
-              ...next[idx],
-              id: result.id || next[idx].id,
-              valor,
-              data_aplicacao: dataAplicacao,
-            }
-            return next
-          })
-          const updatedAt = new Date().toISOString()
-          setFeedback(prev => ({ ...prev, [cardKey]: { state: 'saved', updatedAt } }))
-          if (timersRef.current[cardKey]) clearTimeout(timersRef.current[cardKey])
-          timersRef.current[cardKey] = setTimeout(() => {
-            setFeedback(prev => ({ ...prev, [cardKey]: { state: 'idle' } }))
-          }, 4000)
-          agendarRecalc()
-          if (result.conselho_removido) {
-            toast.warning('Nota do conselho removida — a avaliação foi alterada. Reavalie no Conselho de Classe.')
-          }
-        } catch {
-          toast.error('Erro ao salvar nota')
-          setFeedback(prev => ({ ...prev, [cardKey]: { state: 'idle' } }))
-        }
-      }, 800)
-    },
-    [schoolId, turmaId, disciplinaId, periodoAtivo, pessoaId, agendarRecalc]
-  )
+  const chaveRec = (
+    alunoId: string,
+    tipo: RecTipo,
+    periodo: number | null,
+    descricao?: string | null
+  ) => `${alunoId}_${tipo}_${periodo ?? 'F'}_${descricao ?? ''}`
 
-  const handleNotaChange = (alunoId: string, descricao: string, valorRaw: string) => {
-    if (!podeEditar) return
-    const max = getNotaMaxima(descricao)
-    const parsed = valorRaw.trim() === '' ? null : parseFloat(valorRaw.replace(',', '.'))
-    const numValor = parsed === null || Number.isNaN(parsed) ? null : Math.min(Math.max(parsed, 0), max)
+  const parseNumero = (raw: string, max: number): number | null => {
+    const texto = raw.trim()
+    if (texto === '') return null
+    const parsed = Number.parseFloat(texto.replace(',', '.'))
+    if (!Number.isFinite(parsed)) return null
+    return Math.min(Math.max(parsed, 0), max)
+  }
+
+  const mesmoNumero = (a: string, b: string): boolean => {
+    const normalizar = (valor: string) => {
+      const texto = valor.trim()
+      if (texto === '') return null
+      const numero = Number.parseFloat(texto.replace(',', '.'))
+      return Number.isFinite(numero) ? numero : null
+    }
+    return normalizar(a) === normalizar(b)
+  }
+
+  const registrarFeedback = (cardKey: string, status: StatusCampo, savedAt: string | null) => {
+    setFeedback(prev => ({
+      ...prev,
+      [cardKey]: { state: status, updatedAt: savedAt ?? undefined },
+    }))
+  }
+
+  const salvarCelulaNota = async (
+    alunoId: string,
+    descricao: string,
+    valorRaw: string,
+    periodo: number
+  ): Promise<ResultadoSalvamento<string>> => {
+    const p = periodo
+    const numValor = parseNumero(valorRaw, getNotaMaxima(descricao))
     let dataAplicacao = datasAvaliacoes.get(`${alunoId}_${descricao}`) ?? null
     if (dataAplicacao === null && numValor !== null) {
       dataAplicacao = hojeISO()
@@ -484,33 +461,125 @@ export default function AvaliacoesNumericas({
       })
     }
 
-    setNotas(prev => {
-      const idx = prev.findIndex(
-        n => n.aluno_id === alunoId && n.periodo === periodoAtivo && n.descricao === descricao
+    try {
+      const key = chaveNota(alunoId, descricao, p)
+      const result = await salvarNota(
+        schoolId,
+        turmaId,
+        alunoId,
+        disciplinaId,
+        p,
+        numValor,
+        descricao,
+        dataAplicacao,
+        notaIdsRef.current.get(key) ?? null,
+        pessoaId
       )
-      if (idx >= 0) {
-        const next = [...prev]
-        next[idx] = { ...next[idx], valor: numValor }
-        return next
+      if (!result.success) {
+        toast.error('Erro ao salvar nota: ' + result.error)
+        return { ok: false, erro: result.error || 'Erro ao salvar nota' }
       }
-      return [
-        ...prev,
-        {
-          id: '',
-          aluno_id: alunoId,
-          disciplina_id: disciplinaId,
-          periodo: periodoAtivo,
+      if (result.id) notaIdsRef.current.set(key, result.id)
+      setNotas(prev => {
+        const idx = prev.findIndex(
+          n => n.aluno_id === alunoId && n.periodo === p && n.descricao === descricao
+        )
+        if (idx < 0) {
+          return [
+            ...prev,
+            {
+              id: result.id || '',
+              aluno_id: alunoId,
+              disciplina_id: disciplinaId,
+              periodo: p,
+              valor: numValor,
+              descricao,
+              data_aplicacao: dataAplicacao,
+            },
+          ]
+        }
+        const next = [...prev]
+        next[idx] = {
+          ...next[idx],
+          id: result.id || next[idx].id,
           valor: numValor,
-          descricao,
           data_aplicacao: dataAplicacao,
-        },
-      ]
-    })
-
-    agendarSalvarNota(alunoId, descricao, numValor, dataAplicacao)
+        }
+        return next
+      })
+      agendarRecalc()
+      if (result.conselho_removido) {
+        toast.warning('Nota do conselho removida — a avaliação foi alterada. Reavalie no Conselho de Classe.')
+      }
+      return { ok: true, valor: valorRaw }
+    } catch {
+      return { ok: false, erro: 'Erro ao salvar nota' }
+    }
   }
 
-  const handleDataChange = (alunoId: string, descricao: string, date: string) => {
+  const salvarCelulaRec = async (
+    alunoId: string,
+    tipo: RecTipo,
+    periodo: number | null,
+    descricao: string | null,
+    valorRaw: string
+  ): Promise<ResultadoSalvamento<string>> => {
+    const max = tipo === 'avaliacao' && descricao ? getNotaMaxima(descricao) : 10
+    const numValor = parseNumero(valorRaw, max)
+    const existing = getRec(alunoId, tipo, periodo, descricao)
+
+    try {
+      const result = await salvarRecuperacao(
+        schoolId,
+        turmaId,
+        alunoId,
+        disciplinaId,
+        tipo,
+        periodo,
+        numValor,
+        descricao,
+        existing?.id || null,
+        pessoaId
+      )
+      if (!result.success) {
+        toast.error('Erro ao salvar recuperação: ' + result.error)
+        return { ok: false, erro: result.error || 'Erro ao salvar recuperação' }
+      }
+      setRecuperacoes(prev => {
+        const idx = prev.findIndex(
+          r =>
+            r.aluno_id === alunoId &&
+            r.tipo === tipo &&
+            r.periodo === periodo &&
+            (r.descricao ?? null) === (descricao ?? null)
+        )
+        const novo: Recuperacao = {
+          id: result.id || (idx >= 0 ? prev[idx].id : ''),
+          aluno_id: alunoId,
+          disciplina_id: disciplinaId,
+          periodo,
+          tipo,
+          descricao,
+          valor: numValor,
+        }
+        if (idx >= 0) {
+          const next = [...prev]
+          next[idx] = novo
+          return next
+        }
+        return [...prev, novo]
+      })
+      agendarRecalc()
+      if (result.conselho_removido) {
+        toast.warning('Nota do conselho removida — a recuperação foi alterada. Reavalie no Conselho de Classe.')
+      }
+      return { ok: true, valor: valorRaw }
+    } catch {
+      return { ok: false, erro: 'Erro ao salvar recuperação' }
+    }
+  }
+
+  const handleDataChange = async (alunoId: string, descricao: string, date: string) => {
     if (!podeEditar) return
     setDatasAvaliacoes(prev => {
       const next = new Map(prev)
@@ -518,19 +587,59 @@ export default function AvaliacoesNumericas({
       else next.delete(`${alunoId}_${descricao}`)
       return next
     })
-    const atual = getNota(alunoId, descricao)
-    agendarSalvarNota(alunoId, descricao, atual?.valor ?? null, date || null)
+
+    const p = periodoAtivo
+    const key = chaveNota(alunoId, descricao, p)
+    const result = await salvarDataAvaliacao(
+      schoolId,
+      turmaId,
+      alunoId,
+      disciplinaId,
+      p,
+      descricao,
+      date || null,
+      notaIdsRef.current.get(key) ?? null,
+      pessoaId
+    )
+    if (!result.success) {
+      toast.error('Erro ao salvar data da avaliação: ' + result.error)
+      return
+    }
+    if (result.id) notaIdsRef.current.set(key, result.id)
+    setNotas(prev => {
+      const idx = prev.findIndex(
+        n => n.aluno_id === alunoId && n.periodo === p && n.descricao === descricao
+      )
+      if (idx < 0) {
+        if (!date) return prev
+        return [
+          ...prev,
+          {
+            id: result.id || '',
+            aluno_id: alunoId,
+            disciplina_id: disciplinaId,
+            periodo: p,
+            valor: null,
+            descricao,
+            data_aplicacao: date,
+          },
+        ]
+      }
+      const next = [...prev]
+      next[idx] = { ...next[idx], id: result.id || next[idx].id, data_aplicacao: date || null }
+      return next
+    })
   }
 
   const handleLimparNotas = async (alunoId: string) => {
     if (!podeEditar) return
     const p = periodoAtivo
-    setNotas(prev => prev.filter(n => !(n.aluno_id === alunoId && n.periodo === p)))
+    await flushCamposPendentes()
     descricoes.forEach(d => {
-      notaIdsRef.current.delete(`${alunoId}_${p}_${d}`)
-      const timerKey = `nota_${alunoId}_${p}_${d}`
-      if (timersRef.current[timerKey]) clearTimeout(timersRef.current[timerKey])
+      notaIdsRef.current.delete(chaveNota(alunoId, d, p))
     })
+    setResetKey(k => k + 1)
+    setNotas(prev => prev.filter(n => !(n.aluno_id === alunoId && n.periodo === p)))
     try {
       const res = await limparNotasAluno(turmaId, alunoId, disciplinaId, p, pessoaId)
       if (!res.success) {
@@ -551,107 +660,6 @@ export default function AvaliacoesNumericas({
     if (!novaDescricao.trim()) return
     setDescricoes(prev => [...prev, novaDescricao.trim()])
     setNovaDescricao('')
-  }
-
-  const agendarSalvarRec = useCallback(
-    (alunoId: string, tipo: RecTipo, periodo: number | null, descricao: string | null, valor: number | null) => {
-      const key = `${alunoId}_${tipo}_${periodo ?? 'F'}_${descricao ?? ''}`
-      const timerKey = `rec_${key}`
-      if (timersRef.current[timerKey]) clearTimeout(timersRef.current[timerKey])
-
-      timersRef.current[timerKey] = setTimeout(async () => {
-        try {
-          const existing = getRec(alunoId, tipo, periodo, descricao)
-          const result = await salvarRecuperacao(
-            schoolId,
-            turmaId,
-            alunoId,
-            disciplinaId,
-            tipo,
-            periodo,
-            valor,
-            descricao,
-            existing?.id || null,
-            pessoaId
-          )
-          if (!result.success) {
-            toast.error('Erro ao salvar recuperação: ' + result.error)
-            return
-          }
-          setRecuperacoes(prev => {
-            const idx = prev.findIndex(
-              r =>
-                r.aluno_id === alunoId &&
-                r.tipo === tipo &&
-                r.periodo === periodo &&
-                (r.descricao ?? null) === (descricao ?? null)
-            )
-            const novo: Recuperacao = {
-              id: result.id || (idx >= 0 ? prev[idx].id : ''),
-              aluno_id: alunoId,
-              disciplina_id: disciplinaId,
-              periodo,
-              tipo,
-              descricao,
-              valor,
-            }
-            if (idx >= 0) {
-              const next = [...prev]
-              next[idx] = novo
-              return next
-            }
-            return [...prev, novo]
-          })
-          agendarRecalc()
-          if (result.conselho_removido) {
-            toast.warning('Nota do conselho removida — a recuperação foi alterada. Reavalie no Conselho de Classe.')
-          }
-        } catch {
-          toast.error('Erro ao salvar recuperação')
-        }
-      }, 600)
-    },
-    [schoolId, turmaId, disciplinaId, pessoaId, agendarRecalc, getRec]
-  )
-
-  const handleRecChange = (
-    alunoId: string,
-    tipo: RecTipo,
-    periodo: number | null,
-    descricao: string | null,
-    valorRaw: string
-  ) => {
-    if (!podeEditar) return
-    const max = tipo === 'avaliacao' && descricao ? getNotaMaxima(descricao) : 10
-    const parsed = valorRaw.trim() === '' ? null : parseFloat(valorRaw.replace(',', '.'))
-    const numValor = parsed === null || Number.isNaN(parsed) ? null : Math.min(Math.max(parsed, 0), max)
-
-    setRecuperacoes(prev => {
-      const idx = prev.findIndex(
-        r =>
-          r.aluno_id === alunoId &&
-          r.tipo === tipo &&
-          r.periodo === periodo &&
-          (r.descricao ?? null) === (descricao ?? null)
-      )
-      const novo: Recuperacao = {
-        id: idx >= 0 ? prev[idx].id : '',
-        aluno_id: alunoId,
-        disciplina_id: disciplinaId,
-        periodo,
-        tipo,
-        descricao,
-        valor: numValor,
-      }
-      if (idx >= 0) {
-        const next = [...prev]
-        next[idx] = novo
-        return next
-      }
-      return [...prev, novo]
-    })
-
-    agendarSalvarRec(alunoId, tipo, periodo, descricao, numValor)
   }
 
   const renderPills = (alunoId: string) =>
@@ -749,8 +757,7 @@ export default function AvaliacoesNumericas({
         <Select
           value={disciplinaId}
           onValueChange={v => {
-            Object.values(timersRef.current).forEach(t => clearTimeout(t))
-            timersRef.current = {}
+            void flushCamposPendentes()
             setDisciplinaId(v)
             setAlunoExpandido('')
             setSubAba('resumo')
@@ -1158,24 +1165,45 @@ export default function AvaliacoesNumericas({
                                   <TableRow>
                                     {descricoes.map(d => {
                                       const nota = getNota(aluno.id, d)
-                                      const vazio = (nota?.valor ?? null) === null
+                                      const vazioServidor = (nota?.valor ?? null) === null
                                       return (
                                         <TableCell key={d} className="px-1.5 py-1.5 text-center">
-                                          <Input
-                                            type="number"
-                                            step="0.1"
-                                            min="0"
-                                            max={getNotaMaxima(d)}
-                                            value={nota?.valor ?? ''}
-                                            onChange={e => handleNotaChange(aluno.id, d, e.target.value)}
-                                            disabled={!podeEditar}
-                                            className={cn(
-                                              'mx-auto h-9 w-16 rounded-sm text-center text-[14px] font-semibold tabular-nums',
-                                              vazio
-                                                ? 'border-dashed border-foreground/30 bg-muted/60'
-                                                : 'border-border bg-card'
-                                            )}
-                                          />
+                                          <CampoPersistido<string>
+                                            key={`nota_${aluno.id}_${periodoAtivo}_${d}_${resetKey}`}
+                                            chave={chaveNota(aluno.id, d, periodoAtivo)}
+                                            valorServidor={nota?.valor != null ? String(nota.valor) : ''}
+                                            salvar={valor => salvarCelulaNota(aluno.id, d, valor, periodoAtivo)}
+                                            comparar={mesmoNumero}
+                                            onStatusChange={(status, savedAt) =>
+                                              registrarFeedback(cardKey, status, savedAt)
+                                            }
+                                          >
+                                            {({ valor, atualizar, confirmar, erro }) => {
+                                              const vazio = valor.trim() === '' && vazioServidor
+                                              return (
+                                                <Input
+                                                  type="text"
+                                                  inputMode="decimal"
+                                                  value={valor}
+                                                  onChange={e => atualizar(e.target.value)}
+                                                  onBlur={confirmar}
+                                                  onKeyDown={e => {
+                                                    if (e.key === 'Enter') confirmar()
+                                                  }}
+                                                  disabled={!podeEditar}
+                                                  aria-invalid={Boolean(erro)}
+                                                  aria-label={`Nota de ${d}`}
+                                                  className={cn(
+                                                    'mx-auto h-9 w-16 rounded-sm text-center text-[14px] font-semibold tabular-nums',
+                                                    vazio
+                                                      ? 'border-dashed border-foreground/30 bg-muted/60'
+                                                      : 'border-border bg-card',
+                                                    erro && 'border-destructive'
+                                                  )}
+                                                />
+                                              )
+                                            }}
+                                          </CampoPersistido>
                                         </TableCell>
                                       )
                                     })}
@@ -1295,7 +1323,6 @@ export default function AvaliacoesNumericas({
                                   const notaVal = nota?.valor ?? null
                                   const precisaRec = notaVal !== null && notaVal < mediaMinima
                                   const rec = getRec(aluno.id, 'avaliacao', periodoAtivo, d)
-                                  const recMax = getNotaMaxima(d)
                                   return (
                                     <TableCell key={d} className="px-2 py-1.5 text-center">
                                       <div className="flex items-center justify-center gap-2">
@@ -1308,18 +1335,33 @@ export default function AvaliacoesNumericas({
                                           {notaVal !== null ? notaVal : '—'}
                                         </span>
                                         {precisaRec && (
-                                          <Input
-                                            type="number"
-                                            step="0.1"
-                                            min="0"
-                                            max={recMax}
-                                            value={rec?.valor ?? ''}
-                                            onChange={e =>
-                                              handleRecChange(aluno.id, 'avaliacao', periodoAtivo, d, e.target.value)
-                                            }
-                                            disabled={!podeEditar}
-                                            className="h-8 w-14 text-center text-[12px] font-semibold tabular-nums"
-                                          />
+                                          <CampoPersistido<string>
+                                            key={`rec_av_${aluno.id}_${periodoAtivo}_${d}_${resetKey}`}
+                                            chave={chaveRec(aluno.id, 'avaliacao', periodoAtivo, d)}
+                                            valorServidor={rec?.valor != null ? String(rec.valor) : ''}
+                                            salvar={valor => salvarCelulaRec(aluno.id, 'avaliacao', periodoAtivo, d, valor)}
+                                            comparar={mesmoNumero}
+                                          >
+                                            {({ valor, atualizar, confirmar, erro }) => (
+                                              <Input
+                                                type="text"
+                                                inputMode="decimal"
+                                                value={valor}
+                                                onChange={e => atualizar(e.target.value)}
+                                                onBlur={confirmar}
+                                                onKeyDown={e => {
+                                                  if (e.key === 'Enter') confirmar()
+                                                }}
+                                                disabled={!podeEditar}
+                                                aria-invalid={Boolean(erro)}
+                                                aria-label={`Recuperação de ${d}`}
+                                                className={cn(
+                                                  'h-8 w-14 text-center text-[12px] font-semibold tabular-nums',
+                                                  erro && 'border-destructive'
+                                                )}
+                                              />
+                                            )}
+                                          </CampoPersistido>
                                         )}
                                       </div>
                                     </TableCell>
@@ -1406,18 +1448,33 @@ export default function AvaliacoesNumericas({
                                       </TableCell>
                                       <TableCell className="px-2 py-1.5 text-center">
                                         {precisaRec ? (
-                                          <Input
-                                            type="number"
-                                            step="0.1"
-                                            min="0"
-                                            max="10"
-                                            value={rec?.valor ?? ''}
-                                            onChange={e =>
-                                              handleRecChange(aluno.id, 'periodo', periodoAtivo, null, e.target.value)
-                                            }
-                                            disabled={!podeEditar}
-                                            className="mx-auto h-8 w-14 text-center text-[12px] font-semibold tabular-nums"
-                                          />
+                                          <CampoPersistido<string>
+                                            key={`rec_per_${aluno.id}_${periodoAtivo}_${resetKey}`}
+                                            chave={chaveRec(aluno.id, 'periodo', periodoAtivo)}
+                                            valorServidor={rec?.valor != null ? String(rec.valor) : ''}
+                                            salvar={valor => salvarCelulaRec(aluno.id, 'periodo', periodoAtivo, null, valor)}
+                                            comparar={mesmoNumero}
+                                          >
+                                            {({ valor, atualizar, confirmar, erro }) => (
+                                              <Input
+                                                type="text"
+                                                inputMode="decimal"
+                                                value={valor}
+                                                onChange={e => atualizar(e.target.value)}
+                                                onBlur={confirmar}
+                                                onKeyDown={e => {
+                                                  if (e.key === 'Enter') confirmar()
+                                                }}
+                                                disabled={!podeEditar}
+                                                aria-invalid={Boolean(erro)}
+                                                aria-label="Recuperação do período"
+                                                className={cn(
+                                                  'mx-auto h-8 w-14 text-center text-[12px] font-semibold tabular-nums',
+                                                  erro && 'border-destructive'
+                                                )}
+                                              />
+                                            )}
+                                          </CampoPersistido>
                                         ) : (
                                           <span className="text-[13px] font-semibold text-muted-foreground">—</span>
                                         )}
@@ -1497,16 +1554,33 @@ export default function AvaliacoesNumericas({
                                         </span>
                                       </TableCell>
                                       <TableCell className="px-2 py-2 text-center">
-                                        <Input
-                                          type="number"
-                                          step="0.1"
-                                          min="0"
-                                          max="10"
-                                          value={rec?.valor ?? ''}
-                                          onChange={e => handleRecChange(aluno.id, 'final', null, null, e.target.value)}
-                                          disabled={!podeEditar}
-                                          className="mx-auto h-8 w-16 text-center text-[13px] font-semibold tabular-nums"
-                                        />
+                                        <CampoPersistido<string>
+                                          key={`rec_fin_${aluno.id}_${resetKey}`}
+                                          chave={chaveRec(aluno.id, 'final', null)}
+                                          valorServidor={rec?.valor != null ? String(rec.valor) : ''}
+                                          salvar={valor => salvarCelulaRec(aluno.id, 'final', null, null, valor)}
+                                          comparar={mesmoNumero}
+                                        >
+                                          {({ valor, atualizar, confirmar, erro }) => (
+                                            <Input
+                                              type="text"
+                                              inputMode="decimal"
+                                              value={valor}
+                                              onChange={e => atualizar(e.target.value)}
+                                              onBlur={confirmar}
+                                              onKeyDown={e => {
+                                                if (e.key === 'Enter') confirmar()
+                                              }}
+                                              disabled={!podeEditar}
+                                              aria-invalid={Boolean(erro)}
+                                              aria-label="Recuperação final"
+                                              className={cn(
+                                                'mx-auto h-8 w-16 text-center text-[13px] font-semibold tabular-nums',
+                                                erro && 'border-destructive'
+                                              )}
+                                            />
+                                          )}
+                                        </CampoPersistido>
                                       </TableCell>
                                       <TableCell className="px-2 py-2 text-center">
                                         <span

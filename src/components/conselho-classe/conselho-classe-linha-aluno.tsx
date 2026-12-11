@@ -14,7 +14,7 @@ type Props = {
     nome: string
     disciplinas: DisciplinaDesempenho[]
   }
-  onSalvarNota: (alunoId: string, disciplinaId: string, field: 'nota_conselho' | 'parecer', value: string) => void
+  onSalvarNota: (alunoId: string, disciplinaId: string, field: 'nota_conselho' | 'parecer', value: string) => Promise<void>
   readonly: boolean
 }
 

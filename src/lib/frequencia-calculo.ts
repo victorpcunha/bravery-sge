@@ -1,5 +1,8 @@
+import { classificarRegistroFrequencia } from '@/lib/frequencia-regras'
+
 export type RegistroFrequencia = {
   status: string | null
+  justificativa_abonada?: boolean | null
   horario_id?: string | null
   data_aula?: string | null
   dia_letivo?: string | null
@@ -12,9 +15,11 @@ export type FrequenciaAcumulada = {
 }
 
 /**
- * Acumula registros de frequência com a mesma semântica do Boletim:
- * - P e FJ contam como presença;
- * - F e FJ contam como falta;
+ * Acumula registros de frequência com a regra única da spec 051:
+ * - P conta presença;
+ * - F conta falta;
+ * - FJ abonada conta presença;
+ * - FJ não abonada, pendente ou legada conta falta justificada;
  * - em `por_aula`, só horários ativos (grade + extras) entram.
  */
 export function acumularRegistrosFrequencia(
@@ -30,9 +35,12 @@ export function acumularRegistrosFrequencia(
       if (!registro.horario_id || !horariosAtivos.has(registro.horario_id)) continue
     }
 
+    const classificacao = classificarRegistroFrequencia(registro.status, registro.justificativa_abonada)
+    if (!classificacao.presenca && !classificacao.falta) continue
+
     acumulado.total += 1
-    if (registro.status === 'P' || registro.status === 'FJ') acumulado.presencas += 1
-    if (registro.status === 'F' || registro.status === 'FJ') acumulado.faltas += 1
+    if (classificacao.presenca) acumulado.presencas += 1
+    if (classificacao.falta) acumulado.faltas += 1
   }
 
   return acumulado

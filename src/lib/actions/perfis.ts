@@ -481,8 +481,7 @@ export async function validarPermissaoEstrita(
   pessoaId: string,
   recursoCodigo: string,
   acao: 'visualizar' | 'criar' | 'editar' | 'excluir'
-) {
-  if (!pessoaId) {
+) {  if (!pessoaId) {
     return
   }
 
@@ -507,4 +506,27 @@ export async function validarPermissaoEstrita(
   }
 
   await validarPermissaoServer(pessoaId, recursoCodigo, acao)
+}
+
+/**
+ * Garante que o operador só acesse dados da própria escola (superadmin livre).
+ * Defesa adicional contra URL/param adulterados em actions com escopo por escola.
+ */
+export async function validarEscolaDaPessoa(
+  pessoaId: string | null | undefined,
+  schoolId: string
+) {
+  if (!pessoaId) return
+
+  const { data: pessoa } = await supabase
+    .from('people')
+    .select('school_id, is_super_admin')
+    .eq('id', pessoaId)
+    .maybeSingle()
+
+  if (!pessoa) return
+  if (pessoa.is_super_admin) return
+  if (pessoa.school_id !== schoolId) {
+    throw new Error('Acesso negado: escola não permitida')
+  }
 }
