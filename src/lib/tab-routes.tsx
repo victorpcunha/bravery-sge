@@ -38,6 +38,7 @@ import {
   Receipt,
   Settings2,
   ListChecks,
+  Activity,
 } from 'lucide-react'
 import type { TabParams } from '@/lib/tab-params'
 
@@ -98,6 +99,7 @@ import OcorrenciaNovaPage from '@/app/(app)/ocorrencias/novo/page'
 import OcorrenciaEditarPage from '@/app/(app)/ocorrencias/[id]/page'
 import JustificativasFaltaPage from '@/app/(app)/configuracoes/justificativas-falta/page'
 import FaltasJustificadasPage from '@/app/(app)/gestao-academica/faltas-justificadas/page'
+import AcompanhamentoFrequenciasPage from '@/app/(app)/gestao-academica/acompanhamento-frequencias/page'
 
 export const TAB_MODULES = {
   dashboard: 'dashboard',
@@ -139,6 +141,7 @@ export const TAB_MODULES = {
   'faturamento-configuracao': 'faturamento-configuracao',
   'justificativas-falta': 'justificativas-falta',
   'faltas-justificadas': 'faltas-justificadas',
+  'acompanhamento-frequencias': 'acompanhamento-frequencias',
 } as const
 
 export type TabModuleId = (typeof TAB_MODULES)[keyof typeof TAB_MODULES]
@@ -191,6 +194,7 @@ export const MODULES: Record<TabModuleId, ModuleMeta> = {
   [TAB_MODULES['faturamento-configuracao']]: { title: 'Configuração', icon: Settings2 },
   [TAB_MODULES['justificativas-falta']]: { title: 'Justificativas de Falta', icon: ListChecks },
   [TAB_MODULES['faltas-justificadas']]: { title: 'Faltas Justificadas', icon: ClipboardList },
+  [TAB_MODULES['acompanhamento-frequencias']]: { title: 'Acompanhamento de Frequências', icon: Activity },
 }
 
 export type TabRoute = {
@@ -300,6 +304,11 @@ const ROUTES: TabRoute[] = [
     module: TAB_MODULES['faltas-justificadas'],
     match: exact('/gestao-academica/faltas-justificadas'),
     Component: FaltasJustificadasPage,
+  },
+  {
+    module: TAB_MODULES['acompanhamento-frequencias'],
+    match: exact('/gestao-academica/acompanhamento-frequencias'),
+    Component: AcompanhamentoFrequenciasPage,
   },
 
   // Gestão Pedagógica

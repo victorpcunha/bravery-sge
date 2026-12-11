@@ -12,7 +12,6 @@ import {
   ScrollText,
   Wallet,
   Settings2,
-  ListChecks,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { TAB_MODULES, type TabModuleId } from '@/lib/tab-routes'
@@ -138,6 +137,7 @@ export const NAVEGACAO: ItemNavegacao[] = [
         'gestao-academica.rematriculas',
         'portal.comunicados',
         'gestao-academica.ocorrencias',
+        'gestao-academica.acompanhamento-frequencias',
       ],
     },
     submenu: [
@@ -170,6 +170,12 @@ export const NAVEGACAO: ItemNavegacao[] = [
         titulo: 'Faltas Justificadas',
         href: '/gestao-academica/faltas-justificadas',
         acesso: { tipo: 'anyOf', recursos: ['gestao-academica.faltas-justificadas'] },
+      },
+      {
+        module: TAB_MODULES['acompanhamento-frequencias'],
+        titulo: 'Acompanhamento de Frequências',
+        href: '/gestao-academica/acompanhamento-frequencias',
+        acesso: { tipo: 'anyOf', recursos: ['gestao-academica.acompanhamento-frequencias'] },
       },
       {
         module: TAB_MODULES.comunicados,

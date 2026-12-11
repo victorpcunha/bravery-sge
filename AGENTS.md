@@ -422,6 +422,15 @@ Sistema de Gestão Escolar completo: turmas, quadro de aulas, indicadores de ava
   - **Verificado**: `npx tsc --noEmit` limpo + `npx next build` verde (58 rotas); eslint sem erros nos arquivos novos (1 warning de RHF); QA do quickstart e migrations pendentes de ambiente
   - Notas: 2 migrations (a aplicar); 0 novas deps npm
 
+- **Acompanhamento de Frequências (spec 052, implementada 2026-12-10)**:
+  - Spec/plan/research/data-model/contracts/quickstart/tasks em `specs/052-acompanhamento-frequencias/`
+  - **Tela** `/gestao-academica/acompanhamento-frequencias` (recurso `gestao-academica.acompanhamento-frequencias`; submenu Gestão Acadêmica + aba própria): filtros Unidade (superadmin), Ano (ativo), Turma, Aluno; card Acompanhamento com Mês ("Ano inteiro"); visão individual (Resumo, Por disciplina em Aula Dada, Por mês) e visão da turma (tabela única, nome clicável, paginação 10/pág)
+  - **Cálculo único**: `acumularRegistrosFrequencia` estendido com `faltasJustificadas` + janela de datas; `src/lib/acompanhamento-frequencia.ts` agrega por aluno/disciplina/mês; FJ abonada = presença; janela ano∩matrícula; horários ativos; leitura paginada em blocos de 1.000 (limite PostgREST)
+  - **Paridade**: `getFrequenciasAlunosTurma` (Diário, aba Aluno) alinhado ao mesmo acumulador (janela + horários ativos); validado em runtime na turma `1° ANO - A` (7 alunos) — percentuais idênticos ao Acompanhamento; invariantes Resumo = total de disciplinas = soma dos meses (ex.: 43/30/13/6 = 70%)
+  - **Dados**: `patch_recurso_acompanhamento_frequencias.sql` — **aplicar via SQL Editor**; nenhuma tabela nova
+  - **Verificado**: `tsc` limpo, eslint sem novos achados, `next build` verde (59 rotas), smoke HTTP 200 na rota; QA visual/responsivo e cenários de aluno transferido/horário inativo pendentes de ambiente
+  - Notas: 1 migration (a aplicar); 0 novas deps npm; 0 auditoria (somente leitura)
+
 ## Known Issues
 - All server actions use `'use server'` + `getSupabaseAdmin()` (service_role, bypass RLS)
 - `academico_anos_letivos` usa coluna `status` (string), NÃO `ativo` (boolean)
@@ -606,10 +615,10 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/051-faltas-justificadas/plan.md
-Feature: Faltas Justificadas — Catálogo, Diário e Lançamento em Lote
-Spec: specs/051-faltas-justificadas/spec.md
-Data model: specs/051-faltas-justificadas/data-model.md
-Quickstart: specs/051-faltas-justificadas/quickstart.md
-Contracts: specs/051-faltas-justificadas/contracts/
+Current plan: specs/052-acompanhamento-frequencias/plan.md
+Feature: Acompanhamento de Frequências — Consulta por Turma e por Aluno
+Spec: specs/052-acompanhamento-frequencias/spec.md
+Data model: specs/052-acompanhamento-frequencias/data-model.md
+Quickstart: specs/052-acompanhamento-frequencias/quickstart.md
+Contracts: specs/052-acompanhamento-frequencias/contracts/
 <!-- SPECKIT END -->

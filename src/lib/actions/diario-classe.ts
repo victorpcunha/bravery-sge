@@ -16,7 +16,7 @@ import {
   listarDiasLetivosDoMes,
   type EventoDia,
 } from '@/lib/calendario-utils'
-import { classificarRegistroFrequencia } from '@/lib/frequencia-regras'
+import { acumularRegistrosFrequencia } from '@/lib/frequencia-calculo'
 
 const supabase = getSupabaseAdmin()
 
@@ -863,6 +863,8 @@ export async function getMetodoAvaliacaoDaTurma(turmaId: string) {
 
   if (err1) throw err1
   if (!turma) return null
+  // Turmas de AEE/atividades complementares não têm etapa/matriz: sem método.
+  if (!turma.etapa_ensino_id) return null
 
   const { data: matriz, error: err2 } = await supabase
     .from('academico_matrizes_curriculares')
@@ -1464,42 +1466,131 @@ export async function getFrequenciasAlunosTurma(
   criterio: string,
   pessoaId?: string | null
 ): Promise<FrequenciaAluno[]> {
-  if (criterio === 'por_aula') {
-    const { data } = await supabase
-      .from('academico_frequencias_aula')
-      .select('aluno_id, status, justificativa_abonada')
-      .eq('turma_id', turmaId)
+  await validarPermRead('gestao-pedagogica.diario-classe', pessoaId)
 
-    return agruparFrequencia(data || [])
-  }
+  const criterioNormalizado: 'por_dia' | 'por_aula' = criterio === 'por_aula' ? 'por_aula' : 'por_dia'
 
-  const { data } = await supabase
-    .from('academico_frequencias_dia')
-    .select('aluno_id, status, justificativa_abonada')
+  const { data: matriculas, error: erroMatriculas } = await supabase
+    .from('academico_matriculas')
+    .select('aluno_id, data_matricula, data_saida, situacao')
     .eq('turma_id', turmaId)
 
-  return agruparFrequencia(data || [])
-}
+  if (erroMatriculas) throw new Error(erroMatriculas.message)
 
-function agruparFrequencia(
-  registros: { aluno_id: string; status: string; justificativa_abonada?: boolean | null }[]
-): FrequenciaAluno[] {
-  const grupos = new Map<string, { presencas: number; total: number }>()
-
-  for (const r of registros) {
-    if (!r.status) continue
-    const classificacao = classificarRegistroFrequencia(r.status, r.justificativa_abonada)
-    if (!classificacao.presenca && !classificacao.falta) continue
-    const g = grupos.get(r.aluno_id) || { presencas: 0, total: 0 }
-    g.total++
-    if (classificacao.presenca) g.presencas++
-    grupos.set(r.aluno_id, g)
+  type MatriculaJanela = {
+    aluno_id: string
+    data_matricula: string | null
+    data_saida: string | null
+    situacao: string | null
   }
 
-  return Array.from(grupos.entries()).map(([aluno_id, g]) => ({
-    aluno_id,
-    frequencia: g.total > 0 ? Math.round((g.presencas / g.total) * 100) : 0,
-  }))
+  const escolhidas = new Map<string, MatriculaJanela>()
+  for (const matricula of (matriculas || []) as unknown as MatriculaJanela[]) {
+    const atual = escolhidas.get(matricula.aluno_id)
+    if (!atual) {
+      escolhidas.set(matricula.aluno_id, matricula)
+      continue
+    }
+
+    const novaAtiva = matricula.situacao === 'Ativo'
+    const atualAtiva = atual.situacao === 'Ativo'
+    if (novaAtiva && !atualAtiva) {
+      escolhidas.set(matricula.aluno_id, matricula)
+    } else if (novaAtiva === atualAtiva) {
+      const novaData = String(matricula.data_matricula || '')
+      const atualData = String(atual.data_matricula || '')
+      if (novaData > atualData) escolhidas.set(matricula.aluno_id, matricula)
+    }
+  }
+
+  const janelaPorAluno = new Map<string, { inicio: string | null; fim: string | null }>()
+  for (const [alunoId, matricula] of escolhidas) {
+    janelaPorAluno.set(alunoId, {
+      inicio: matricula.data_matricula ?? null,
+      fim: matricula.data_saida ?? null,
+    })
+  }
+
+  const horariosAtivos = new Set<string>()
+  if (criterioNormalizado === 'por_aula') {
+    const { data: quadros, error } = await supabase
+      .from('quadro_aulas')
+      .select('id')
+      .eq('turma_id', turmaId)
+      .eq('ativo', true)
+
+    if (error) throw new Error(error.message)
+
+    const mapa = await carregarHorariosAtivosPorQuadro(
+      (quadros || []).map((quadro) => String(quadro.id))
+    )
+    for (const ids of mapa.values()) {
+      for (const id of ids) horariosAtivos.add(id)
+    }
+  }
+
+  const tabela =
+    criterioNormalizado === 'por_aula'
+      ? 'academico_frequencias_aula'
+      : 'academico_frequencias_dia'
+  const colunas =
+    criterioNormalizado === 'por_aula'
+      ? 'id, aluno_id, horario_id, data_aula, status, justificativa_abonada'
+      : 'id, aluno_id, dia_letivo, status, justificativa_abonada'
+
+  type RegistroTurma = {
+    aluno_id: string
+    status: string | null
+    justificativa_abonada?: boolean | null
+    horario_id?: string | null
+    data_aula?: string | null
+    dia_letivo?: string | null
+  }
+
+  const registros: RegistroTurma[] = []
+  let from = 0
+
+  for (;;) {
+    const { data, error } = await supabase
+      .from(tabela)
+      .select(colunas)
+      .eq('turma_id', turmaId)
+      .order('id')
+      .range(from, from + 999)
+
+    if (error) throw new Error(error.message)
+
+    const lote = (data || []) as unknown as RegistroTurma[]
+    registros.push(...lote)
+    if (lote.length < 1000) break
+    from += 1000
+  }
+
+  const porAluno = new Map<string, RegistroTurma[]>()
+  for (const registro of registros) {
+    const lista = porAluno.get(registro.aluno_id) || []
+    lista.push(registro)
+    porAluno.set(registro.aluno_id, lista)
+  }
+
+  const resultado: FrequenciaAluno[] = []
+  for (const [alunoId, lista] of porAluno) {
+    const janela = janelaPorAluno.get(alunoId) || { inicio: null, fim: null }
+    const acumulado = acumularRegistrosFrequencia(
+      lista,
+      criterioNormalizado,
+      horariosAtivos,
+      janela
+    )
+
+    if (acumulado.total === 0) continue
+    resultado.push({
+      aluno_id: alunoId,
+      frequencia: Math.round((acumulado.presencas / acumulado.total) * 100),
+    })
+  }
+
+  return resultado
 }
 
 export async function getEstatisticasFrequencia(
