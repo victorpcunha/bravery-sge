@@ -12,6 +12,7 @@ import {
   ScrollText,
   Wallet,
   Settings2,
+  Shirt,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { TAB_MODULES, type TabModuleId } from '@/lib/tab-routes'
@@ -138,6 +139,7 @@ export const NAVEGACAO: ItemNavegacao[] = [
         'portal.comunicados',
         'gestao-academica.ocorrencias',
         'gestao-academica.acompanhamento-frequencias',
+        'gestao-academica.entrega-uniformes',
       ],
     },
     submenu: [
@@ -176,6 +178,13 @@ export const NAVEGACAO: ItemNavegacao[] = [
         titulo: 'Acompanhamento de Frequências',
         href: '/gestao-academica/acompanhamento-frequencias',
         acesso: { tipo: 'anyOf', recursos: ['gestao-academica.acompanhamento-frequencias'] },
+      },
+      {
+        module: TAB_MODULES['entrega-uniformes'],
+        titulo: 'Entrega de Uniformes',
+        href: '/gestao-academica/entrega-uniformes',
+        icon: Shirt,
+        acesso: { tipo: 'anyOf', recursos: ['gestao-academica.entrega-uniformes'] },
       },
       {
         module: TAB_MODULES.comunicados,

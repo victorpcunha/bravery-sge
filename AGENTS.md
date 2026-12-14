@@ -431,6 +431,15 @@ Sistema de Gestão Escolar completo: turmas, quadro de aulas, indicadores de ava
   - **Verificado**: `tsc` limpo, eslint sem novos achados, `next build` verde (59 rotas), smoke HTTP 200 na rota; QA visual/responsivo e cenários de aluno transferido/horário inativo pendentes de ambiente
   - Notas: 1 migration (a aplicar); 0 novas deps npm; 0 auditoria (somente leitura)
 
+- **Gestão de Uniformes — Aba no Cadastro e Entrega de Uniformes (spec 053, implementada 2026-12-14)**:
+  - Spec/plan/research/data-model/contracts/quickstart/tasks em `specs/053-gestao-uniformes/`
+  - **Aba Uniformes** no `PessoaForm` (`src/components/usuarios/uniformes-aluno-fields.tsx`): visível só com tipo Aluno, após Endereço; pills únicas Camisa (14 opções) e Calça (16 opções), opcionais, desmarcáveis; `uniforme_camisa`/`uniforme_calca` em `people` (CHECK oficiais); persistência via `updatePerson` com auditoria por diff no módulo Usuários; campos fora do Censo
+  - **Tela** `/gestao-academica/entrega-uniformes` (recurso `gestao-academica.entrega-uniformes`, módulo/aba própria, submenu Gestão Acadêmica): filtros Unidade (só superadmin), Ano (ativo padrão), Turma (obrigatória), Aluno (combobox opcional local); sanfona `Accordion single` com totais Camisa/Calça antes de expandir; formulário Tamanho+Quantidade; histórico expansível; edição em `Dialog`; exclusão com `ConfirmDialog`; ações condicionadas a `criar`/`editar`/`excluir`
+  - **Dados**: `uniformes.sql` (colunas `people` + tabela `academico_uniformes_entregas` com checks/índices/trigger) e `patch_recursos_uniformes.sql` (seed do recurso, sem auto-grant) — **aplicar via SQL Editor**
+  - **Regras**: `src/lib/uniformes.ts` centraliza listas/validação/normalização; `src/lib/actions/uniformes.ts` tem 8 actions com `validarPermissao*` + `validarEscolaDaPessoa` + `pessoaId`; alteração de tamanho na entrega atualiza automaticamente o padrão do aluno (fila `criarFilaSalvamento`, otimista + rollback); totais derivados por soma; registros isolados por ano letivo; auditoria em `Uniformes` para entregas/tamanho (criação/edição/exclusão com snapshots anterior/novo) e em `Usuários` para a aba
+  - **Verificado**: `npx tsc --noEmit` limpo, `npx eslint` sem achados novos nos arquivos novos/alterados (PessoaForm/people mantêm baseline pré-existente), `npx next build` verde (60 rotas, rota nova presente); QA do quickstart e migrations pendentes de ambiente
+  - Notas: 2 migrations (a aplicar); 0 novas deps npm; 0 alterações no Censo
+
 ## Known Issues
 - All server actions use `'use server'` + `getSupabaseAdmin()` (service_role, bypass RLS)
 - `academico_anos_letivos` usa coluna `status` (string), NÃO `ativo` (boolean)
@@ -615,10 +624,10 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/052-acompanhamento-frequencias/plan.md
-Feature: Acompanhamento de Frequências — Consulta por Turma e por Aluno
-Spec: specs/052-acompanhamento-frequencias/spec.md
-Data model: specs/052-acompanhamento-frequencias/data-model.md
-Quickstart: specs/052-acompanhamento-frequencias/quickstart.md
-Contracts: specs/052-acompanhamento-frequencias/contracts/
+Current plan: specs/053-gestao-uniformes/plan.md
+Feature: Gestão de Uniformes - Aba no Cadastro do Aluno e Entrega de Uniformes
+Spec: specs/053-gestao-uniformes/spec.md
+Data model: specs/053-gestao-uniformes/data-model.md
+Quickstart: specs/053-gestao-uniformes/quickstart.md
+Contracts: specs/053-gestao-uniformes/contracts/
 <!-- SPECKIT END -->

@@ -39,6 +39,7 @@ import {
   Settings2,
   ListChecks,
   Activity,
+  Shirt,
 } from 'lucide-react'
 import type { TabParams } from '@/lib/tab-params'
 
@@ -100,6 +101,7 @@ import OcorrenciaEditarPage from '@/app/(app)/ocorrencias/[id]/page'
 import JustificativasFaltaPage from '@/app/(app)/configuracoes/justificativas-falta/page'
 import FaltasJustificadasPage from '@/app/(app)/gestao-academica/faltas-justificadas/page'
 import AcompanhamentoFrequenciasPage from '@/app/(app)/gestao-academica/acompanhamento-frequencias/page'
+import EntregaUniformesPage from '@/app/(app)/gestao-academica/entrega-uniformes/page'
 
 export const TAB_MODULES = {
   dashboard: 'dashboard',
@@ -142,6 +144,7 @@ export const TAB_MODULES = {
   'justificativas-falta': 'justificativas-falta',
   'faltas-justificadas': 'faltas-justificadas',
   'acompanhamento-frequencias': 'acompanhamento-frequencias',
+  'entrega-uniformes': 'entrega-uniformes',
 } as const
 
 export type TabModuleId = (typeof TAB_MODULES)[keyof typeof TAB_MODULES]
@@ -195,6 +198,7 @@ export const MODULES: Record<TabModuleId, ModuleMeta> = {
   [TAB_MODULES['justificativas-falta']]: { title: 'Justificativas de Falta', icon: ListChecks },
   [TAB_MODULES['faltas-justificadas']]: { title: 'Faltas Justificadas', icon: ClipboardList },
   [TAB_MODULES['acompanhamento-frequencias']]: { title: 'Acompanhamento de Frequências', icon: Activity },
+  [TAB_MODULES['entrega-uniformes']]: { title: 'Entrega de Uniformes', icon: Shirt },
 }
 
 export type TabRoute = {
@@ -309,6 +313,11 @@ const ROUTES: TabRoute[] = [
     module: TAB_MODULES['acompanhamento-frequencias'],
     match: exact('/gestao-academica/acompanhamento-frequencias'),
     Component: AcompanhamentoFrequenciasPage,
+  },
+  {
+    module: TAB_MODULES['entrega-uniformes'],
+    match: exact('/gestao-academica/entrega-uniformes'),
+    Component: EntregaUniformesPage,
   },
 
   // Gestão Pedagógica

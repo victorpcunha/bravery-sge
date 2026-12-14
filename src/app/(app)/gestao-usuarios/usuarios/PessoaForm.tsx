@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { DatePicker } from '@/components/ui/date-picker'
 import { Combobox } from '@/components/ui/combobox'
 import { ClickablePill } from '@/components/ui/clickable-pill'
+import { UniformesAlunoFields } from '@/components/usuarios/uniformes-aluno-fields'
 import { Textarea } from '@/components/ui/textarea'
 import { FormCard } from '@/components/layout/form-card'
 import { paises } from '@/data/paises'
@@ -211,6 +212,9 @@ const defaultForm: FormData = {
   pais_residencia: '76', cep: '',
   municipio_residencia: '', zona_residencia: '', localizacao_diferenciada: '',
   bairro: '', logradouro: '', numero: '', complemento: '', referencia: '',
+  // Uniformes (uso interno, não exportado ao Censo)
+  uniforme_camisa: '',
+  uniforme_calca: '',
   // Escolaridade
   escolaridade: '', tipo_ensino_medio: '',
   curso_superior_1: '', ano_conclusao_1: 0, ies_1: '',
@@ -810,6 +814,13 @@ export function PessoaForm({ schoolId: propSchoolId, person, onSaved, onCancel }
   const hasDeficiencia = form.deficiencia
   const hasTranstorno = form.transtorno_aprendizagem
 
+  useEffect(() => {
+    if (!isAluno && activeTab === 'uniformes') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- aba condicional ao tipo Aluno
+      setActiveTab('identificacao')
+    }
+  }, [isAluno, activeTab])
+
   // Recursos permitidos baseados nas deficiências/transtornos selecionados
   const recursosDisponiveis = useMemo(() => {
     let keys = new Set<string>()
@@ -948,6 +959,14 @@ export function PessoaForm({ schoolId: propSchoolId, person, onSaved, onCancel }
                   className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent/15 hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
                 >
                   Endereço
+                </TabsTrigger>
+              )}
+              {isAluno && (
+                <TabsTrigger
+                  value="uniformes"
+                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent/15 hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
+                >
+                  Uniformes
                 </TabsTrigger>
               )}
               {isProfissionalOuGestor && (
@@ -1637,6 +1656,19 @@ export function PessoaForm({ schoolId: propSchoolId, person, onSaved, onCancel }
                 )}
               </>
             )}
+          </TabsContent>
+        )}
+
+        {/* ===== ABA UNIFORMES ===== */}
+        {isAluno && (
+          <TabsContent value="uniformes" className="space-y-5">
+            <UniformesAlunoFields
+              camisa={form.uniforme_camisa || ''}
+              calca={form.uniforme_calca || ''}
+              onChangeCamisa={(valor) => set('uniforme_camisa', valor)}
+              onChangeCalca={(valor) => set('uniforme_calca', valor)}
+              disabled={saving}
+            />
           </TabsContent>
         )}
 

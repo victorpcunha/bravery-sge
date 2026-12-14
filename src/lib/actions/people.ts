@@ -2,6 +2,11 @@
 
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoria as registrarAuditoriaFramework } from '@/lib/auditoria'
+import {
+  MENSAGENS_UNIFORME,
+  tamanhoCalcaValido,
+  tamanhoCamisaValido,
+} from '@/lib/uniformes'
 
 const supabase = getSupabaseAdmin()
 
@@ -86,6 +91,9 @@ export type Person = {
   referencia: string | null
   zona_residencia: string | null
   localizacao_diferenciada: string | null
+  // Uniformes (uso interno, não exportado ao Censo)
+  uniforme_camisa: string | null
+  uniforme_calca: string | null
   // Escolaridade (56-69)
   escolaridade: string | null
   tipo_ensino_medio: string | null
@@ -221,6 +229,36 @@ async function verificarCpfDuplicado(cpf: string | null, schoolId: string | null
   if (data && data.length > 0) throw new Error('Já existe uma pessoa com este CPF nesta escola')
 }
 
+function normalizarTamanhosUniformes<T extends Partial<Person>>(person: T): T {
+  const payload: Partial<Person> = { ...person }
+
+  if (Object.prototype.hasOwnProperty.call(payload, 'uniforme_camisa')) {
+    const bruto = payload.uniforme_camisa
+    const valor = typeof bruto === 'string' ? bruto.trim() : null
+    if (!valor) {
+      payload.uniforme_camisa = null
+    } else if (!tamanhoCamisaValido(valor)) {
+      throw new Error(MENSAGENS_UNIFORME.camisaInvalida)
+    } else {
+      payload.uniforme_camisa = valor
+    }
+  }
+
+  if (Object.prototype.hasOwnProperty.call(payload, 'uniforme_calca')) {
+    const bruto = payload.uniforme_calca
+    const valor = typeof bruto === 'string' ? bruto.trim() : null
+    if (!valor) {
+      payload.uniforme_calca = null
+    } else if (!tamanhoCalcaValido(valor)) {
+      throw new Error(MENSAGENS_UNIFORME.calcaInvalida)
+    } else {
+      payload.uniforme_calca = valor
+    }
+  }
+
+  return payload as T
+}
+
 async function registrarAuditoriaPessoa(
   acao: 'criar' | 'editar' | 'excluir',
   entidade: string,
@@ -243,7 +281,7 @@ async function registrarAuditoriaPessoa(
 }
 
 export async function createPerson(person: Partial<Person>, pessoaId?: string | null) {
-  person = { ...person, email: normalizarEmail(person.email) }
+  person = normalizarTamanhosUniformes({ ...person, email: normalizarEmail(person.email) })
   await verificarCpfDuplicado(person.cpf ?? null, person.school_id!)
 
   // Gerar código sequencial por escola
@@ -295,6 +333,7 @@ export async function updatePerson(id: string, person: Partial<Person>, pessoaId
   if (Object.prototype.hasOwnProperty.call(person, 'email')) {
     person = { ...person, email: normalizarEmail(person.email) }
   }
+  person = normalizarTamanhosUniformes(person)
   await verificarCpfDuplicado(person.cpf ?? null, person.school_id!, id)
 
   const { data: anterior } = await supabase
