@@ -1,8 +1,8 @@
 'use client'
 
 import { Suspense, useState, useEffect } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
-import { useTabParams } from '@/lib/tab-params'
+import { useRouter } from 'next/navigation'
+import { useTabParams, useTabSearchParams } from '@/lib/tab-params'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
 import { getAnosLetivos } from '@/lib/actions/calendarios'
@@ -47,7 +47,7 @@ function EditarComunicadoForm() {
   const router = useRouter()
   const params = useTabParams()
   const id = params.id as string
-  const searchParams = useSearchParams()
+  const searchParams = useTabSearchParams()
   const escolaParam = searchParams.get('escola')
   const { schoolId: authSchoolId, isSuperAdmin } = useAuth()
   const schoolId = isSuperAdmin ? escolaParam : authSchoolId

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useRouter } from 'next/navigation'
+import { useTabSearchParams } from '@/lib/tab-params'
 import { useAuth } from '@/components/providers/auth-provider'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -65,6 +66,8 @@ function formatCpf(cpf: string | null) {
 export default function UsuariosPage() {
   const { user, loading: authLoading, schoolId, isSuperAdmin, allSchools, pessoaId } = useAuth()
   const router = useRouter()
+  const searchParams = useTabSearchParams()
+  const editFromUrlParam = searchParams.get('edit')
   const [basePessoas, setBasePessoas] = useState<Person[]>([])
   const [search, setSearch] = useState('')
   const [perfilFiltro, setPerfilFiltro] = useState('')
@@ -214,7 +217,7 @@ export default function UsuariosPage() {
 
   useEffect(() => {
     if (editUrlProcessed.current) return
-    const editFromUrl = new URLSearchParams(window.location.search).get('edit')
+    const editFromUrl = editFromUrlParam
     if (!editFromUrl) return
     const pessoa = pessoas.find((p) => p.id === editFromUrl)
     if (pessoa) {
@@ -232,7 +235,7 @@ export default function UsuariosPage() {
         })
         .catch(() => {})
     }
-  }, [pessoas])
+  }, [pessoas, editFromUrlParam, isSuperAdmin, schoolId])
 
   const handleSaved = () => {
     setModalOpen(false)

@@ -57,7 +57,8 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { PROFISSOES_CENSO } from '@/data/funcoes-censo'
 import { getProfissionaisCenso, type ProfissionalCenso } from '@/lib/actions/censo-profissionais'
 import { GestoresForm } from './gestores-form'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useRouter } from 'next/navigation'
+import { useTabSearchParams } from '@/lib/tab-params'
 import { toast } from 'sonner'
 import { MUNICIPIOS_CEARA } from '@/data/censo/municipios-ceara'
 import { ORGAOS_REGIONAIS_CEARA } from '@/data/censo/orgaos-regionais-ceara'
@@ -1228,7 +1229,7 @@ export function EscolaForm({
   })
 
   const router = useRouter()
-  const searchParams = useSearchParams()
+  const searchParams = useTabSearchParams()
   const [activeTab, setActiveTab] = useState<string>('identificacao')
   const [campoDestaque, setCampoDestaque] = useState<string | null>(null)
   const [contagensProf, setContagensProf] = useState<Record<string, number>>({})

@@ -62,8 +62,14 @@ export default function FiltroAluno({ alunos, value, onChange, disabled }: Props
     setTermo('')
   }
 
+  function limpar() {
+    onChange('')
+    setOpen(false)
+    setTermo('')
+  }
+
   return (
-    <div className="flex items-center gap-2">
+    <div className="relative w-full">
       <Popover
         open={open}
         onOpenChange={(aberto) => {
@@ -78,7 +84,10 @@ export default function FiltroAluno({ alunos, value, onChange, disabled }: Props
             aria-expanded={open}
             aria-label="Filtrar por aluno"
             disabled={disabled}
-            className="relative h-9 w-full justify-start rounded-md border-border bg-card pl-10 pr-3 text-[14px] font-normal shadow-xs hover:bg-card"
+            className={cn(
+              'relative h-9 w-full justify-start overflow-hidden rounded-md border-border bg-card pl-10 text-[14px] font-normal shadow-xs hover:bg-card',
+              value ? 'pr-9' : 'pr-3'
+            )}
           >
             <User
               className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 shrink-0 text-muted-foreground"
@@ -152,8 +161,9 @@ export default function FiltroAluno({ alunos, value, onChange, disabled }: Props
           variant="ghost"
           size="icon-sm"
           aria-label="Limpar aluno selecionado"
-          onClick={() => onChange('')}
-          className="shrink-0"
+          onClick={limpar}
+          disabled={disabled}
+          className="absolute right-0.5 top-1/2 z-10 -translate-y-1/2"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </Button>

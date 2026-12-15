@@ -124,7 +124,7 @@ const tooltips: Record<string, string> = {
   permite_recuperacao_final_reprovados: 'Restringe a recuperação final apenas para alunos reprovados.',
   recuperacao_substitutiva: 'Ao marcar, a nota da recuperação substitui a nota original da avaliação. Se desmarcado, o sistema mantém a maior nota.',
   recuperacao_periodo_substitutiva: 'Ao marcar, o sistema mantém a maior nota entre a média do período e a recuperação.',
-  recuperacao_final_substitutiva: 'Ao marcar, o sistema mantém a maior nota entre a média anual e a recuperação. Se desmarcado, a nota da recuperação substitui a média anual.',
+  recuperacao_final_substitutiva: 'Ao marcar, o sistema mantém a maior nota entre a média anual e a recuperação final, sem aplicar média aritmética ou ponderada. Se desmarcado, a nota final é definida em Aprovação por Recuperação (média aritmética simples ou ponderada).',
   realizava_avaliacao_reclassificacao: 'Habilita uma nova avaliação para alunos sem frequência mínima mas com nota mínima para aprovação.',
 }
 
@@ -302,9 +302,16 @@ export function MetodoForm({ schoolId, editId, onSaved, onCancel }: Props) {
               pesos_periodos: form.pesos_periodos,
               permite_recuperacao_final: form.permite_recuperacao.includes('final'),
               media_minima_recuperacao: form.media_minima_recuperacao,
-              usa_media_ponderada_recuperacao: form.usa_media_ponderada_recuperacao,
-              peso_media_anual: form.peso_media_anual,
-              peso_recuperacao_final: form.peso_recuperacao_final,
+              usa_media_ponderada_recuperacao:
+                form.permite_recuperacao.includes('final') && form.recuperacao_final_substitutiva
+                  ? false
+                  : form.usa_media_ponderada_recuperacao,
+              ...(form.permite_recuperacao.includes('final') && form.recuperacao_final_substitutiva
+                ? {}
+                : {
+                    peso_media_anual: form.peso_media_anual,
+                    peso_recuperacao_final: form.peso_recuperacao_final,
+                  }),
             }
           : null,
         arredondamento: form.tipos_avaliacao.numerico
@@ -662,7 +669,7 @@ export function MetodoForm({ schoolId, editId, onSaved, onCancel }: Props) {
                 </div>
               </div>
 
-              {form.permite_recuperacao.includes('final') && (
+              {form.permite_recuperacao.includes('final') && !form.recuperacao_final_substitutiva && (
                 <>
                   <Separator className="bg-border" />
                   <div>

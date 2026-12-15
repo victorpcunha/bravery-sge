@@ -158,6 +158,8 @@ export type Disciplina = {
   nome_abreviado: string | null
   componente: string
   tipo_ensino: string
+  area_codigo: number | null
+  codigo_inep: number | null
   diretriz_curricular: string | null
   carga_horaria_padrao: number | null
   ativo: boolean
@@ -218,6 +220,28 @@ async function nomeDisciplina(disciplinaId: string): Promise<string | null> {
     .eq('id', disciplinaId)
     .maybeSingle()
   return data?.nome || null
+}
+
+async function disciplinaDaEscola(
+  disciplinaId: string,
+  schoolId: string,
+  exigirAtiva: boolean
+): Promise<{ id: string; nome: string; ativo: boolean; school_id: string }> {
+  const { data, error } = await supabase
+    .from('academico_disciplinas')
+    .select('id, nome, school_id, ativo')
+    .eq('id', disciplinaId)
+    .maybeSingle()
+
+  if (error) throw error
+  if (!data) throw new Error('Disciplina não encontrada')
+  if (data.school_id !== schoolId) {
+    throw new Error('Disciplina não pertence à escola desta matriz')
+  }
+  if (exigirAtiva && !data.ativo) {
+    throw new Error('Selecione uma disciplina ativa')
+  }
+  return data
 }
 
 async function nomeMatriz(matrizId: string): Promise<string | null> {
@@ -1101,9 +1125,8 @@ export async function createDisciplinaMatriz(
     }
     nome = catalogo.campoNome
   } else {
-    const disciplina = await nomeDisciplina(disciplinaId!)
-    if (!disciplina) throw new Error('Disciplina não encontrada')
-    nome = disciplina
+    const disciplina = await disciplinaDaEscola(disciplinaId!, contexto.schoolId, true)
+    nome = disciplina.nome
   }
 
   const cargas = {
@@ -1261,9 +1284,9 @@ export async function updateDisciplinaMatriz(
     }
     nome = catalogo.campoNome
   } else {
-    const disciplina = await nomeDisciplina(disciplinaId!)
-    if (!disciplina) throw new Error('Disciplina não encontrada')
-    nome = disciplina
+    const trocouDisciplina = disciplinaId !== anterior.disciplina_id
+    const disciplina = await disciplinaDaEscola(disciplinaId!, contexto.schoolId, trocouDisciplina)
+    nome = disciplina.nome
   }
 
   const cargas = {
@@ -1742,7 +1765,101 @@ function normalizarDisciplina(nome: string): string {
     .trim()
 }
 
-export async function getHabilidadesBNCCPorDisciplinaEtapa(disciplinaNome: string, etapaEnsino: string) {
+type AreaBnccMedio = 'linguagens' | 'matematica' | 'ciencias_natureza' | 'ciencias_humanas' | 'computacao'
+
+type DisciplinaInfoBncc = {
+  area_codigo?: number | null
+  codigo_inep?: number | null
+  componente?: string | null
+}
+
+const AREA_BNCC_MEDIO_POR_NOME: Record<string, AreaBnccMedio> = {
+  'linguagens e suas tecnologias': 'linguagens',
+  'matematica e suas tecnologias': 'matematica',
+  'ciencias da natureza e suas tecnologias': 'ciencias_natureza',
+  'ciencias humanas e sociais aplicadas': 'ciencias_humanas',
+  'computacao': 'computacao',
+}
+
+// Códigos INEP (2 dígitos) das áreas/componentes do Ensino Médio
+const AREA_BNCC_MEDIO_POR_CODIGO_INEP: Record<number, AreaBnccMedio> = {
+  1: 'ciencias_natureza',
+  2: 'ciencias_natureza',
+  3: 'matematica',
+  4: 'ciencias_natureza',
+  5: 'ciencias_natureza',
+  6: 'linguagens',
+  7: 'linguagens',
+  8: 'linguagens',
+  9: 'linguagens',
+  10: 'linguagens',
+  11: 'linguagens',
+  12: 'ciencias_humanas',
+  13: 'ciencias_humanas',
+  14: 'ciencias_humanas',
+  16: 'computacao',
+  23: 'linguagens',
+  27: 'linguagens',
+  28: 'ciencias_humanas',
+  29: 'ciencias_humanas',
+  30: 'linguagens',
+  31: 'linguagens',
+}
+
+// IDs da tabela academico_areas (1..5)
+const AREA_BNCC_MEDIO_POR_AREA_CODIGO: Record<number, AreaBnccMedio> = {
+  1: 'linguagens',
+  2: 'matematica',
+  3: 'ciencias_natureza',
+  4: 'ciencias_humanas',
+}
+
+const AREA_BNCC_MEDIO_POR_COMPONENTE: Record<string, AreaBnccMedio> = {
+  linguagens: 'linguagens',
+  arte: 'linguagens',
+  educacao_fisica: 'linguagens',
+  matematica: 'matematica',
+  ciencias_natureza: 'ciencias_natureza',
+  ciencias_humanas: 'ciencias_humanas',
+}
+
+function resolverAreaBnccMedio(disciplinaNome: string, info?: DisciplinaInfoBncc): AreaBnccMedio | null {
+  const codigoInep = info?.codigo_inep != null ? Number(info.codigo_inep) : null
+  if (codigoInep != null && !Number.isNaN(codigoInep) && codigoInep > 0) {
+    return AREA_BNCC_MEDIO_POR_CODIGO_INEP[codigoInep] || null
+  }
+
+  const areaCodigo = info?.area_codigo != null ? Number(info.area_codigo) : null
+  if (areaCodigo != null && !Number.isNaN(areaCodigo) && AREA_BNCC_MEDIO_POR_AREA_CODIGO[areaCodigo]) {
+    return AREA_BNCC_MEDIO_POR_AREA_CODIGO[areaCodigo]
+  }
+
+  const componente = (info?.componente || '').toLowerCase()
+  if (AREA_BNCC_MEDIO_POR_COMPONENTE[componente]) {
+    return AREA_BNCC_MEDIO_POR_COMPONENTE[componente]
+  }
+
+  const nome = normalizarDisciplina(disciplinaNome)
+  if (nome.includes('informatica') || nome.includes('computacao') || nome.includes('robotica')) return 'computacao'
+  if (nome.includes('matematica')) return 'matematica'
+  if (nome.includes('quimica') || nome.includes('fisica') || nome.includes('biologia') || nome.includes('ciencias')) return 'ciencias_natureza'
+  if (nome.includes('historia') || nome.includes('geografia') || nome.includes('filosofia') || nome.includes('sociologia')) return 'ciencias_humanas'
+  if (nome.includes('portugues') || nome.includes('literatura') || nome.includes('arte') || nome.includes('educacao fisica') || nome.includes('lingua') || nome.includes('libras')) return 'linguagens'
+  return null
+}
+
+function ehDisciplinaLinguaPortuguesa(disciplinaNome: string, info?: DisciplinaInfoBncc): boolean {
+  const codigoInep = info?.codigo_inep != null ? Number(info.codigo_inep) : null
+  if (codigoInep === 6 || codigoInep === 31) return true
+  const nome = normalizarDisciplina(disciplinaNome)
+  return nome.includes('lingua portuguesa') || nome.includes('literatura portuguesa') || nome === 'portugues'
+}
+
+export async function getHabilidadesBNCCPorDisciplinaEtapa(
+  disciplinaNome: string,
+  etapaEnsino: string,
+  disciplinaInfo?: DisciplinaInfoBncc
+) {
   // Mapear etapa_tipo do sistema para os valores usados nas tabelas BNCC
   const etapaDB = etapaEnsino === 'fundamental_inicial' ? 'anos_iniciais'
     : etapaEnsino === 'fundamental_final' ? 'anos_finais'
@@ -1775,15 +1892,37 @@ export async function getHabilidadesBNCCPorDisciplinaEtapa(disciplinaNome: strin
 
   // Medio: dados estão na tabela bncc_habilidades_medio (estrutura diferente)
   if (etapaDB === 'medio') {
-    const { data, error } = await supabase
+    const areaChave = resolverAreaBnccMedio(disciplinaNome, disciplinaInfo)
+    if (!areaChave) return []
+
+    const { data: areas, error: erroAreas } = await supabase
+      .from('bncc_areas_conhecimento')
+      .select('id, nome')
+      .eq('tipo_ensino', 'medio')
+
+    if (erroAreas) throw erroAreas
+
+    const area = ((areas as any[]) || []).find(a =>
+      AREA_BNCC_MEDIO_POR_NOME[normalizarDisciplina(a.nome)] === areaChave
+    )
+    if (!area) return []
+
+    let query = supabase
       .from('bncc_habilidades_medio')
       .select(`
         codigo, descricao, componente,
         area:area_id(nome)
       `)
+      .eq('area_id', area.id)
       .order('codigo')
-      .limit(200)
 
+    // Habilidades específicas de Língua Portuguesa (EM13LP) só entram para a disciplina de Língua Portuguesa
+    const incluirHabilidadesLp = areaChave === 'linguagens' && ehDisciplinaLinguaPortuguesa(disciplinaNome, disciplinaInfo)
+    if (!incluirHabilidadesLp) {
+      query = query.eq('componente', 'geral')
+    }
+
+    const { data, error } = await query.limit(500)
     if (error) throw error
 
     const seen = new Set<string>()

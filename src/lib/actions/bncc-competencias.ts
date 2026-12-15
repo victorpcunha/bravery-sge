@@ -84,5 +84,10 @@ export async function getHabilidadesPorCompetencia(competenciaId: string): Promi
     .eq('competencia_codigo', competencia.codigo)
     .order('codigo')
 
-  return habilidades || []
+  const vistos = new Set<string>()
+  return (habilidades || []).filter((h: HabilidadeMedio) => {
+    if (vistos.has(h.codigo)) return false
+    vistos.add(h.codigo)
+    return true
+  })
 }

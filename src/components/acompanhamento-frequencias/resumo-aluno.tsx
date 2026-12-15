@@ -80,17 +80,13 @@ export default function ResumoAluno({ totais, criterio, frequenciaMinima }: Prop
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:min-w-[520px]">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:min-w-[420px]">
           <Metrica
             label={rotuloLancamentos(criterio)}
             valor={semRegistros ? SEM_REGISTROS : fmtInt(totais.lancamentos)}
           />
           <Metrica label="Presenças" valor={semRegistros ? SEM_REGISTROS : fmtInt(totais.presencas)} />
           <Metrica label="Faltas" valor={semRegistros ? SEM_REGISTROS : fmtInt(totais.faltas)} />
-          <Metrica
-            label="Faltas justificadas"
-            valor={semRegistros ? SEM_REGISTROS : fmtInt(totais.faltasJustificadas)}
-          />
         </div>
       </div>
     </section>

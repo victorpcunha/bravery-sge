@@ -1,7 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useRouter } from 'next/navigation'
+import { useTabSearchParams } from '@/lib/tab-params'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 
@@ -27,7 +28,7 @@ type PainelTabsProps = {
 
 export function PainelTabs({ hasTurma, children }: PainelTabsProps) {
   const router = useRouter()
-  const searchParams = useSearchParams()
+  const searchParams = useTabSearchParams()
   const tabFromUrl = searchParams.get('tab')
   const [activeTab, setActiveTab] = useState<PainelTabValue>(
     isValidTab(tabFromUrl) ? tabFromUrl : 'visao-geral'

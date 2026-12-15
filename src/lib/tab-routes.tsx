@@ -1,7 +1,6 @@
 'use client'
 
 import type { ComponentType } from 'react'
-import { useSearchParams } from 'next/navigation'
 import type { LucideIcon } from 'lucide-react'
 import {
   LayoutDashboard,
@@ -41,7 +40,7 @@ import {
   Activity,
   Shirt,
 } from 'lucide-react'
-import type { TabParams } from '@/lib/tab-params'
+import { useTabSearchParams, type TabParams } from '@/lib/tab-params'
 
 import DashboardPage from '@/app/(app)/(auth)/page'
 import EscolasListaPage from '@/app/(app)/escolas/page'
@@ -215,7 +214,7 @@ export type ResolvedTabRoute = {
 
 /* MatriculaCadastroContent espera props `searchParams` com id/escola opcionais. */
 function MatriculaCadastroWrapper() {
-  const sp = useSearchParams()
+  const sp = useTabSearchParams()
   const id = sp.get('id') ?? undefined
   const escola = sp.get('escola') ?? undefined
   return <MatriculaCadastroContent searchParams={{ id, escola }} />

@@ -1,7 +1,6 @@
 'use client'
 
 import { createContext, useContext, useMemo } from 'react'
-import { useParams, useSearchParams } from 'next/navigation'
 
 export type TabParams = Record<string, string>
 
@@ -9,6 +8,7 @@ type TabContextValue = {
   params: TabParams
   active: boolean
   search: string
+  activePathname: string | null
 }
 
 const TabContext = createContext<TabContextValue | null>(null)
@@ -17,29 +17,30 @@ export function TabParamsProvider({
   params,
   search = '',
   active = true,
+  activePathname = null,
   children,
 }: {
   params: TabParams
   search?: string
   active?: boolean
+  /** Pathname da entrada ativa da mesma aba; `null` quando outra aba está ativa. */
+  activePathname?: string | null
   children: React.ReactNode
 }) {
   return (
-    <TabContext.Provider value={{ params, active, search }}>
+    <TabContext.Provider value={{ params, active, search, activePathname }}>
       {children}
     </TabContext.Provider>
   )
 }
 
 /**
- * Lê os parâmetros de rota da aba interna (quando a página é renderizada pelo
- * TabWorkspace). Fora das abas, cai de volta no `useParams()` do Next.
+ * Lê os parâmetros de rota da entrada da aba. As páginas do sistema são
+ * renderizadas pelo TabWorkspace, então a fonte é sempre o contexto da aba —
+ * nunca os hooks globais do Next (que mudam quando outra aba é ativada).
  */
 export function useTabParams(): TabParams {
-  const ctx = useContext(TabContext)
-  const own = useParams() as TabParams
-  if (ctx && Object.keys(ctx.params).length > 0) return ctx.params
-  return own || {}
+  return useContext(TabContext)?.params ?? {}
 }
 
 /**
@@ -52,13 +53,21 @@ export function useTabActive(): boolean {
 }
 
 /**
+ * Pathname da entrada ativa da aba atual, ou `null` quando outra aba está
+ * visível / fora do TabWorkspace. Permite detectar a volta para a listagem
+ * sem depender do `usePathname()` global do Next.
+ */
+export function useTabActivePathname(): string | null {
+  return useContext(TabContext)?.activePathname ?? null
+}
+
+/**
  * Lê a query string da entrada da aba (não a URL global). Evita que uma entrada
- * em segundo plano enxergue o `?id=` de outra entrada com o mesmo pathname.
- * Fora das abas, cai de volta no `useSearchParams()` do Next.
+ * em segundo plano enxergue o `?id=` de outra entrada com o mesmo pathname ou
+ * reaja à navegação de outra aba.
  */
 export function useTabSearchParams(): URLSearchParams {
   const ctx = useContext(TabContext)
-  const global = useSearchParams()
-  const search = ctx ? ctx.search : (global?.toString() || '')
+  const search = ctx?.search ?? ''
   return useMemo(() => new URLSearchParams(search), [search])
 }

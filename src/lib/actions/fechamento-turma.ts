@@ -289,7 +289,7 @@ function calcularDisciplina(
         const totalPeso = config.peso_media_anual + config.peso_recuperacao_final
         mediaFinal = ((mediaAnual * config.peso_media_anual) + (valorRecFinal * config.peso_recuperacao_final)) / totalPeso
       } else {
-        mediaFinal = valorRecFinal
+        mediaFinal = (mediaAnual + valorRecFinal) / 2
       }
       mediaFinal = Math.round(mediaFinal * 100) / 100
       status = mediaFinal >= (config.recuperacao_final_substitutiva ? config.media_minima : config.media_minima_recuperacao)

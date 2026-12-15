@@ -1,7 +1,8 @@
 'use client'
 
 import { Suspense } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useRouter } from 'next/navigation'
+import { useTabSearchParams } from '@/lib/tab-params'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
 import { Button } from '@/components/ui/button'
@@ -32,7 +33,7 @@ export default function MetodoNovoPage() {
 
 function NovoMetodoForm() {
   const router = useRouter()
-  const searchParams = useSearchParams()
+  const searchParams = useTabSearchParams()
   const escolaParam = searchParams.get('escola')
   const { schoolId: authSchoolId, isSuperAdmin } = useAuth()
   const schoolId = isSuperAdmin ? escolaParam : authSchoolId

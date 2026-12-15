@@ -1,8 +1,8 @@
 'use client'
 
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
-import { useTabParams, useTabActive } from '@/lib/tab-params'
+import { useRouter } from 'next/navigation'
+import { useTabParams, useTabActive, useTabSearchParams } from '@/lib/tab-params'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
 import { listarPlanosEnsino, excluirPlanoEnsino, listarPeriodosPlanoEnsino, type PlanoEnsino } from '@/lib/actions/plano-ensino'
@@ -66,7 +66,7 @@ export default function TurmaPlanosPage() {
 
 function TurmaPlanosContent() {
   const params = useTabParams()
-  const searchParams = useSearchParams()
+  const searchParams = useTabSearchParams()
   const router = useRouter()
   const turmaId = params.turmaId as string
   const escolaParam = searchParams.get('escola')

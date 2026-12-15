@@ -429,6 +429,7 @@ Sistema de Gestão Escolar completo: turmas, quadro de aulas, indicadores de ava
   - **Paridade**: `getFrequenciasAlunosTurma` (Diário, aba Aluno) alinhado ao mesmo acumulador (janela + horários ativos); validado em runtime na turma `1° ANO - A` (7 alunos) — percentuais idênticos ao Acompanhamento; invariantes Resumo = total de disciplinas = soma dos meses (ex.: 43/30/13/6 = 70%)
   - **Dados**: `patch_recurso_acompanhamento_frequencias.sql` — **aplicar via SQL Editor**; nenhuma tabela nova
   - **Verificado**: `tsc` limpo, eslint sem novos achados, `next build` verde (59 rotas), smoke HTTP 200 na rota; QA visual/responsivo e cenários de aluno transferido/horário inativo pendentes de ambiente
+  - **Ajustes pós-QA (2026-12-14)**: filtro Turma só com o nome; limpar Aluno (X) dentro do campo; botão Voltar e remoção dos badges na visão individual; filtro "Período" com título no cabeçalho da turma e no subcard Por disciplina (oculto em Dia Letivo individual); KPI e colunas de Faltas Justificadas removidos (FJ seguem somadas em presenças/faltas); loading nas tabelas ao trocar o período; ícone vermelho + faltas/% em vermelho para disciplina, mês e aluno abaixo da frequência mínima do método; linha de total em Por mês (soma dos lançamentos; % = presenças ÷ lançamentos, nunca média das %) e % do total em vermelho quando abaixo da mínima
   - Notas: 1 migration (a aplicar); 0 novas deps npm; 0 auditoria (somente leitura)
 
 - **Gestão de Uniformes — Aba no Cadastro e Entrega de Uniformes (spec 053, implementada 2026-12-14)**:

@@ -16,14 +16,24 @@ const areaColor = 'from-primary to-secondary'
 const AREA_LINGUAGENS = 'Linguagens e suas tecnologias'
 
 const camposAtuacao = [
-  { value: 'vida_pessoal', label: 'Vida Pessoal' },
-  { value: 'vida_publica', label: 'Vida Pública' },
-  { value: 'praticas_estudo', label: 'Práticas de Estudo e Pesquisa' },
-  { value: 'jornalistico_midiatico', label: 'Jornalístico-Midiático' },
-  { value: 'artistico_literario', label: 'Artístico-Literário' },
+  { value: 'todos_campos', label: 'Todos os Campos de Atuação', min: 1, max: 18 },
+  { value: 'vida_pessoal', label: 'Vida Pessoal', min: 19, max: 22 },
+  { value: 'vida_publica', label: 'Vida Pública', min: 23, max: 27 },
+  { value: 'praticas_estudo', label: 'Práticas de Estudo e Pesquisa', min: 28, max: 35 },
+  { value: 'jornalistico_midiatico', label: 'Jornalístico-Midiático', min: 36, max: 45 },
+  { value: 'artistico_literario', label: 'Artístico-Literário', min: 46, max: 54 },
 ]
 
 const campoColor = 'from-primary to-secondary'
+
+function deduplicarPorCodigo(lista: any[]) {
+  const vistos = new Set<string>()
+  return lista.filter(h => {
+    if (!h?.codigo || vistos.has(h.codigo)) return false
+    vistos.add(h.codigo)
+    return true
+  })
+}
 
 export default function CompetenciasHabilidadesPage() {
   const [areas, setAreas] = useState<any[]>([])
@@ -67,7 +77,7 @@ export default function CompetenciasHabilidadesPage() {
     try {
       const supabase = getSupabaseClient()
       const { data } = await supabase.from('bncc_habilidades_medio').select('codigo, descricao, competencia_codigo').eq('area_id', selectedArea).eq('componente', 'geral').order('competencia_codigo').order('codigo')
-      setHabilidades(data || [])
+      setHabilidades(deduplicarPorCodigo(data || []))
     } catch { setHabilidades([]) }
     setLoading(false)
   }
@@ -77,7 +87,7 @@ export default function CompetenciasHabilidadesPage() {
     try {
       const supabase = getSupabaseClient()
       const { data } = await supabase.from('bncc_habilidades_medio').select('codigo, descricao, competencia_codigo').eq('componente', 'lingua_portuguesa').eq('area_id', selectedArea).order('competencia_codigo').order('codigo')
-      setHabilidades(data || [])
+      setHabilidades(deduplicarPorCodigo(data || []))
     } catch { setHabilidades([]) }
     setLoading(false)
   }
@@ -88,14 +98,10 @@ export default function CompetenciasHabilidadesPage() {
 
   const habilidadesPorCampo = isLp ? camposAtuacao.map(campo => {
     const doCampo = habilidades.filter((h: any) => {
-      const num = Number(h.codigo.replace('EM13LP', ''))
-      if (num <= 18) return true
-      if (num >= 19 && num <= 22) return campo.value === 'vida_pessoal'
-      if (num >= 23 && num <= 27) return campo.value === 'vida_publica'
-      if (num >= 28 && num <= 35) return campo.value === 'praticas_estudo'
-      if (num >= 36 && num <= 45) return campo.value === 'jornalistico_midiatico'
-      if (num >= 46 && num <= 54) return campo.value === 'artistico_literario'
-      return false
+      const match = /^EM13LP(\d+)$/.exec(h.codigo || '')
+      if (!match) return false
+      const num = Number(match[1])
+      return num >= campo.min && num <= campo.max
     })
     const grouped = doCampo.reduce((acc: any, h: any) => {
       if (!acc[h.competencia_codigo]) acc[h.competencia_codigo] = []

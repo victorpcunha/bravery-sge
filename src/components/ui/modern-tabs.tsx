@@ -1,7 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useRouter } from 'next/navigation'
+import { useTabSearchParams } from '@/lib/tab-params'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 
@@ -35,7 +36,7 @@ export function ModernTabs({
   onValueChange,
 }: ModernTabsProps) {
   const router = useRouter()
-  const searchParams = useSearchParams()
+  const searchParams = useTabSearchParams()
   const tabFromUrl = searchParams.get('tab')
   const firstValue = tabs[0]?.value ?? ''
   const fallback = defaultValue ?? firstValue

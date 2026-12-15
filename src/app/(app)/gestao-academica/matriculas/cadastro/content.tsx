@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useAuth } from '@/components/providers/auth-provider'
@@ -49,7 +49,6 @@ import {
   type PlanoCobrancaInput,
   type VinculoAtivoAluno,
 } from '@/lib/matriculas-regras'
-import { useTabActive } from '@/lib/tab-params'
 import {
   getPlanoPorMatricula,
   getResponsaveisDoAluno,
@@ -57,6 +56,7 @@ import {
   type PlanoDetalhado,
 } from '@/lib/actions/faturamento'
 import { salvarMatriculaComPlano } from '@/lib/actions/matriculas-plano'
+import { useTabActivePathname } from '@/lib/tab-params'
 
 const TIPOS_SAIDA_FATURAMENTO = ['Transferencia', 'Desistencia', 'Obito']
 
@@ -177,11 +177,7 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
   const { pode, pessoaId, error: permissoesError } = usePermissoes(schoolId || '')
   const podeMovimentar = pode.editar('gestao-academica.matriculas.movimentacoes')
   const isEditing = !!editId
-  const tabActive = useTabActive()
-  // Captura o modo no mount: o wrapper lê os search params globais, então
-  // `isEditing` pode oscilar enquanto a entrada fica em segundo plano.
-  const isEditingRef = useRef(isEditing)
-  const wasTabActiveRef = useRef(tabActive)
+  const activePathname = useTabActivePathname()
 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -251,8 +247,9 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
     setEditMovId(null)
   }
 
-  // A aba mantém a entrada montada (keep-alive). Ao sair de uma "Nova
-  // Matrícula", limpa o formulário para que a próxima abertura comece vazia.
+  // A aba mantém a entrada montada (keep-alive). O rascunho de "Nova
+  // Matrícula" é preservado ao alternar entre abas; a limpeza acontece
+  // apenas quando o usuário volta à listagem de matrículas.
   const resetCreateForm = useCallback(() => {
     setForm({ ...FORM_INICIAL, data_matricula: hojeLocalIso() })
     setMatricula(null)
@@ -280,11 +277,10 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
   }, [])
 
   useEffect(() => {
-    if (wasTabActiveRef.current && !tabActive && !isEditingRef.current) {
+    if (activePathname === '/gestao-academica/matriculas' && !isEditing) {
       resetCreateForm()
     }
-    wasTabActiveRef.current = tabActive
-  }, [tabActive, resetCreateForm])
+  }, [activePathname, isEditing, resetCreateForm])
 
   useEffect(() => {
     if (!authLoading && !user) router.push('/login')
@@ -831,6 +827,7 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
 
         if (resultado.aviso) {
           toast.warning(resultado.aviso)
+          resetCreateForm()
           const params = new URLSearchParams({ id: resultado.matriculaId })
           if (isSuperAdmin && effectiveSchoolId) params.set('escola', effectiveSchoolId)
           router.push(`/gestao-academica/matriculas/cadastro?${params.toString()}`)

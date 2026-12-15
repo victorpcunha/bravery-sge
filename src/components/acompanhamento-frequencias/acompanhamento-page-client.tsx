@@ -1,15 +1,15 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, AlertCircle, CalendarDays, ShieldAlert, Users } from 'lucide-react'
+import { Activity, AlertCircle, ArrowLeft, CalendarDays, ShieldAlert, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
 import { PageHeader } from '@/components/layout/page-header'
 import { PageSection } from '@/components/layout/page-section'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
+import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -93,14 +93,6 @@ export default function AcompanhamentoPageClient({ schoolId }: Props) {
     () => anos.find((ano) => ano.id === anoId) ?? null,
     [anos, anoId]
   )
-  const turmaSelecionada = useMemo(
-    () => turmas.find((turma) => turma.id === turmaId) ?? null,
-    [turmas, turmaId]
-  )
-  const alunoSelecionado = useMemo(
-    () => alunos.find((aluno) => aluno.alunoId === alunoId) ?? null,
-    [alunos, alunoId]
-  )
   const meses = useMemo(
     () =>
       anoSelecionado
@@ -108,7 +100,6 @@ export default function AcompanhamentoPageClient({ schoolId }: Props) {
         : [],
     [anoSelecionado]
   )
-  const mesLabel = mes ? meses.find((opcao) => opcao.chave === mes)?.label ?? null : null
 
   useEffect(() => {
     if (!escolaOperacional) return
@@ -280,6 +271,7 @@ export default function AcompanhamentoPageClient({ schoolId }: Props) {
   }
 
   function handleMesChange(valor: string) {
+    setLoadingDados(true)
     setMes(valor === 'ano' ? null : valor)
   }
 
@@ -388,10 +380,18 @@ export default function AcompanhamentoPageClient({ schoolId }: Props) {
               linhas={dadosAluno.porDisciplina}
               total={dadosAluno.totalDisciplinas}
               criterio={dadosAluno.criterio}
-              rotuloMes={mesLabel}
+              frequenciaMinima={dadosAluno.frequenciaMinima}
+              loading={loadingDados}
+              mes={mes}
+              meses={meses}
+              onMesChange={handleMesChange}
             />
           )}
-          <TabelaMeses meses={dadosAluno.porMes} criterio={dadosAluno.criterio} />
+          <TabelaMeses
+            meses={dadosAluno.porMes}
+            criterio={dadosAluno.criterio}
+            frequenciaMinima={dadosAluno.frequenciaMinima}
+          />
         </>
       )
     }
@@ -407,7 +407,14 @@ export default function AcompanhamentoPageClient({ schoolId }: Props) {
         )
       }
 
-      return <TabelaTurma linhas={dadosTurma.linhas} onAlunoClick={handleAlunoChange} />
+      return (
+        <TabelaTurma
+          linhas={dadosTurma.linhas}
+          frequenciaMinima={dadosTurma.frequenciaMinima}
+          loading={loadingDados}
+          onAlunoClick={handleAlunoChange}
+        />
+      )
     }
 
     return <SkeletonAcompanhamento />
@@ -443,41 +450,50 @@ export default function AcompanhamentoPageClient({ schoolId }: Props) {
           variant="flush"
           title="Acompanhamento"
           actions={
-            <Select
-              value={mes ?? 'ano'}
-              onValueChange={handleMesChange}
-              disabled={!turmaId || loadingDados}
-            >
-              <SelectTrigger className="h-9 w-auto min-w-[170px]" aria-label="Mês">
-                <SelectValue placeholder="Mês" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ano">Ano inteiro</SelectItem>
-                {meses.map((opcao) => (
-                  <SelectItem key={opcao.chave} value={opcao.chave}>
-                    {opcao.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            alunoId ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleAlunoChange('')}
+                aria-label="Voltar para a listagem da turma"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                Voltar
+              </Button>
+            ) : turmaId ? (
+              <div className="flex items-center gap-2">
+                <Label
+                  htmlFor="periodo-acompanhamento"
+                  className="text-[13px] font-medium text-muted-foreground"
+                >
+                  Período
+                </Label>
+                <Select
+                  value={mes ?? 'ano'}
+                  onValueChange={handleMesChange}
+                  disabled={loadingDados}
+                >
+                  <SelectTrigger
+                    id="periodo-acompanhamento"
+                    className="h-9 w-auto min-w-[160px]"
+                    aria-label="Período"
+                  >
+                    <SelectValue placeholder="Período" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ano">Ano inteiro</SelectItem>
+                    {meses.map((opcao) => (
+                      <SelectItem key={opcao.chave} value={opcao.chave}>
+                        {opcao.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : undefined
           }
         >
-          {turmaSelecionada && (
-            <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3 sm:px-6">
-              {anoSelecionado && <Badge variant="secondary">{anoSelecionado.descricao}</Badge>}
-              <Badge variant="outline">{turmaSelecionada.nome}</Badge>
-              {alunoSelecionado && <Badge variant="outline">{alunoSelecionado.nomeCompleto}</Badge>}
-              <span className="text-[13px] font-medium text-foreground">
-                {mes ? mesLabel : 'Ano inteiro'}
-              </span>
-              {loadingDados && (
-                <span className="text-[12px] text-muted-foreground" role="status">
-                  Atualizando...
-                </span>
-              )}
-            </div>
-          )}
-
           {renderConteudo()}
         </PageSection>
       </div>

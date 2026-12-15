@@ -14,7 +14,7 @@ A coordenação e a secretaria precisam conferir a frequência de um aluno ou de
 
 Esta entrega cria uma tela **exclusivamente de consulta**, em Gestão Acadêmica, que reúne em um só lugar:
 
-1. **O resumo do aluno** — percentual total de frequência e as contagens de lançamentos, presenças, faltas e faltas justificadas.
+1. **O resumo do aluno** — percentual total de frequência e as contagens de lançamentos, presenças e faltas (as faltas justificadas já compõem presenças ou faltas).
 2. **O detalhamento por disciplina** — somente em turmas de Aula Dada, com uma linha por disciplina e uma linha de total que fecha com o resumo.
 3. **A evolução por mês** — uma linha por mês do ano letivo, com "Sem registros" nos meses sem lançamentos.
 4. **A visão da turma** — quando nenhum aluno está selecionado, uma tabela única com uma linha por aluno, permitindo abrir a visão individual.
@@ -27,7 +27,7 @@ Esta spec define **comportamento observável, regras de exibição e regras de c
 
 ### Session 2026-12-10
 
-- Q: Sem aluno selecionado, como o card de Acompanhamento deve se organizar, considerando que o Bloco 2 (Por disciplina) e o Bloco 3 (Por mês) são definidos para a visão individual? → A: Os Blocos 2 e 3 dão lugar a **uma única tabela da turma**, com uma linha por aluno (nome, % total, faltas e faltas justificadas). Resumo, Por disciplina e Por mês aparecem apenas na visão individual.
+- Q: Sem aluno selecionado, como o card de Acompanhamento deve se organizar, considerando que o Bloco 2 (Por disciplina) e o Bloco 3 (Por mês) são definidos para a visão individual? → A: Os Blocos 2 e 3 dão lugar a **uma única tabela da turma**, com uma linha por aluno (nome, % total e faltas). Resumo, Por disciplina e Por mês aparecem apenas na visão individual.
 
 ## Product Experience Principles Applied *(mandatory)*
 
@@ -49,7 +49,7 @@ Esta spec define **comportamento observável, regras de exibição e regras de c
 - **PE-601** — A consulta permanece possível em qualquer dispositivo, inclusive abrir o aluno a partir da tabela da turma.
 - **PE-602** — Nenhuma tabela exige rolagem horizontal; em telas pequenas, as tabelas viram cartões e os blocos rolam verticalmente.
 - **PE-603** — Filtros, pills, botões e o nome clicável do aluno mantêm área de toque adequada no celular.
-- **PE-604** — Em telas pequenas, nome do aluno, percentual, faltas e faltas justificadas continuam sendo as informações prioritárias.
+- **PE-604** — Em telas pequenas, nome do aluno, percentual e faltas continuam sendo as informações prioritárias.
 - **PE-701** — O fluxo tem começo e fim claros: escolher ano letivo e turma → consultar → (opcional) abrir o aluno.
 - **PE-703** — O operador sempre sabe em qual escola, ano letivo, turma, aluno e recorte de mês está consultando.
 - **PE-704** — Ano letivo pré-selecionado, turma obrigatória e aluno opcional reduzem a carga de escolha; nada é exibido sem contexto suficiente.
@@ -59,14 +59,14 @@ Esta spec define **comportamento observável, regras de exibição e regras de c
 - **PE-805** — Turmas grandes são paginadas e a visão individual concentra o detalhamento, evitando exposição simultânea de todos os dados.
 - **PE-901** — "Sem registros", situação da disciplina e percentuais não dependem exclusivamente de cor; usam texto e/ou rótulo.
 - **PE-902** — Filtros, tabelas, paginação e abertura do aluno são operáveis por teclado, com foco visível.
-- **PE-904** — O filtro Mês e a seleção de aluno comunicam claramente o estado selecionado.
+- **PE-904** — O filtro Período e a seleção de aluno comunicam claramente o estado selecionado.
 - **PE-905** — Mensagens usam linguagem do domínio: "Sem registros", "Ainda não há registros de frequência para esta turma neste ano letivo.", "Selecione a unidade escolar".
 
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Consulta individual do aluno em turma de Aula Dada (Priority: P1)
 
-A coordenação abre **Gestão Acadêmica > Acompanhamento de Frequências**. O ano letivo já vem preenchido com o ano ativo. Ela escolhe a turma, seleciona um aluno e passa a ver o resumo da frequência daquele aluno no ano letivo: percentual total, aulas lançadas, presenças, faltas e faltas justificadas. Abaixo, vê uma linha por disciplina com as mesmas contagens e o percentual de cada uma, além de uma linha de total que fecha com o resumo. No bloco Por mês, vê a evolução de cada mês do ano letivo, com "Sem registros" nos meses sem lançamentos. Ao escolher um mês no filtro Mês, o bloco Por disciplina passa a mostrar somente as aulas daquele mês, mantendo o Resumo e o bloco Por mês com o ano letivo.
+A coordenação abre **Gestão Acadêmica > Acompanhamento de Frequências**. O ano letivo já vem preenchido com o ano ativo. Ela escolhe a turma, seleciona um aluno e passa a ver o resumo da frequência daquele aluno no ano letivo: percentual total, aulas lançadas, presenças e faltas. Abaixo, vê uma linha por disciplina com as mesmas contagens e o percentual de cada uma, além de uma linha de total que fecha com o resumo. No bloco Por mês, vê a evolução de cada mês do ano letivo, com "Sem registros" nos meses sem lançamentos e uma linha de total. Ao escolher um mês no filtro Período do subcard Por disciplina, o bloco passa a mostrar somente as aulas daquele mês, mantendo o Resumo e o bloco Por mês com o ano letivo.
 
 **Why this priority**: É o núcleo da tela — a conferência individual que hoje exige percorrer o Diário, o Rendimento e o Boletim. Entrega valor sozinha.
 
@@ -78,14 +78,14 @@ A coordenação abre **Gestão Acadêmica > Acompanhamento de Frequências**. O 
 2. **Given** a tela recém-aberta, **When** existe um ano letivo ativo, **Then** ele já vem selecionado e a tela não exibe dados até a turma ser escolhida.
 3. **Given** ano letivo e turma preenchidos e nenhum aluno selecionado, **When** o card de Acompanhamento carrega, **Then** é exibida a visão da turma e não os blocos individuais.
 4. **Given** um aluno selecionado, **When** o card de Acompanhamento carrega, **Then** são exibidos o Resumo do aluno, o bloco Por disciplina (turma de Aula Dada) e o bloco Por mês.
-5. **Given** o Resumo do aluno, **When** exibido, **Then** apresenta percentual total, aulas lançadas, presenças, faltas e faltas justificadas.
-6. **Given** o bloco Por disciplina, **When** exibido, **Then** apresenta uma linha por disciplina da turma, com disciplina, aulas lançadas, presenças, faltas, faltas justificadas e percentual, seguida de uma linha de total.
-7. **Given** o bloco Por disciplina com lançamentos em duas disciplinas e o filtro Mês em "Ano inteiro", **When** exibido, **Then** a linha de total é igual, em lançamentos, presenças, faltas, faltas justificadas e percentual, ao Resumo do aluno.
+5. **Given** o Resumo do aluno, **When** exibido, **Then** apresenta percentual total, aulas lançadas, presenças e faltas, sem o KPI de faltas justificadas.
+6. **Given** o bloco Por disciplina, **When** exibido, **Then** apresenta uma linha por disciplina da turma, com disciplina, aulas lançadas, presenças, faltas e percentual, seguida de uma linha de total.
+7. **Given** o bloco Por disciplina com lançamentos em duas disciplinas e o filtro Período em "Ano inteiro", **When** exibido, **Then** a linha de total é igual, em lançamentos, presenças, faltas e percentual, ao Resumo do aluno.
 8. **Given** uma disciplina sem aulas lançadas no período consultado, **When** exibida, **Then** a linha mostra "Sem registros" e não 0%, e essa disciplina não altera o percentual total.
-9. **Given** o bloco Por mês, **When** exibido, **Then** apresenta uma linha para cada mês do ano letivo, em ordem crescente, com aulas lançadas, presenças, faltas, faltas justificadas e percentual.
+9. **Given** o bloco Por mês, **When** exibido, **Then** apresenta uma linha para cada mês do ano letivo, em ordem crescente, com aulas lançadas, presenças, faltas e percentual, e uma linha de total que soma os lançamentos e calcula presenças ÷ lançamentos (não a média das porcentagens).
 10. **Given** um mês sem lançamentos, **When** exibido no bloco Por mês, **Then** as colunas de contagem e o percentual mostram "Sem registros" e não 0%.
-11. **Given** o filtro Mês com "Ano inteiro" selecionado, **When** o operador escolhe um mês específico, **Then** o bloco Por disciplina passa a considerar somente as aulas lançadas naquele mês, e o Resumo e o bloco Por mês permanecem com o ano letivo.
-12. **Given** o filtro Mês com um mês selecionado, **When** o operador volta para "Ano inteiro", **Then** o bloco Por disciplina volta a considerar o ano letivo.
+11. **Given** o filtro Período no subcard Por disciplina com "Ano inteiro" selecionado, **When** o operador escolhe um mês específico, **Then** o bloco Por disciplina exibe carregamento e depois passa a considerar somente as aulas lançadas naquele mês, e o Resumo e o bloco Por mês permanecem com o ano letivo.
+12. **Given** o filtro Período com um mês selecionado, **When** o operador volta para "Ano inteiro", **Then** o bloco Por disciplina volta a considerar o ano letivo.
 13. **Given** um aluno sem nenhum lançamento no ano letivo, **When** selecionado, **Then** o Resumo e o bloco Por disciplina indicam "Sem registros" em vez de 0%.
 14. **Given** a turma com lançamentos, **When** o operador seleciona outro aluno no filtro Aluno, **Then** o card de Acompanhamento é recarregado para o novo aluno, mantendo ano letivo, turma e mês.
 15. **Given** a turma com lançamentos, **When** o operador limpa o filtro Aluno, **Then** a tela volta para a visão da turma.
@@ -94,7 +94,7 @@ A coordenação abre **Gestão Acadêmica > Acompanhamento de Frequências**. O 
 
 ### User Story 2 - Visão da turma e abertura da visão individual (Priority: P1)
 
-Sem selecionar um aluno, a coordenação vê a turma inteira no card de Acompanhamento: uma tabela única com uma linha por aluno, contendo nome, percentual total de frequência, faltas e faltas justificadas. O filtro Mês continua disponível e ajusta o recorte da tabela. Clicando no nome do aluno, a visão individual é aberta na mesma tela, com o Resumo, o Por disciplina e o Por mês, e o filtro Aluno passa a refletir a escolha. Alunos sem lançamentos aparecem como "Sem registros".
+Sem selecionar um aluno, a coordenação vê a turma inteira no card de Acompanhamento: uma tabela única com uma linha por aluno, contendo nome, percentual total de frequência e faltas. O filtro Período fica no cabeçalho do card e ajusta o recorte da tabela. Clicando no nome do aluno, a visão individual é aberta na mesma tela, com o Resumo, o Por disciplina e o Por mês, e o filtro Aluno passa a refletir a escolha. Alunos sem lançamentos aparecem como "Sem registros".
 
 **Why this priority**: É o uso mais frequente da coordenação — enxergar a turma de cima e identificar quem precisa de atenção — e é a porta de entrada para o detalhe.
 
@@ -102,18 +102,18 @@ Sem selecionar um aluno, a coordenação vê a turma inteira no card de Acompanh
 
 **Acceptance Scenarios**:
 
-1. **Given** ano letivo e turma preenchidos e nenhum aluno selecionado, **When** o card de Acompanhamento carrega, **Then** é exibida uma tabela única com uma linha por aluno e as colunas nome, % total, faltas e faltas justificadas.
+1. **Given** ano letivo e turma preenchidos e nenhum aluno selecionado, **When** o card de Acompanhamento carrega, **Then** é exibida uma tabela única com uma linha por aluno e as colunas nome, % total e faltas.
 2. **Given** a tabela da turma, **When** exibida, **Then** não são exibidos os blocos Por disciplina nem Por mês.
-3. **Given** um aluno sem lançamentos, **When** aparece na tabela da turma, **Then** as colunas de percentual, faltas e faltas justificadas mostram "Sem registros".
+3. **Given** um aluno sem lançamentos, **When** aparece na tabela da turma, **Then** as colunas de percentual e faltas mostram "Sem registros".
 4. **Given** um aluno na tabela da turma, **When** o operador clica no nome, **Then** a visão individual daquele aluno é aberta na mesma tela e o filtro Aluno passa a exibir o aluno selecionado.
 5. **Given** a visão individual aberta a partir da tabela, **When** o operador limpa o filtro Aluno, **Then** a visão da turma é restaurada com o mesmo ano letivo, turma e mês.
-6. **Given** a tabela da turma, **When** o operador aplica um mês no filtro Mês, **Then** as colunas da tabela passam a refletir apenas aquele mês.
+6. **Given** a tabela da turma, **When** o operador aplica um mês no filtro Período, **Then** as colunas da tabela exibem carregamento e depois refletem apenas aquele mês.
 7. **Given** a tabela da turma, **When** o operador retorna para "Ano inteiro", **Then** as colunas voltam a refletir o ano letivo.
 8. **Given** uma turma com muitos alunos, **When** a tabela é exibida, **Then** a listagem é paginada e informa quantos alunos estão sendo exibidos.
 9. **Given** uma turma sem alunos matriculados no ano letivo, **When** exibida, **Then** o estado vazio informa que a turma não possui alunos e não oferece ações de lançamento.
 10. **Given** um aluno transferido ou desistente durante o ano letivo, **When** exibido na tabela da turma, **Then** ele permanece consultável e seu percentual considera apenas o período em que a matrícula esteve ativa na turma.
 11. **Given** a tabela da turma, **When** o operador percorre as linhas pelo teclado, **Then** consegue abrir o aluno com Enter ou Espaço, com foco visível.
-12. **Given** a tabela da turma em um celular, **When** exibida, **Then** cada aluno é apresentado em um cartão com nome, % total, faltas e faltas justificadas, sem rolagem horizontal.
+12. **Given** a tabela da turma em um celular, **When** exibida, **Then** cada aluno é apresentado em um cartão com nome, % total e faltas, sem rolagem horizontal.
 
 ---
 
@@ -128,7 +128,7 @@ Em uma turma cuja frequência é lançada por dia letivo, a coordenação consul
 **Acceptance Scenarios**:
 
 1. **Given** uma turma cujo critério é Dia Letivo, **When** um aluno é selecionado, **Then** são exibidos o Resumo e o bloco Por mês, sem o bloco Por disciplina.
-2. **Given** o bloco Por mês de uma turma de Dia Letivo, **When** exibido, **Then** a coluna de lançamentos é "Dias lançados", contendo presenças, faltas, faltas justificadas e percentual.
+2. **Given** o bloco Por mês de uma turma de Dia Letivo, **When** exibido, **Then** a coluna de lançamentos é "Dias lançados", contendo presenças, faltas e percentual, com linha de total ao final.
 3. **Given** um mês sem lançamentos em uma turma de Dia Letivo, **When** exibido, **Then** o mês mostra "Sem registros".
 4. **Given** a visão da turma de Dia Letivo, **When** exibida, **Then** a tabela única de alunos é apresentada com as mesmas colunas da visão da turma de Aula Dada.
 5. **Given** um aluno de turma de Dia Letivo, **When** o operador escolhe um mês, **Then** a tabela da turma passa a refletir o mês e a visão individual mantém Resumo e Por mês com o ano letivo.
@@ -138,7 +138,7 @@ Em uma turma cuja frequência é lançada por dia letivo, a coordenação consul
 
 ### User Story 4 - Paridade dos percentuais com Diário e Dashboard (Priority: P2)
 
-A coordenação confere o percentual de um aluno no Acompanhamento de Frequências e compara com o mesmo aluno no Diário de Classe (aba Aluno) e com a frequência da turma no Dashboard. Os números coincidem, porque todos usam a mesma regra: falta justificada abonada conta como presença; falta justificada não abonada (ou pendente) conta como falta; somente lançamentos efetivos entram no cálculo; a janela da matrícula é respeitada; horários inativos não entram; faltas justificadas permanecem visíveis na coluna própria.
+A coordenação confere o percentual de um aluno no Acompanhamento de Frequências e compara com o mesmo aluno no Diário de Classe (aba Aluno) e com a frequência da turma no Dashboard. Os números coincidem, porque todos usam a mesma regra: falta justificada abonada conta como presença; falta justificada não abonada (ou pendente) conta como falta; somente lançamentos efetivos entram no cálculo; a janela da matrícula é respeitada; horários inativos não entram; faltas justificadas compõem presenças ou faltas, sem coluna própria na tela.
 
 **Why this priority**: É o critério de confiança da tela. Sem paridade, a consulta cria uma quarta versão da verdade e perde utilidade.
 
@@ -146,10 +146,10 @@ A coordenação confere o percentual de um aluno no Acompanhamento de Frequênci
 
 **Acceptance Scenarios**:
 
-1. **Given** uma falta justificada com abono, **When** o percentual é calculado nesta tela, no Diário e no Dashboard, **Then** ela conta como presença em todas as telas e aparece em faltas justificadas.
-2. **Given** uma falta justificada sem abono, **When** o percentual é calculado, **Then** ela conta como falta, aparece em faltas justificadas e não é somada às presenças.
-3. **Given** uma falta justificada pendente ou legada (sem justificativa informada), **When** o percentual é calculado, **Then** ela é tratada como falta justificada, conforme a regra vigente.
-4. **Given** um aluno com 20 aulas lançadas, 15 presenças, 2 faltas justificadas abonadas, 2 faltas justificadas não abonadas e 1 falta comum, **When** o Resumo é exibido, **Then** presenças = 17, faltas = 3, faltas justificadas = 4 e frequência = 85%.
+1. **Given** uma falta justificada com abono, **When** o percentual é calculado nesta tela, no Diário e no Dashboard, **Then** ela conta como presença em todas as telas e não é somada às faltas.
+2. **Given** uma falta justificada sem abono, **When** o percentual é calculado, **Then** ela conta como falta e não é somada às presenças.
+3. **Given** uma falta justificada pendente ou legada (sem justificativa informada), **When** o percentual é calculado, **Then** ela é tratada como falta, conforme a regra vigente.
+4. **Given** um aluno com 20 aulas lançadas, 15 presenças, 2 faltas justificadas abonadas, 2 faltas justificadas não abonadas e 1 falta comum, **When** o Resumo é exibido, **Then** presenças = 17, faltas = 3 e frequência = 85% (as 4 faltas justificadas compõem 2 presenças abonadas e 2 faltas não abonadas).
 5. **Given** registros ligados a horários inativos do quadro de aulas, **When** o percentual de uma turma de Aula Dada é calculado, **Then** esses registros não entram no cálculo.
 6. **Given** um aluno transferido ou desistente, **When** o percentual é calculado, **Then** somente registros entre a data de matrícula e a data de saída entram no cálculo.
 7. **Given** a mesma turma e o mesmo recorte, **When** o percentual do Acompanhamento é comparado com o do Diário (aba Aluno) e com o do Dashboard, **Then** os valores coincidem.
@@ -174,7 +174,7 @@ A coordenação confere o percentual de um aluno no Acompanhamento de Frequênci
 - **Aula extra que substitui a grade no dia**: entra como aula lançada normal.
 - **Sábado letivo**: entra como dia/aula lançada quando houver registro; sábado sem registro não entra no denominador.
 - **Justificativa do catálogo inativada**: o tratamento gravado no lançamento é mantido; a tela não depende do cadastro atual.
-- **Falta justificada abonada**: conta como presença no percentual e continua visível na coluna de faltas justificadas.
+- **Falta justificada abonada**: conta como presença no percentual; não há coluna própria de faltas justificadas.
 - **Percentual com dízima**: é exibido como número inteiro, com a mesma regra de arredondamento das demais telas do sistema.
 - **Divisão por zero** (nenhum lançamento): o resultado é "Sem registros", nunca 0%.
 - **Superadmin sem unidade escolar selecionada**: a tela orienta selecionar a unidade antes de carregar turmas e não consulta dados de escola alguma.
@@ -182,7 +182,7 @@ A coordenação confere o percentual de um aluno no Acompanhamento de Frequênci
 - **Permissão revogada durante a sessão**: a próxima consulta exibe acesso negado, sem expor dados.
 - **Turma fechada**: a consulta continua disponível; a tela não permite nenhuma alteração.
 - **Turma sem alunos no ano letivo**: estado vazio informa que a turma não possui alunos.
-- **Filtro Mês com um mês sem lançamentos**: o bloco Por disciplina mostra todas as disciplinas como "Sem registros" e o total como "Sem registros"; o Resumo não muda.
+- **Filtro Período com um mês sem lançamentos**: o bloco Por disciplina mostra todas as disciplinas como "Sem registros" e o total como "Sem registros"; o Resumo não muda.
 - **Ano letivo sem data inicial ou final**: a lista de meses do bloco Por mês é derivada do intervalo disponível; sem intervalo, o bloco informa que não há meses para exibir.
 - **Volume alto de alunos**: a visão da turma é paginada; a consulta individual não carrega a turma inteira.
 - **Celular**: filtros, tabela da turma, blocos e mês funcionam em uma coluna, sem rolagem horizontal.
@@ -212,23 +212,23 @@ A coordenação confere o percentual de um aluno no Acompanhamento de Frequênci
 
 #### Card de Acompanhamento e filtro Mês
 
-- **FR-014**: O card de Acompanhamento MUST conter o filtro Mês, com "Ano inteiro" como padrão e os meses do ano letivo como opções.
-- **FR-015**: A visão individual MUST conter, nesta ordem, o Resumo do aluno, o bloco Por disciplina (somente em turma de Aula Dada) e o bloco Por mês.
-- **FR-016**: A visão da turma MUST substituir os blocos Por disciplina e Por mês por uma única tabela de alunos.
-- **FR-017**: O filtro Mês MUST alterar somente o bloco Por disciplina, na visão individual, e as colunas da tabela de alunos, na visão da turma.
-- **FR-018**: O filtro Mês MUST NOT alterar o Resumo do aluno nem o bloco Por mês, que permanecem com o ano letivo.
+- **FR-014**: O filtro de período ("Ano inteiro" como padrão e os meses do ano letivo como opções) MUST ter um título visível ("Período") e MUST ficar no cabeçalho do card Acompanhamento na visão da turma e no subcard Por disciplina na visão individual de Aula Dada; na visão individual de Dia Letivo, o filtro não é exibido.
+- **FR-015**: A visão individual MUST conter, nesta ordem, o botão "Voltar" (que retorna à visão da turma), o Resumo do aluno, o bloco Por disciplina (somente em turma de Aula Dada) e o bloco Por mês; não exibe badges de ano, turma, aluno ou período.
+- **FR-016**: A visão da turma MUST substituir os blocos Por disciplina e Por mês por uma única tabela de alunos; não exibe badges de ano, turma ou período.
+- **FR-017**: O filtro de período MUST alterar somente o bloco Por disciplina, na visão individual, e as colunas da tabela de alunos, na visão da turma; durante a atualização, a tabela afetada MUST exibir estado de carregamento no lugar dos dados anteriores, sem manter os dados do período anterior visíveis.
+- **FR-018**: O filtro de período MUST NOT alterar o Resumo do aluno nem o bloco Por mês, que permanecem com o ano letivo.
 
 #### Regra de cálculo
 
 - **FR-019**: Todos os percentuais da tela MUST usar a mesma regra de cálculo do Diário de Classe e do Dashboard, sem lógica paralela.
 - **FR-020**: Presenças MUST ser a soma dos registros de presença com as faltas justificadas abonadas.
 - **FR-021**: Faltas MUST ser a soma das faltas não justificadas com as faltas justificadas não abonadas, pendentes ou legadas.
-- **FR-022**: Faltas justificadas MUST ser o total de faltas justificadas, abonadas ou não, exibido como informação.
+- **FR-022**: Faltas justificadas MUST ser o total de faltas justificadas, abonadas ou não, calculado para compor presenças e faltas; a tela MUST NOT exibir KPI nem coluna própria de faltas justificadas.
 - **FR-023**: Aulas ou dias lançados MUST ser o total de registros efetivamente lançados com presença, falta ou falta justificada, sem usar o total previsto no quadro de aulas.
 - **FR-024**: O percentual de frequência MUST ser presenças ÷ aulas ou dias lançados, exibido como número inteiro com a mesma regra de arredondamento das demais telas.
 - **FR-025**: Quando não houver lançamentos, o percentual MUST ser exibido como "Sem registros", nunca como 0%.
-- **FR-026**: Faltas justificadas abonadas MUST contar como presença no percentual e MUST continuar visíveis na coluna de faltas justificadas.
-- **FR-027**: Faltas justificadas não abonadas MUST contar como falta no percentual e MUST ser contabilizadas em faltas justificadas.
+- **FR-026**: Faltas justificadas abonadas MUST contar como presença no percentual e MUST NOT ser somadas às faltas; não há coluna própria de faltas justificadas.
+- **FR-027**: Faltas justificadas não abonadas MUST contar como falta no percentual; não há coluna própria de faltas justificadas.
 - **FR-028**: Somente registros dentro da janela ativa da matrícula do aluno (data de matrícula até data de saída, quando houver) MUST entrar no cálculo.
 - **FR-029**: Somente registros dentro da janela do ano letivo MUST entrar no cálculo.
 - **FR-030**: Em turmas de Aula Dada, somente registros vinculados a horários ativos do quadro de aulas ativo (grade e aulas extras ativas) MUST entrar no cálculo.
@@ -238,7 +238,7 @@ A coordenação confere o percentual de um aluno no Acompanhamento de Frequênci
 
 #### Resumo do aluno
 
-- **FR-034**: O Resumo MUST exibir percentual total de frequência, aulas ou dias lançados, presenças, faltas e faltas justificadas.
+- **FR-034**: O Resumo MUST exibir percentual total de frequência, aulas ou dias lançados, presenças e faltas; o KPI de faltas justificadas MUST NOT ser exibido, pois as faltas justificadas abonadas já compõem as presenças e as não abonadas já compõem as faltas.
 - **FR-035**: O percentual total do Resumo MUST ser igual ao percentual exibido na aba Aluno do Diário de Classe para o mesmo aluno, turma e recorte.
 - **FR-036**: O Resumo MUST considerar o ano letivo inteiro, independentemente do filtro Mês.
 - **FR-037**: Quando o aluno não tiver lançamentos no ano letivo, o Resumo MUST indicar "Sem registros" em vez de 0%.
@@ -246,8 +246,8 @@ A coordenação confere o percentual de um aluno no Acompanhamento de Frequênci
 #### Bloco Por disciplina
 
 - **FR-038**: O bloco Por disciplina MUST existir somente em turmas de Aula Dada.
-- **FR-039**: O bloco MUST listar uma linha por disciplina da turma no ano letivo, com Disciplina, Aulas lançadas, Presenças, Faltas, Faltas justificadas e % de frequência.
-- **FR-040**: O bloco MUST exibir uma linha de total que soma todas as disciplinas. Com "Ano inteiro", a linha de total MUST coincidir com o Resumo do aluno em lançamentos, presenças, faltas, faltas justificadas e percentual; com um mês selecionado, a linha de total MUST refletir a soma das disciplinas naquele mês, e o Resumo MUST permanecer com o ano letivo.
+- **FR-039**: O bloco MUST listar uma linha por disciplina da turma no ano letivo, com Disciplina, Aulas lançadas, Presenças, Faltas e % de frequência.
+- **FR-040**: O bloco MUST exibir uma linha de total que soma todas as disciplinas. Com "Ano inteiro", a linha de total MUST coincidir com o Resumo do aluno em lançamentos, presenças, faltas e percentual; com um mês selecionado, a linha de total MUST refletir a soma das disciplinas naquele mês, e o Resumo MUST permanecer com o ano letivo.
 - **FR-041**: Com um mês selecionado, o bloco MUST considerar somente as aulas lançadas naquele mês; com "Ano inteiro", MUST considerar o ano letivo.
 - **FR-042**: Disciplina sem aulas lançadas no período MUST exibir "Sem registros" e MUST NOT entrar no percentual total.
 - **FR-043**: Registros sem disciplina identificada MUST ser agrupados em "Sem disciplina", para preservar a igualdade entre a linha de total e a soma dos lançamentos do recorte.
@@ -257,16 +257,16 @@ A coordenação confere o percentual de um aluno no Acompanhamento de Frequênci
 
 - **FR-045**: O bloco Por mês MUST existir na visão individual, nos dois critérios de frequência.
 - **FR-046**: O bloco MUST listar uma linha para cada mês do ano letivo, em ordem cronológica crescente, somando todas as disciplinas.
-- **FR-047**: Em turmas de Aula Dada, as linhas MUST usar a coluna "Aulas lançadas"; em turmas de Dia Letivo, "Dias lançados"; ambas com Presenças, Faltas, Faltas justificadas e % de frequência.
+- **FR-047**: Em turmas de Aula Dada, as linhas MUST usar a coluna "Aulas lançadas"; em turmas de Dia Letivo, "Dias lançados"; ambas com Presenças, Faltas e % de frequência. O bloco MUST exibir uma linha de total com a soma de lançamentos, presenças e faltas e o percentual calculado como presenças ÷ lançamentos do total, MUST NOT ser a média das porcentagens mensais.
 - **FR-048**: Mês sem lançamentos MUST exibir "Sem registros" nas contagens e no percentual, nunca 0%.
 - **FR-049**: O bloco Por mês MUST NOT ser afetado pelo filtro Mês.
-- **FR-050**: A soma dos lançamentos, presenças, faltas e faltas justificadas dos meses MUST coincidir com o Resumo do aluno.
+- **FR-050**: A soma dos lançamentos, presenças e faltas dos meses MUST coincidir com o Resumo do aluno e com a linha de total do bloco Por mês; o percentual do total MUST ser presenças ÷ lançamentos do total, nunca a média das porcentagens mensais.
 
 #### Visão da turma
 
-- **FR-051**: Sem aluno selecionado, a tela MUST exibir uma única tabela com uma linha por aluno, contendo nome, % total, faltas e faltas justificadas.
+- **FR-051**: Sem aluno selecionado, a tela MUST exibir uma única tabela com uma linha por aluno, contendo nome, % total e faltas.
 - **FR-052**: A tabela da turma MUST considerar todos os alunos com matrícula na turma no ano letivo, incluindo transferidos e desistentes.
-- **FR-053**: Aluno sem lançamentos MUST exibir "Sem registros" nas colunas de percentual, faltas e faltas justificadas.
+- **FR-053**: Aluno sem lançamentos MUST exibir "Sem registros" nas colunas de percentual e faltas.
 - **FR-054**: O nome do aluno MUST ser acionável e MUST abrir a visão individual do aluno na mesma tela, atualizando o filtro Aluno.
 - **FR-055**: A tabela da turma MUST ser paginada e MUST informar quantos alunos estão sendo exibidos.
 - **FR-056**: O filtro Mês MUST ajustar o recorte das colunas da tabela da turma; "Ano inteiro" MUST usar o ano letivo.
@@ -282,7 +282,17 @@ A coordenação confere o percentual de um aluno no Acompanhamento de Frequênci
 - **FR-063**: "Sem registros", percentuais e demais estados MUST NOT depender exclusivamente de cor; MUST usar texto e/ou rótulo.
 - **FR-064**: A tela MUST ser responsiva de 320 px a telas maiores, sem rolagem horizontal, convertendo tabelas em cartões em telas pequenas.
 - **FR-065**: Filtros, pills, paginação e nomes de alunos MUST manter área de toque adequada no celular.
-- **FR-066**: O contexto consultado (escola quando superadmin, ano letivo, turma, aluno, mês) MUST permanecer visível para o operador.
+- **FR-066**: O contexto consultado MUST continuar identificável pelos filtros e pelo filtro de período; não há exigência de badges de ano, turma, aluno ou período.
+- **FR-067**: A visão individual MUST oferecer o botão "Voltar", que limpa o aluno selecionado e retorna à visão da turma preservando ano letivo, turma e período.
+- **FR-068**: O filtro de período MUST ter título visível ("Período") tanto no cabeçalho do card Acompanhamento (visão da turma) quanto no subcard Por disciplina (visão individual de Aula Dada).
+- **FR-069**: Ao trocar o período, a tabela afetada MUST exibir estado de carregamento (esqueleto/«Carregando...») no lugar dos dados do período anterior até a conclusão da consulta.
+- **FR-070**: No bloco Por disciplina, a disciplina com percentual abaixo da frequência mínima do método da turma MUST exibir ícone de atenção vermelho, a quantidade de faltas em vermelho e o percentual em vermelho; disciplinas sem lançamentos não são sinalizadas.
+- **FR-071**: No bloco Por mês, o mês com percentual abaixo da frequência mínima do método da turma MUST exibir ícone de atenção vermelho, a quantidade de faltas em vermelho e o percentual em vermelho; meses sem lançamentos não são sinalizados.
+- **FR-072**: Na visão da turma, o aluno com % total abaixo da frequência mínima do método da turma MUST exibir ícone de atenção vermelho e o % total em vermelho; alunos sem lançamentos não são sinalizados.
+- **FR-073**: O filtro Turma MUST exibir apenas o nome da turma, sem a etapa de ensino ao lado.
+- **FR-074**: O controle de limpar do filtro Aluno MUST ficar dentro do campo de seleção, sem quebrar o layout.
+- **FR-075**: A linha de total do bloco Por disciplina MUST exibir o % de frequência em vermelho quando o total estiver abaixo da frequência mínima do método.
+- **FR-076**: A linha de total do bloco Por mês MUST exibir o % de frequência em vermelho quando o total estiver abaixo da frequência mínima do método.
 
 ## Key Entities
 
@@ -293,7 +303,7 @@ A coordenação confere o percentual de um aluno no Acompanhamento de Frequênci
 - **Disciplina**: componente curricular da turma em turmas de Aula Dada; unidade do bloco Por disciplina.
 - **Aluno**: pessoa matriculada na turma; unidade da visão da turma e da visão individual.
 - **Período consultado**: combinação de ano letivo e mês ("Ano inteiro" ou um mês específico), usada para recortar o bloco Por disciplina e as colunas da tabela da turma.
-- **Indicador de frequência**: conjunto de totais e percentual — lançamentos, presenças, faltas, faltas justificadas e % de frequência — exibido no Resumo, nos blocos e na tabela da turma.
+- **Indicador de frequência**: conjunto de totais e percentual — lançamentos, presenças, faltas e % de frequência — exibido no Resumo, nos blocos e na tabela da turma.
 
 ## Success Criteria *(mandatory)*
 
@@ -302,7 +312,7 @@ A coordenação confere o percentual de um aluno no Acompanhamento de Frequênci
 - **SC-001**: Em 10 de 10 alunos comparados entre o Acompanhamento e a aba Aluno do Diário de Classe, o percentual total é idêntico.
 - **SC-002**: Em 10 de 10 comparações entre o Acompanhamento e o Dashboard para a mesma turma e recorte, o percentual coincide.
 - **SC-003**: Em 20 de 20 conferências com o filtro Mês em "Ano inteiro", a linha de total do bloco Por disciplina é idêntica ao Resumo do aluno em todas as colunas.
-- **SC-004**: Em 20 de 20 conferências, a soma dos meses do bloco Por mês é idêntica ao Resumo do aluno em todas as colunas.
+- **SC-004**: Em 20 de 20 conferências, a linha de total do bloco Por mês (soma dos lançamentos, presenças e faltas) e o seu percentual (presenças ÷ lançamentos) são idênticos ao Resumo do aluno, nunca a média das porcentagens mensais.
 - **SC-005**: Em 10 de 10 casos, falta justificada abonada conta como presença; em 10 de 10, falta justificada não abonada conta como falta.
 - **SC-006**: Em 10 de 10 consultas com filtro Mês, somente o bloco Por disciplina (ou a tabela da turma) muda; o Resumo e o bloco Por mês permanecem iguais.
 - **SC-007**: Em 10 de 10 turmas, todos os meses do ano letivo aparecem no bloco Por mês, com "Sem registros" onde não houver lançamentos.
@@ -315,6 +325,13 @@ A coordenação confere o percentual de um aluno no Acompanhamento de Frequênci
 - **SC-014**: A tela não apresenta rolagem horizontal em larguras de 320 px a 1440 px, em nenhuma das visões.
 - **SC-015**: Em 10 de 10 tentativas de consulta por um usuário de escola, nenhuma turma de outra unidade é acessível; o superadmin consegue alternar de unidade em 10 de 10 tentativas.
 - **SC-016**: Em 10 de 10 turmas, o total de aulas ou dias lançados corresponde exatamente aos registros efetivamente lançados no recorte, e não ao total previsto no quadro de aulas.
+
+- **SC-019**: Em 10 de 10 conferências, toda disciplina, mês ou aluno com percentual abaixo da frequência mínima do método exibe ícone de atenção vermelho e o percentual em vermelho; os itens sem lançamentos não são sinalizados.
+- **SC-020**: Em 10 de 10 trocas de período, a tabela afetada exibe carregamento e não mantém os dados do período anterior visíveis durante a consulta.
+- **SC-021**: Em 10 de 10 aberturas de aluno, o botão "Voltar" está disponível no card Acompanhamento e retorna à visão da turma.
+- **SC-022**: Em 10 de 10 conferências, o Resumo do aluno exibe apenas percentual total, aulas/dias lançados, presenças e faltas, sem o KPI de faltas justificadas.
+
+- **SC-023**: Em 10 de 10 casos de total abaixo da frequência mínima, o % de frequência da linha Total (Por disciplina e Por mês) é exibido em vermelho; a linha Total de Por mês coincide com a soma dos meses e com o Resumo, nunca com a média das porcentagens.
 
 ## Assumptions
 

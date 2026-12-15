@@ -1,7 +1,8 @@
 'use client'
 
 import { Suspense, useState, useEffect } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useRouter } from 'next/navigation'
+import { useTabSearchParams } from '@/lib/tab-params'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
 import { criarOcorrencia } from '@/lib/actions/ocorrencias'
@@ -34,7 +35,7 @@ export default function OcorrenciaNovaPage() {
 
 function NovaOcorrenciaForm() {
   const router = useRouter()
-  const searchParams = useSearchParams()
+  const searchParams = useTabSearchParams()
   const escolaParam = searchParams.get('escola')
   const { schoolId: authSchoolId, isSuperAdmin } = useAuth()
   const schoolId = isSuperAdmin ? escolaParam : authSchoolId

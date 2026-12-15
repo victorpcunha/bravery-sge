@@ -637,7 +637,7 @@ export async function calcularDesempenhoAluno(
         const totalPeso = pesoAnual + pesoRec
         mediaFinal = ((mediaAnual * pesoAnual) + (valorRecFinal * pesoRec)) / totalPeso
       } else {
-        mediaFinal = valorRecFinal
+        mediaFinal = (mediaAnual + valorRecFinal) / 2
       }
       mediaFinal = Math.round(mediaFinal * 100) / 100
 

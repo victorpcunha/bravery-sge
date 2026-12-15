@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
+import { useTabSearchParams } from '@/lib/tab-params'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
 import { useListagem } from '@/hooks/use-listagem'
@@ -36,6 +37,8 @@ const TIPOS_TURMA_FILTRO = [
 export default function TurmasPage() {
   const { user, loading: authLoading, schoolId, isSuperAdmin, allSchools } = useAuth()
   const router = useRouter()
+  const searchParams = useTabSearchParams()
+  const editFromUrlParam = searchParams.get('edit')
   const { pessoaId } = usePermissoes(schoolId)
   const [anoLetivo, setAnoLetivo] = useState<{ id: string; descricao: string } | null>(null)
   const [anosLetivos, setAnosLetivos] = useState<any[]>([])
@@ -116,12 +119,11 @@ export default function TurmasPage() {
   }
 
   useEffect(() => {
-    const editFromUrl = new URLSearchParams(window.location.search).get('edit')
-    if (editFromUrl) {
-      setEditId(editFromUrl)
+    if (editFromUrlParam) {
+      setEditId(editFromUrlParam)
       setDialogOpen(true)
     }
-  }, [])
+  }, [editFromUrlParam])
 
   const handleSaved = () => {
     setDialogOpen(false)

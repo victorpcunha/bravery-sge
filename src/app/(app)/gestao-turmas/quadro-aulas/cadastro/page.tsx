@@ -1,10 +1,10 @@
 'use client'
 
 import { Suspense, useCallback, useState, useEffect, useRef } from 'react'
-import { usePathname, useRouter } from 'next/navigation'
+import { useRouter } from 'next/navigation'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
-import { useTabActive, useTabSearchParams } from '@/lib/tab-params'
+import { useTabActive, useTabSearchParams, useTabActivePathname } from '@/lib/tab-params'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -75,12 +75,11 @@ export default function CadastroQuadroAulaPage() {
 
 function CadastroForm() {
   const router = useRouter()
-  const pathname = usePathname()
+  const activePathname = useTabActivePathname()
   const searchParams = useTabSearchParams()
   const editId = searchParams.get('id')
   const isEditing = !!editId
   const tabActive = useTabActive()
-  const wasTabActiveRef = useRef(tabActive)
   const { user, loading: authLoading, schoolId } = useAuth()
   const { pessoaId } = usePermissoes(schoolId)
 
@@ -146,12 +145,11 @@ function CadastroForm() {
   }, [])
 
   useEffect(() => {
-    const voltouParaListagem = pathname === '/gestao-turmas/quadro-aulas'
-    if (wasTabActiveRef.current && !tabActive && voltouParaListagem && !isEditing) {
+    const voltouParaListagem = activePathname === '/gestao-turmas/quadro-aulas'
+    if (voltouParaListagem && !isEditing) {
       resetCreateForm()
     }
-    wasTabActiveRef.current = tabActive
-  }, [tabActive, isEditing, pathname, resetCreateForm])
+  }, [activePathname, isEditing, resetCreateForm])
 
   useEffect(() => {
     if (!turmaId || !tabActive) return

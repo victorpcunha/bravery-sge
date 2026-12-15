@@ -1,8 +1,8 @@
 'use client'
 
 import { Suspense, useState, useEffect } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
-import { useTabParams } from '@/lib/tab-params'
+import { useRouter } from 'next/navigation'
+import { useTabParams, useTabSearchParams } from '@/lib/tab-params'
 import { useAuth } from '@/components/providers/auth-provider'
 import { ChevronLeft, School, Shield, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -47,7 +47,7 @@ function PerfilCadastroForm() {
   const isNew = id === 'novo'
 
   const router = useRouter()
-  const searchParams = useSearchParams()
+  const searchParams = useTabSearchParams()
   const escolaParam = searchParams.get('escola')
   const { user, loading: authLoading, schoolId: authSchoolId, isSuperAdmin, pessoaId: pessoaIdAuth } = useAuth()
   const schoolId = isSuperAdmin ? escolaParam : authSchoolId

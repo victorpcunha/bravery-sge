@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/components/providers/auth-provider'
 import { useTabStore, type TabEntry } from '@/components/tabs/tab-provider'
@@ -11,7 +11,15 @@ import {
 import { TabParamsProvider } from '@/lib/tab-params'
 import { TabAccessGuard } from '@/components/tabs/tab-access-guard'
 
-function EntryPane({ entry, active }: { entry: TabEntry; active: boolean }) {
+function EntryPane({
+  entry,
+  active,
+  activePathname,
+}: {
+  entry: TabEntry
+  active: boolean
+  activePathname: string | null
+}) {
   const containerRef = useRef<HTMLElement | null>(null)
   const { Component, params } = entry
 
@@ -29,7 +37,12 @@ function EntryPane({ entry, active }: { entry: TabEntry; active: boolean }) {
       inert={!active}
     >
       <TabPortalContainerProvider containerRef={containerRef}>
-        <TabParamsProvider params={params} search={entry.search} active={active}>
+        <TabParamsProvider
+          params={params}
+          search={entry.search}
+          active={active}
+          activePathname={activePathname}
+        >
           <TabAccessGuard module={entry.module}>
             <Component />
           </TabAccessGuard>
@@ -39,8 +52,29 @@ function EntryPane({ entry, active }: { entry: TabEntry; active: boolean }) {
   )
 }
 
+/**
+ * `?tab=` é estado visual interno (ModernTabs/PainelTabs) e não deve criar
+ * uma nova entrada na pilha da aba. Demais mudanças de query na mesma rota
+ * (ex.: `/matriculas/cadastro?id=...`) são navegações reais e abrem/focam a
+ * entrada correspondente.
+ */
+function apenasParametroTabMudou(prevPath: string, nextPath: string): boolean {
+  const prevQ = prevPath.indexOf('?')
+  const nextQ = nextPath.indexOf('?')
+  const prevPathname = prevQ >= 0 ? prevPath.slice(0, prevQ) : prevPath
+  const nextPathname = nextQ >= 0 ? nextPath.slice(0, nextQ) : nextPath
+  if (prevPathname !== nextPathname) return false
+  const prevParams = new URLSearchParams(prevQ >= 0 ? prevPath.slice(prevQ + 1) : '')
+  const nextParams = new URLSearchParams(nextQ >= 0 ? nextPath.slice(nextQ + 1) : '')
+  prevParams.delete('tab')
+  nextParams.delete('tab')
+  return prevParams.toString() === nextParams.toString()
+}
+
 export function TabWorkspace() {
   const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const searchKey = searchParams?.toString() ?? ''
   const router = useRouter()
   const { user, loading } = useAuth()
   const { tabs, activeModule, openOrFocus } = useTabStore()
@@ -67,12 +101,18 @@ export function TabWorkspace() {
   useEffect(() => {
     if (!authHandledRef.current) return
     const search = window.location.search || ''
+    const currentPath = pathname + search
     if (!didInit.current) {
       didInit.current = true
-      prevPathRef.current = window.location.pathname + search
-      if (pathname !== '/') {
+      prevPathRef.current = currentPath
+      if (pathname !== '/' || search) {
         openOrFocus(pathname, search)
       }
+      return
+    }
+    if (currentPath === prevPathRef.current) return
+    if (apenasParametroTabMudou(prevPathRef.current, currentPath)) {
+      prevPathRef.current = currentPath
       return
     }
     const prev = prevPathRef.current
@@ -82,14 +122,17 @@ export function TabWorkspace() {
       prevPathRef.current = prev
       return
     }
-    prevPathRef.current = window.location.pathname + search
+    prevPathRef.current = currentPath
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname, router])
+  }, [pathname, searchKey, router])
 
   return (
     <div className="relative h-full min-h-0">
       {tabs.map((tab) => {
         const paneActive = tab.module === activeModule
+        const activePathname = paneActive
+          ? tab.entries[tab.activeIndex]?.pathname ?? null
+          : null
         return (
           <div
             key={tab.module}
@@ -103,6 +146,7 @@ export function TabWorkspace() {
                 key={entry.key}
                 entry={entry}
                 active={paneActive && i === tab.activeIndex}
+                activePathname={activePathname}
               />
             ))}
           </div>

@@ -180,9 +180,16 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
   useEffect(() => {
     if (!showDiscModal || ehInfantil) return
     if (!discForm.disciplina_id) { setBnccHabilidades([]); return }
-    const nomeDisc = disciplinasSistema.find((d: any) => d.id === discForm.disciplina_id)?.nome || ''
-    getHabilidadesBNCCPorDisciplinaEtapa(nomeDisc, etapaTipoAtual)
+    let ativo = true
+    const disc = disciplinasSistema.find((d: any) => d.id === discForm.disciplina_id)
+    const nomeDisc = disc?.nome || ''
+    getHabilidadesBNCCPorDisciplinaEtapa(nomeDisc, etapaTipoAtual, {
+      area_codigo: disc?.area_codigo ?? null,
+      codigo_inep: disc?.codigo_inep ?? null,
+      componente: disc?.componente ?? null,
+    })
       .then(hab => {
+        if (!ativo) return
         // Filtrar pelo ano escolar no cliente (contorna bug do contains JSONB)
         if (anoEscolarMatriz) {
           const ano = `${anoEscolarMatriz}º`
@@ -194,7 +201,8 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
           setBnccHabilidades(hab)
         }
       })
-      .catch(() => setBnccHabilidades([]))
+      .catch(() => { if (ativo) setBnccHabilidades([]) })
+    return () => { ativo = false }
   }, [discForm.disciplina_id, showDiscModal, ehInfantil, etapaTipoAtual, anoEscolarMatriz, disciplinasSistema])
 
   useEffect(() => {
@@ -240,7 +248,7 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
       setAnosLetivos(anos)
       setEtapas(etaps)
       setMetodos(mets)
-      setDisciplinasSistema(discs)
+      setDisciplinasSistema((discs || []).filter((d: any) => d.ativo !== false))
       const ativo = anos.find((a: any) => a.status === 'ativo')
       if (ativo && !matrizId) setForm(f => ({ ...f, ano_letivo_id: ativo.id }))
     } catch (e) { console.error(e) }
@@ -345,6 +353,12 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
   }
 
   function openDiscModal(periodoId: string, editDisc?: any) {
+    // Atualiza a lista de disciplinas ativas da unidade ao abrir o modal
+    if (schoolId) {
+      getDisciplinasSistema(schoolId)
+        .then(discs => setDisciplinasSistema((discs || []).filter((d: any) => d.ativo !== false)))
+        .catch(() => {})
+    }
     setDiscPeriodoId(periodoId)
     if (editDisc) {
       setDiscEditId(editDisc.id)
@@ -425,7 +439,7 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
     setNovaOutraDescricao('')
   }
 
-  async function handleSaveDisciplina() {
+  async function handleSaveDisciplina(continuar = false) {
     if (ehInfantil && !discForm.campo_experiencia_catalogo_id) {
       toast.error('Selecione um campo de experiência')
       return
@@ -486,8 +500,27 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
       await substituirHabilidades(discId, bnccArr, outrasHabilidades.map(h => ({ codigo: h.codigo, descricao: h.descricao })), pessoaId)
       const discs = await getDisciplinasPorPeriodo(discPeriodoId, pessoaId)
       setDisciplinasPorPeriodo(prev => ({ ...prev, [discPeriodoId]: discs }))
-      setShowDiscModal(false)
       const nomeItem = ehInfantil ? 'Campo de experiência' : 'Disciplina'
+
+      if (continuar && !discEditId) {
+        setDiscForm({
+          disciplina_id: '', campo_experiencia_catalogo_id: '', tipo_disciplina: 'base_comum',
+          nao_reprova_nota: false, nao_reprova_frequencia: false,
+          carga_horaria_regular: 0, carga_horaria_integral: 0,
+          carga_horaria_regular_habilitada: false, carga_horaria_integral_habilitada: false,
+        })
+        setSelectedBncc(new Set())
+        setOutrasHabilidades([])
+        setBnccHabilidades([])
+        setBnccSearch('')
+        setBnccExpandidos([])
+        setNovaOutraCodigo('')
+        setNovaOutraDescricao('')
+        toast.success(`${nomeItem} adicionado!`)
+        return
+      }
+
+      setShowDiscModal(false)
       toast.success(discEditId ? `${nomeItem} atualizado!` : `${nomeItem} adicionado!`)
     } catch (e: any) { toast.error(e?.message || 'Erro') }
     finally { setSavingDisc(false) }
@@ -556,9 +589,10 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
   const tipoEnsinoFiltro = etapaTipoAtual.startsWith('fundamental') ? 'fundamental'
     : ['infantil', 'medio', 'eja'].includes(etapaTipoAtual) ? etapaTipoAtual
     : undefined
+  const disciplinasAtivas = disciplinasSistema.filter((d: any) => d.ativo !== false)
   const disciplinasFiltradas = tipoEnsinoFiltro
-    ? disciplinasSistema.filter((d: any) => d.tipo_ensino === tipoEnsinoFiltro || d.tipo_ensino === 'todos')
-    : disciplinasSistema
+    ? disciplinasAtivas.filter((d: any) => d.tipo_ensino === tipoEnsinoFiltro || d.tipo_ensino === 'todos')
+    : disciplinasAtivas
 
   // Tipo travado: derivado do cadastro da disciplina (diretriz_curricular)
   function tipoDaDisciplina(disciplinaId: string): 'base_comum' | 'parte_diversificada' {
@@ -1123,7 +1157,14 @@ export function MatrizForm({ schoolId, matrizId, onSaved, onCancel, onCreated }:
           </div>
           <DialogFooter className="shrink-0 border-t border-border px-6 py-3 gap-2 bg-muted/30">
             <Button variant="outline" onClick={() => setShowDiscModal(false)} className="min-h-[40px] sm:min-h-[44px]">Cancelar</Button>
-            <Button onClick={handleSaveDisciplina} disabled={savingDisc} className="min-h-[40px] sm:min-h-[44px]">{discEditId ? 'Salvar' : 'Adicionar'}</Button>
+            {!discEditId && (
+              <Button variant="secondary" onClick={() => handleSaveDisciplina(true)} disabled={savingDisc} className="min-h-[40px] sm:min-h-[44px]">
+                Salvar e continuar
+              </Button>
+            )}
+            <Button onClick={() => handleSaveDisciplina(false)} disabled={savingDisc} className="min-h-[40px] sm:min-h-[44px]">
+              {savingDisc ? 'Salvando...' : discEditId ? 'Salvar' : 'Adicionar'}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

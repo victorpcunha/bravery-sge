@@ -956,9 +956,17 @@ export async function buscarBNCCBase(etapaTipo: string, disciplinaNome?: string)
       .select('id, codigo, descricao, area_id, competencia_codigo')
       .order('codigo')
 
+    const chavesVistas = new Set<string>()
+    const habilidadesUnicas = ((habilidades as BnccHabilidadeMedio[]) || []).filter(h => {
+      const chave = `${h.area_id}|${h.codigo}`
+      if (chavesVistas.has(chave)) return false
+      chavesVistas.add(chave)
+      return true
+    })
+
     resultado.areas_conhecimento = areas as BnccAreaConhecimento[] || []
     resultado.competencias = competencias as BnccCompetencia[] || []
-    resultado.habilidades_medio = habilidades as BnccHabilidadeMedio[] || []
+    resultado.habilidades_medio = habilidadesUnicas
   }
 
   return resultado

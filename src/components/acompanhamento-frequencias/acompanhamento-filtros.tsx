@@ -95,7 +95,6 @@ export default function AcompanhamentoFiltros({
               {turmas.map((turma) => (
                 <SelectItem key={turma.id} value={turma.id}>
                   {turma.nome}
-                  {turma.etapaNome ? ` · ${turma.etapaNome}` : ''}
                 </SelectItem>
               ))}
             </SelectContent>

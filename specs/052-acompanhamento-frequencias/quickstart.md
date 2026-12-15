@@ -69,8 +69,9 @@ where codigo = 'gestao-academica.acompanhamento-frequencias';
 3. Conferir o Resumo.
 4. Conferir a linha Matemática e a linha de total.
 5. Conferir o bloco Por mês.
-6. Escolher o mês com lançamentos no filtro Mês.
+6. Escolher o mês com lançamentos no filtro Período do subcard Por disciplina (título visível); a tabela deve exibir carregamento antes dos novos dados.
 7. Voltar para "Ano inteiro".
+8. Acionar o botão "Voltar" no cabeçalho do card e conferir o retorno à listagem da turma.
 
 **Esperado**:
 
@@ -79,12 +80,14 @@ where codigo = 'gestao-academica.acompanhamento-frequencias';
 | Aulas lançadas | 20 |
 | Presenças | 17 (15 `P` + 2 `FJ` abonadas) |
 | Faltas | 3 (1 `F` + 2 `FJ` não abonadas) |
-| Faltas justificadas | 4 |
 | % de frequência | 85% |
 
-- A linha de total do bloco Por disciplina é idêntica ao Resumo com "Ano inteiro".
-- Com um mês selecionado, o bloco Por disciplina mostra apenas o mês e o total do bloco muda; o Resumo e o bloco Por mês permanecem iguais.
-- A soma das linhas mensais é idêntica ao Resumo.
+- O Resumo exibe apenas Aulas lançadas, Presenças e Faltas; o KPI de faltas justificadas não aparece (as FJ abonadas estão em Presenças e as não abonadas em Faltas).
+- As tabelas não exibem coluna de faltas justificadas.
+- A linha de total do bloco Por disciplina é idêntica ao Resumo com "Ano inteiro"; o % do total fica vermelho quando abaixo da frequência mínima.
+- Com um mês selecionado, o bloco Por disciplina mostra carregamento e depois apenas o mês; o total do bloco muda; o Resumo e o bloco Por mês permanecem iguais.
+- O bloco Por mês exibe linha de total com a soma de lançamentos, presenças e faltas e percentual = presenças ÷ lançamentos do total (não a média das % mensais); o total coincide com o Resumo e o % fica vermelho quando abaixo da mínima.
+- Disciplina ou mês abaixo da frequência mínima do método exibe ícone de atenção vermelho, faltas em vermelho e percentual em vermelho.
 
 ### 4.4 "Sem registros"
 
@@ -97,12 +100,14 @@ where codigo = 'gestao-academica.acompanhamento-frequencias';
 ### 4.5 Visão da turma
 
 1. Limpar o filtro Aluno.
-2. Conferir a tabela única (nome, % total, faltas, faltas justificadas).
+2. Conferir a tabela única (nome, % total, faltas) e o filtro "Período" com título no cabeçalho do card.
 3. Conferir a paginação (10/página) e o contador.
 4. Clicar no nome de um aluno.
-5. Limpar o filtro Aluno.
+5. Acionar "Voltar" no cabeçalho do card.
+6. Limpar o filtro Aluno.
+7. Trocar o período e conferir o carregamento no lugar das linhas.
 
-**Esperado**: tabela única, sem blocos Por disciplina/Por mês; clique abre a visão individual e preenche o filtro Aluno; limpar retorna à turma preservando ano/turma/mês; aluno sem lançamentos aparece com "Sem registros"; navegação por teclado (Enter/Espaço) funciona.
+**Esperado**: tabela única, sem blocos Por disciplina/Por mês e sem badges; colunas apenas Aluno, % total e Faltas; clique abre a visão individual e preenche o filtro Aluno; "Voltar" e limpar retornam à turma preservando ano/turma/período; aluno sem lançamentos aparece com "Sem registros"; aluno abaixo da frequência mínima exibe ícone de atenção vermelho e % total em vermelho; durante a troca de período a tabela exibe carregamento; navegação por teclado (Enter/Espaço) funciona.
 
 ### 4.6 Turma de Dia Letivo
 
@@ -111,7 +116,7 @@ where codigo = 'gestao-academica.acompanhamento-frequencias';
 3. Conferir os blocos.
 4. Conferir o bloco Por mês (coluna "Dias lançados").
 
-**Esperado**: Resumo + Por mês, sem bloco Por disciplina; meses sem lançamentos com "Sem registros"; percentual calculado apenas com dias lançados.
+**Esperado**: Resumo + Por mês, sem bloco Por disciplina e sem filtro Período na visão individual; meses sem lançamentos com "Sem registros"; percentual calculado apenas com dias lançados; meses abaixo da frequência mínima com ícone vermelho, faltas e % em vermelho.
 
 ### 4.7 Paridade com Diário e Dashboard
 
