@@ -68,6 +68,13 @@ export default function UsuariosPage() {
   const router = useRouter()
   const searchParams = useTabSearchParams()
   const editFromUrlParam = searchParams.get('edit')
+  const abaFromUrlParam = searchParams.get('aba')
+  const retornoFromUrlParam = searchParams.get('retorno')
+  const initialTab = editFromUrlParam && abaFromUrlParam === 'responsaveis' ? 'responsaveis' : null
+  const retornoHref =
+    retornoFromUrlParam && retornoFromUrlParam.startsWith('/faturamento')
+      ? retornoFromUrlParam
+      : null
   const [basePessoas, setBasePessoas] = useState<Person[]>([])
   const [search, setSearch] = useState('')
   const [perfilFiltro, setPerfilFiltro] = useState('')
@@ -214,6 +221,11 @@ export default function UsuariosPage() {
     setEditPerson(null)
     setModalOpen(true)
   }
+
+  useEffect(() => {
+    // Permite reabrir o mesmo aluno quando aba/retorno mudarem (deep link do Faturamento)
+    editUrlProcessed.current = false
+  }, [editFromUrlParam, abaFromUrlParam, retornoFromUrlParam])
 
   useEffect(() => {
     if (editUrlProcessed.current) return
@@ -537,11 +549,13 @@ export default function UsuariosPage() {
             </DialogDescription>
           </DialogHeader>
           <PessoaForm
-            key={editPerson?.id ?? 'novo'}
+            key={`${editPerson?.id ?? 'novo'}-${initialTab ?? ''}-${retornoHref ?? ''}`}
             schoolId={effectiveSchoolId ?? null}
             person={editPerson}
             onSaved={handleSaved}
             onCancel={() => { setModalOpen(false); setEditPerson(null) }}
+            initialTab={initialTab}
+            retornoHref={retornoHref}
           />
         </DialogContent>
       </Dialog>

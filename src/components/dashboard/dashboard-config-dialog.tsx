@@ -87,6 +87,10 @@ export function DashboardConfigDialog({
     }))
   }
 
+  const abasVisiveis = DASHBOARD_TABS.filter(
+    (tab) => tab.id !== 'financeiro' || tab.visualizations.some((visualizacao) => permitido(visualizacao))
+  )
+
   const salvar = async () => {
     if (!preferenciasProntas) return
     if (!pessoaId) {
@@ -128,10 +132,10 @@ export function DashboardConfigDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue={DASHBOARD_TABS[0]?.id} className="flex min-h-0 flex-1 flex-col">
+        <Tabs defaultValue={abasVisiveis[0]?.id} className="flex min-h-0 flex-1 flex-col">
           <div className="shrink-0 overflow-x-auto border-b border-border px-6 py-3">
             <TabsList className="w-full min-w-max justify-start">
-              {DASHBOARD_TABS.map((tab) => (
+              {abasVisiveis.map((tab) => (
                 <TabsTrigger key={tab.id} value={tab.id} className="text-[14px]">
                   {tab.label}
                 </TabsTrigger>
@@ -146,7 +150,7 @@ export function DashboardConfigDialog({
                 Carregando configuração...
               </div>
             ) : (
-              DASHBOARD_TABS.map((tab) => (
+              abasVisiveis.map((tab) => (
                 <TabsContent key={tab.id} value={tab.id} className="mt-0">
                 {tab.visualizations.length === 0 ? (
                   <EmptyState

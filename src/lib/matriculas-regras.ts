@@ -21,7 +21,8 @@ export type PlanoCobrancaInput = {
   dia_vencimento: number
   mes_inicial: number
   mes_final: number
-  responsavel_id: string
+  /** Derivado no servidor a partir do responsável financeiro do aluno (não é escolhido na UI). */
+  responsavel_id?: string | null
 }
 
 export type PlanoMatriculaValidavel = {

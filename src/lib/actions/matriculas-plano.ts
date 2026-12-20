@@ -10,6 +10,7 @@ import {
   type PlanoDetalhado,
 } from './faturamento'
 import { validarPermissaoEstrita } from './perfis'
+import { obterResponsavelFinanceiroAtivo } from '@/lib/asaas-integracao'
 import {
   permitePlanoIndividual,
   validarPlanoMatricula,
@@ -67,7 +68,10 @@ export type SalvarMatriculaComPlanoResult = {
   aviso?: string
 }
 
-function primeiroErroPlano(plano: PlanoCobrancaInput, dataInicio: string | null): string | null {
+function primeiroErroPlano(
+  plano: PlanoCobrancaInput & { responsavel_id: string },
+  dataInicio: string | null
+): string | null {
   const erros = validarPlanoMatricula(plano, dataInicio, { exigirResponsavel: true })
   return [
     erros.valor_mensalidade,
@@ -105,14 +109,18 @@ async function dataInicioDoAno(anoLetivoId: string): Promise<string | null> {
   return data?.data_inicio ? String(data.data_inicio).slice(0, 10) : null
 }
 
-function planoParaCriacao(matriculaId: string, plano: PlanoCobrancaInput) {
+function planoParaCriacao(
+  matriculaId: string,
+  plano: PlanoCobrancaInput,
+  responsavelId: string
+) {
   return {
     matricula_id: matriculaId,
     valor_mensalidade: plano.valor_mensalidade,
     dia_vencimento: plano.dia_vencimento,
     mes_inicial: plano.mes_inicial,
     mes_final: plano.mes_final,
-    responsavel_id: plano.responsavel_id || null,
+    responsavel_id: responsavelId,
   }
 }
 
@@ -138,6 +146,7 @@ export async function salvarMatriculaComPlano(
   const plano = input.plano
   const planoExistente = matriculaId ? await getPlanoPorMatricula(matriculaId) : null
 
+  let responsavelFinanceiroId: string | null = null
   if (plano?.configurar) {
     const turmaId = input.matricula.turma_id || ''
     const tipos = await tipoDaTurma(turmaId)
@@ -145,11 +154,19 @@ export async function salvarMatriculaComPlano(
       throw new Error('Plano de cobrança individual disponível apenas para AEE ou Atividade Complementar')
     }
 
+    const responsavel = await obterResponsavelFinanceiroAtivo(input.matricula.aluno_id)
+    if (!responsavel || !responsavel.ativo) {
+      throw new Error(
+        'Defina o responsável financeiro do aluno antes de configurar o plano (aba Responsáveis do cadastro do aluno)'
+      )
+    }
+    responsavelFinanceiroId = responsavel.id
+
     const anoLetivoId = editar
       ? matriculaAtual!.ano_letivo_id
       : input.matricula.ano_letivo_id
     const dataInicio = await dataInicioDoAno(anoLetivoId)
-    const erro = primeiroErroPlano(plano, dataInicio)
+    const erro = primeiroErroPlano({ ...plano, responsavel_id: responsavel.id }, dataInicio)
     if (erro) throw new Error(erro)
 
     await validarPermissaoEstrita(
@@ -204,10 +221,14 @@ export async function salvarMatriculaComPlano(
         dia_vencimento: plano.dia_vencimento,
         mes_inicial: plano.mes_inicial,
         mes_final: plano.mes_final,
-        responsavel_id: plano.responsavel_id || null,
+        responsavel_id: responsavelFinanceiroId,
       }, pessoaId)
     } else {
-      await criarPlanoIndividual(schoolId, planoParaCriacao(idFinal, plano), pessoaId)
+      await criarPlanoIndividual(
+        schoolId,
+        planoParaCriacao(idFinal, plano, responsavelFinanceiroId || ''),
+        pessoaId
+      )
     }
   } catch (erro) {
     if (editar) {

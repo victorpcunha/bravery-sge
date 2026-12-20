@@ -18,15 +18,19 @@ import { LayoutDashboard, Loader2, ShieldAlert, ArrowRight, Wallet } from 'lucid
 import { getVisaoGeral } from '@/lib/actions/faturamento'
 import { getTurmasAtivas } from '@/lib/actions/matriculas'
 import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
-import { useTabActive } from '@/lib/tab-params'
+import { useTabActive, useTabSearchParams } from '@/lib/tab-params'
 import { formatarMoeda } from '@/lib/faturamento-calculo'
 import { GeracaoWizard } from '@/components/faturamento/geracao-wizard'
+import { AlunosSemResponsavelDialog } from '@/components/faturamento/alunos-sem-responsavel-dialog'
+import { PendenciasSincronizacaoDialog } from '@/components/faturamento/pendencias-sincronizacao-dialog'
 import { toast } from 'sonner'
 
 const ROTULO_PENDENCIA: Record<string, string> = {
   sem_plano: 'matrícula(s) sem plano de cobrança',
   vencidas: 'mensalidade(s) vencida(s)',
-  sem_responsavel: 'plano(s) sem responsável financeiro',
+  sem_responsavel: 'aluno(s) sem responsável financeiro',
+  sync_asaas: 'pendência(s) de sincronização com o Asaas',
+  estorno_chargeback: 'cobrança(s) estornada(s) ou com chargeback',
   config_incompleta: 'ano sem configuração padrão',
 }
 
@@ -35,6 +39,11 @@ export default function VisaoGeralClient() {
   const { pode } = usePermissoes(schoolId)
   const router = useRouter()
   const tabActive = useTabActive()
+  const searchParams = useTabSearchParams()
+  const pendenciaParam = searchParams.get('pendencia')
+  const escolaParam = searchParams.get('escola')
+  const anoParam = searchParams.get('ano')
+  const turmaParam = searchParams.get('turma')
 
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null)
   const [anos, setAnos] = useState<any[]>([])
@@ -45,27 +54,54 @@ export default function VisaoGeralClient() {
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [wizardOpen, setWizardOpen] = useState(false)
+  const [alunosDialogOpen, setAlunosDialogOpen] = useState(false)
+  const [syncDialogOpen, setSyncDialogOpen] = useState(false)
   const seqRef = useRef(0)
   const primeiroAtivo = useRef(true)
 
   const effectiveSchoolId = selectedSchoolId || schoolId
   const podeGerar = pode.criar('faturamento.cobrancas')
+  const podeEditarUsuarios = pode.editar('gestao-usuarios.usuarios')
 
   useEffect(() => { if (!authLoading && !user) router.push('/login') }, [user, authLoading, router])
+
+  useEffect(() => {
+    if (!isSuperAdmin || !escolaParam || allSchools.length === 0) return
+    if (allSchools.some((s) => s.id === escolaParam)) setSelectedSchoolId(escolaParam)
+  }, [isSuperAdmin, escolaParam, allSchools])
 
   useEffect(() => {
     if (!effectiveSchoolId) return
     getAnosLetivosAtivos(effectiveSchoolId).then(lista => {
       setAnos(lista)
+      const daUrl = anoParam && lista.some((a: any) => a.id === anoParam) ? anoParam : null
       const ativo = lista.find((a: any) => a.status === 'ativo')
-      setAnoId(ativo?.id || lista[0]?.id || '')
+      setAnoId(daUrl || ativo?.id || lista[0]?.id || '')
     }).catch(() => setAnos([]))
-  }, [effectiveSchoolId])
+  }, [effectiveSchoolId, anoParam])
 
   useEffect(() => {
     if (!effectiveSchoolId || !anoId) { setTurmas([]); return }
-    getTurmasAtivas(effectiveSchoolId, anoId).then(setTurmas).catch(() => setTurmas([]))
-  }, [effectiveSchoolId, anoId])
+    getTurmasAtivas(effectiveSchoolId, anoId).then((lista) => {
+      setTurmas(lista)
+      if (turmaParam && lista.some((t: any) => t.id === turmaParam)) {
+        setTurmaId(turmaParam)
+      }
+    }).catch(() => setTurmas([]))
+  }, [effectiveSchoolId, anoId, turmaParam])
+
+  useEffect(() => {
+    if (pendenciaParam === 'sem-responsavel') {
+      setSyncDialogOpen(false)
+      setAlunosDialogOpen(true)
+    } else if (pendenciaParam === 'sync-asaas') {
+      setAlunosDialogOpen(false)
+      setSyncDialogOpen(true)
+    } else {
+      setAlunosDialogOpen(false)
+      setSyncDialogOpen(false)
+    }
+  }, [pendenciaParam])
 
   const load = useCallback(async () => {
     if (!effectiveSchoolId || !anoId) return
@@ -98,6 +134,32 @@ export default function VisaoGeralClient() {
     if (primeiroAtivo.current) return
     void load()
   }, [tabActive, load])
+
+  const limparPendenciaUrl = () => {
+    const params = new URLSearchParams(searchParams.toString())
+    params.delete('pendencia')
+    const qs = params.toString()
+    router.replace(qs ? `/faturamento?${qs}` : '/faturamento')
+  }
+
+  const abrirAlunosSemResponsavel = () => {
+    setAlunosDialogOpen(true)
+    const params = new URLSearchParams()
+    params.set('pendencia', 'sem-responsavel')
+    if (isSuperAdmin && effectiveSchoolId) params.set('escola', effectiveSchoolId)
+    if (anoId) params.set('ano', anoId)
+    if (turmaId !== '__all__') params.set('turma', turmaId)
+    router.replace(`/faturamento?${params.toString()}`)
+  }
+
+  const abrirPendenciasSincronizacao = () => {
+    setSyncDialogOpen(true)
+    const params = new URLSearchParams()
+    params.set('pendencia', 'sync-asaas')
+    if (isSuperAdmin && effectiveSchoolId) params.set('escola', effectiveSchoolId)
+    if (anoId) params.set('ano', anoId)
+    router.replace(`/faturamento?${params.toString()}`)
+  }
 
   if (authLoading) {
     return <PageContainer><div className="flex items-center justify-center py-16"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" /></div></PageContainer>
@@ -180,9 +242,19 @@ export default function VisaoGeralClient() {
                       <strong className="tabular-nums">{p.tipo === 'config_incompleta' ? '' : `${p.quantidade} `}</strong>
                       {ROTULO_PENDENCIA[p.tipo] || p.tipo}
                     </p>
-                    <Button variant="outline" size="sm" asChild>
-                      <Link href={p.href}>{p.acao}<ArrowRight className="h-4 w-4" /></Link>
-                    </Button>
+                    {p.tipo === 'sem_responsavel' ? (
+                      <Button variant="outline" size="sm" onClick={abrirAlunosSemResponsavel}>
+                        {p.acao}<ArrowRight className="h-4 w-4" />
+                      </Button>
+                    ) : p.tipo === 'sync_asaas' ? (
+                      <Button variant="outline" size="sm" onClick={abrirPendenciasSincronizacao}>
+                        {p.acao}<ArrowRight className="h-4 w-4" />
+                      </Button>
+                    ) : (
+                      <Button variant="outline" size="sm" asChild>
+                        <Link href={p.href}>{p.acao}<ArrowRight className="h-4 w-4" /></Link>
+                      </Button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -199,6 +271,43 @@ export default function VisaoGeralClient() {
           anoLetivoId={anoId}
           pessoaId={pessoaId || null}
           onDone={load}
+        />
+      )}
+
+      {effectiveSchoolId && anoId && (
+        <AlunosSemResponsavelDialog
+          open={alunosDialogOpen}
+          onOpenChange={(open) => {
+            setAlunosDialogOpen(open)
+            if (!open) {
+              limparPendenciaUrl()
+              void load()
+            }
+          }}
+          schoolId={effectiveSchoolId}
+          anoLetivoId={anoId}
+          turmas={turmas}
+          turmaInicial={turmaId !== '__all__' ? turmaId : null}
+          escolaContexto={isSuperAdmin ? effectiveSchoolId : null}
+          pessoaId={pessoaId || null}
+          podeEditarUsuarios={podeEditarUsuarios}
+        />
+      )}
+
+      {effectiveSchoolId && anoId && (
+        <PendenciasSincronizacaoDialog
+          open={syncDialogOpen}
+          onOpenChange={(open) => {
+            setSyncDialogOpen(open)
+            if (!open) {
+              limparPendenciaUrl()
+              void load()
+            }
+          }}
+          schoolId={effectiveSchoolId}
+          anoLetivoId={anoId}
+          pessoaId={pessoaId || null}
+          onReprocessado={() => { void load() }}
         />
       )}
     </PageContainer>

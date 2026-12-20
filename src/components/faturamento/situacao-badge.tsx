@@ -1,9 +1,19 @@
 import { StatusBadge } from '@/components/feedback/status-badge'
 import type {
+  SincronizacaoAsaas,
   SituacaoMatriculaFat,
   SituacaoMensalidadeDerivada,
+  StatusSincronizacaoAsaas,
 } from '@/lib/faturamento-tipos'
 import { cn } from '@/lib/utils'
+import {
+  AlertTriangle,
+  Ban,
+  CheckCircle2,
+  CircleDashed,
+  RotateCcw,
+  Send,
+} from 'lucide-react'
 
 const ROTULO_MENSALIDADE: Record<SituacaoMensalidadeDerivada, string> = {
   pendente: 'Pendente',
@@ -65,6 +75,44 @@ export function SituacaoMatriculaBadge({
   return (
     <StatusBadge status={STATUS_MATRICULA[situacao]} className={cn(className)}>
       {ROTULO_MATRICULA[situacao]}
+    </StatusBadge>
+  )
+}
+
+const STATUS_SINCRONIZACAO_ASAAS: Record<
+  SincronizacaoAsaas,
+  'success' | 'warning' | 'destructive' | 'info' | 'primary' | 'muted'
+> = {
+  nao_enviada: 'muted',
+  enviada: 'info',
+  paga: 'success',
+  estornada_chargeback: 'warning',
+  erro_sincronizacao: 'destructive',
+  removida: 'muted',
+}
+
+function IconeSincronizacao({ estado }: { estado: SincronizacaoAsaas }) {
+  const cls = 'h-3.5 w-3.5 shrink-0'
+  if (estado === 'paga') return <CheckCircle2 className={cls} aria-hidden="true" />
+  if (estado === 'enviada') return <Send className={cls} aria-hidden="true" />
+  if (estado === 'erro_sincronizacao') return <AlertTriangle className={cls} aria-hidden="true" />
+  if (estado === 'estornada_chargeback') return <RotateCcw className={cls} aria-hidden="true" />
+  if (estado === 'removida') return <Ban className={cls} aria-hidden="true" />
+  return <CircleDashed className={cls} aria-hidden="true" />
+}
+
+export function SincronizacaoAsaasBadge({
+  sincronizacao,
+  className,
+}: {
+  sincronizacao: Pick<StatusSincronizacaoAsaas, 'estado' | 'rotulo'>
+  className?: string
+}) {
+  const estado = sincronizacao.estado
+  return (
+    <StatusBadge status={STATUS_SINCRONIZACAO_ASAAS[estado]} className={cn('gap-1', className)}>
+      <IconeSincronizacao estado={estado} />
+      {sincronizacao.rotulo}
     </StatusBadge>
   )
 }

@@ -20,6 +20,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { DashboardHero } from '@/components/dashboard/dashboard-hero'
 import { DashboardTabs, type TabConfig } from '@/components/dashboard/dashboard-tabs'
 import { DashboardConfigDialog } from '@/components/dashboard/dashboard-config-dialog'
+import { FinanceiroTab } from '@/components/dashboard/financeiro/financeiro-tab'
 import {
   DashboardKpiStrip,
   type DashboardKpiItem,
@@ -453,7 +454,13 @@ export default function DashboardPage() {
       : ''
     : allSchools.find((school) => school.id === schoolId)?.nome_escola || ''
 
-  const tabs: TabConfig[] = DASHBOARD_TABS.map((tab) => ({
+  const abasVisiveis = DASHBOARD_TABS.filter(
+    (tab) =>
+      tab.id !== 'financeiro' ||
+      tab.visualizations.some((visualizacao) => permissaoPorVisualizacao[visualizacao.id])
+  )
+
+  const tabs: TabConfig[] = abasVisiveis.map((tab) => ({
     value: tab.id,
     label: tab.label,
     badge:
@@ -482,24 +489,53 @@ export default function DashboardPage() {
         />
 
         <DashboardTabs tabs={tabs}>
-          <VisaoGeralTab
-            data={dataExibido}
-            loading={carregando}
-            visivel={visivel}
-            onOpenConfig={() => setConfigOpen(true)}
-          />
-          <AcademicoTab
-            data={dataExibido}
-            loading={carregando}
-            visivel={visivel}
-            onOpenConfig={() => setConfigOpen(true)}
-          />
-          <AlertasTab
-            data={dataExibido}
-            loading={carregando}
-            visivel={visivel}
-            onOpenConfig={() => setConfigOpen(true)}
-          />
+          {abasVisiveis.map((tab) => {
+            if (tab.id === 'visao-geral') {
+              return (
+                <VisaoGeralTab
+                  key={tab.id}
+                  data={dataExibido}
+                  loading={carregando}
+                  visivel={visivel}
+                  onOpenConfig={() => setConfigOpen(true)}
+                />
+              )
+            }
+            if (tab.id === 'academico') {
+              return (
+                <AcademicoTab
+                  key={tab.id}
+                  data={dataExibido}
+                  loading={carregando}
+                  visivel={visivel}
+                  onOpenConfig={() => setConfigOpen(true)}
+                />
+              )
+            }
+            if (tab.id === 'alertas') {
+              return (
+                <AlertasTab
+                  key={tab.id}
+                  data={dataExibido}
+                  loading={carregando}
+                  visivel={visivel}
+                  onOpenConfig={() => setConfigOpen(true)}
+                />
+              )
+            }
+            if (tab.id === 'financeiro') {
+              return (
+                <FinanceiroTab
+                  key={`${tab.id}-${effectiveSchoolId ?? ''}`}
+                  schoolId={effectiveSchoolId}
+                  pessoaId={pessoaParaDados}
+                  visivel={visivel}
+                  onOpenConfig={() => setConfigOpen(true)}
+                />
+              )
+            }
+            return null
+          })}
         </DashboardTabs>
       </PageContainer>
 

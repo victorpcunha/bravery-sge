@@ -12,8 +12,12 @@ import { DatePicker } from '@/components/ui/date-picker'
 import { Combobox } from '@/components/ui/combobox'
 import { ClickablePill } from '@/components/ui/clickable-pill'
 import { UniformesAlunoFields } from '@/components/usuarios/uniformes-aluno-fields'
+import { AlunoResponsaveisFields } from '@/components/usuarios/aluno-responsaveis-fields'
 import { Textarea } from '@/components/ui/textarea'
 import { FormCard } from '@/components/layout/form-card'
+import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
+import { StatusBadge } from '@/components/feedback/status-badge'
+import { useRouter } from 'next/navigation'
 import { paises } from '@/data/paises'
 import { municipios } from '@/data/municipios'
 import { povosIndigenas } from '@/data/povos-indigenas'
@@ -21,7 +25,7 @@ import { cursosSuperiores } from '@/data/cursos-superiores'
 import { iesList } from '@/data/ies'
 import { areasConhecimento } from '@/data/areas-conhecimento'
 import { areasPosGraduacao } from '@/data/areas-pos-graduacao'
-import { Plus, Trash2, X, AlertCircle, GraduationCap } from 'lucide-react'
+import { Plus, Trash2, X, AlertCircle, GraduationCap, Star, ArrowLeft } from 'lucide-react'
 import { toast } from 'sonner'
 import Link from 'next/link'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
@@ -160,6 +164,8 @@ interface Props {
   person?: Person | null
   onSaved: () => void
   onCancel: () => void
+  initialTab?: string | null
+  retornoHref?: string | null
 }
 
 type FormData = Record<string, any>
@@ -254,18 +260,34 @@ const defaultForm: FormData = {
   confirmacao_senha_portal: '',
 }
 
-export function PessoaForm({ schoolId: propSchoolId, person, onSaved, onCancel }: Props) {
+export function PessoaForm({
+  schoolId: propSchoolId,
+  person,
+  onSaved,
+  onCancel,
+  initialTab,
+  retornoHref,
+}: Props) {
   const { isSuperAdmin, allSchools } = useAuth()
-  const { pessoaId } = usePermissoes(propSchoolId || null)
+  const { pessoaId, pode } = usePermissoes(propSchoolId || null)
+  const router = useRouter()
   const [selectedSchoolId, setSelectedSchoolId] = useState<string>(allSchools[0]?.id || '')
   const schoolId = (!propSchoolId && isSuperAdmin) ? selectedSchoolId : propSchoolId
+  const podeEditarUsuarios = pode.editar('gestao-usuarios.usuarios')
   const [form, setForm] = useState<FormData>({ ...defaultForm })
   // "Ignorado" por filiação (Registro 30, campos 9/10): marcado = campo nulo
   // e bloqueado. Estado só de UI — persiste como NULL (sem coluna nova).
   const [fil1Ignorada, setFil1Ignorada] = useState(false)
   const [fil2Ignorada, setFil2Ignorada] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [activeTab, setActiveTab] = useState('identificacao')
+  const [activeTab, setActiveTab] = useState(
+    initialTab === 'responsaveis' ? 'responsaveis' : 'identificacao'
+  )
+  const [confirmarFinanceiroResponsavel, setConfirmarFinanceiroResponsavel] = useState<{
+    idx: number
+    alunoNome: string
+    ativar: boolean
+  } | null>(null)
   const [alunosSearch, setAlunosSearch] = useState('')
   const [alunosOptions, setAlunosOptions] = useState<{ id: string; nome_completo: string }[]>([])
   const [matriculaAtivaOpen, setMatriculaAtivaOpen] = useState(false)
@@ -669,7 +691,8 @@ export function PessoaForm({ schoolId: propSchoolId, person, onSaved, onCancel }
         personId = person.id
         // Sincronizar vínculos com alunos na edição (spec 022 — antes só persistia na criação)
         const mesmosVinculos = (a: any, b: any) =>
-          (a.tipo_vinculo || '3') === (b.tipo_vinculo || '3')
+          (a.tipo_vinculo || '3') === (b.tipo_vinculo || '3') &&
+          !!a.responsavel_financeiro === !!b.responsavel_financeiro
         for (const v of form.vinculos) {
           if (!v.aluno_id) continue
           if (v._new) {
@@ -815,7 +838,7 @@ export function PessoaForm({ schoolId: propSchoolId, person, onSaved, onCancel }
   const hasTranstorno = form.transtorno_aprendizagem
 
   useEffect(() => {
-    if (!isAluno && activeTab === 'uniformes') {
+    if (!isAluno && (activeTab === 'uniformes' || activeTab === 'responsaveis')) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- aba condicional ao tipo Aluno
       setActiveTab('identificacao')
     }
@@ -935,6 +958,22 @@ export function PessoaForm({ schoolId: propSchoolId, person, onSaved, onCancel }
           </div>
         </div>
       )}
+      {retornoHref && (
+        <div className="px-6 pt-4">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              onCancel()
+              router.push(retornoHref)
+            }}
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Voltar ao Faturamento
+          </Button>
+        </div>
+      )}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col flex-1 min-h-0">
         <div className="px-6 pt-4 shrink-0">
           <div className="w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -967,6 +1006,14 @@ export function PessoaForm({ schoolId: propSchoolId, person, onSaved, onCancel }
                   className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent/15 hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
                 >
                   Uniformes
+                </TabsTrigger>
+              )}
+              {isAluno && (
+                <TabsTrigger
+                  value="responsaveis"
+                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent/15 hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
+                >
+                  Responsáveis
                 </TabsTrigger>
               )}
               {isProfissionalOuGestor && (
@@ -1672,6 +1719,17 @@ export function PessoaForm({ schoolId: propSchoolId, person, onSaved, onCancel }
           </TabsContent>
         )}
 
+        {/* ===== ABA RESPONSÁVEIS (ALUNO) ===== */}
+        {isAluno && (
+          <TabsContent value="responsaveis" className="space-y-5">
+            <AlunoResponsaveisFields
+              alunoId={person?.id || null}
+              schoolId={schoolId}
+              podeEditar={podeEditarUsuarios}
+            />
+          </TabsContent>
+        )}
+
         {/* ===== ABA ESCOLARIDADE ===== */}
         {isProfissionalOuGestor && (
           <TabsContent value="escolaridade" className="space-y-5 ">
@@ -2097,7 +2155,12 @@ export function PessoaForm({ schoolId: propSchoolId, person, onSaved, onCancel }
                   {form.vinculos.map((v: any, idx: number) => (
                     <div key={idx} className="flex items-center justify-between gap-2 p-3 bg-muted/40 rounded-lg border border-border">
                       <div className="flex-1 min-w-0 space-y-2">
-                        <span className="text-sm font-medium">{v.aluno_nome || v.aluno?.nome_completo || 'Aluno sem nome'}</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium">{v.aluno_nome || v.aluno?.nome_completo || 'Aluno sem nome'}</span>
+                          {v.responsavel_financeiro && (
+                            <StatusBadge status="primary">Responsável financeiro</StatusBadge>
+                          )}
+                        </div>
                         <div className="flex flex-wrap gap-2">
                           {TIPOS_VINCULO.map(t => (
                             <ClickablePill
@@ -2113,6 +2176,30 @@ export function PessoaForm({ schoolId: propSchoolId, person, onSaved, onCancel }
                             </span>
                           )}
                         </div>
+                        <Button
+                          type="button"
+                          variant={v.responsavel_financeiro ? 'default' : 'outline'}
+                          size="sm"
+                          aria-pressed={!!v.responsavel_financeiro}
+                          onClick={() => {
+                            if (v.responsavel_financeiro) {
+                              setConfirmarFinanceiroResponsavel({
+                                idx,
+                                alunoNome: v.aluno_nome || v.aluno?.nome_completo || 'Aluno',
+                                ativar: false,
+                              })
+                            } else {
+                              setConfirmarFinanceiroResponsavel({
+                                idx,
+                                alunoNome: v.aluno_nome || v.aluno?.nome_completo || 'Aluno',
+                                ativar: true,
+                              })
+                            }
+                          }}
+                        >
+                          <Star className="h-4 w-4" aria-hidden="true" />
+                          {v.responsavel_financeiro ? 'Financeiro' : 'Tornar responsável financeiro'}
+                        </Button>
                       </div>
                       <Button type="button" variant="ghost" size="icon-sm" onClick={() => removerVinculo(idx)} aria-label={`Remover vínculo com ${v.aluno_nome || v.aluno?.nome_completo || 'aluno'}`}>
                         <Trash2 className="h-4 w-4 text-destructive" />
@@ -2173,6 +2260,36 @@ export function PessoaForm({ schoolId: propSchoolId, person, onSaved, onCancel }
           </div>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={!!confirmarFinanceiroResponsavel}
+        onOpenChange={(open) => { if (!open) setConfirmarFinanceiroResponsavel(null) }}
+        title={
+          confirmarFinanceiroResponsavel?.ativar
+            ? 'Definir responsável financeiro'
+            : 'Remover responsável financeiro'
+        }
+        description={
+          confirmarFinanceiroResponsavel?.ativar
+            ? `Definir este responsável como responsável financeiro de ${confirmarFinanceiroResponsavel.alunoNome}? Se já houver outro responsável financeiro, ele será desmarcado. Mensalidades pendentes já enviadas ao Asaas podem ser canceladas para reenvio ao novo responsável; as pagas serão preservadas.`
+            : `Desmarcar este responsável como responsável financeiro de ${confirmarFinanceiroResponsavel?.alunoNome || 'aluno'}? O aluno ficará sem responsável financeiro até definir outro vínculo, e os planos/cobranças pendentes enviadas poderão ser cancelados.`
+        }
+        confirmLabel={
+          confirmarFinanceiroResponsavel?.ativar
+            ? 'Definir responsável financeiro'
+            : 'Desmarcar responsável financeiro'
+        }
+        variant={confirmarFinanceiroResponsavel?.ativar ? 'warning' : 'destructive'}
+        onConfirm={() => {
+          if (!confirmarFinanceiroResponsavel) return
+          updateVinculo(
+            confirmarFinanceiroResponsavel.idx,
+            'responsavel_financeiro',
+            confirmarFinanceiroResponsavel.ativar
+          )
+          setConfirmarFinanceiroResponsavel(null)
+        }}
+      />
     </div>
   )
 }

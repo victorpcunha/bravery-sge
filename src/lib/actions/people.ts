@@ -178,10 +178,23 @@ export type ResponsavelAluno = {
   aluno_id: string
   tipo_vinculo: string
   principal: boolean
+  responsavel_financeiro: boolean
   autorizado_retirar: boolean
   autorizado_boleto: boolean
   created_at: string
   updated_at: string
+}
+
+export type VinculoAlunoResponsavel = {
+  id: string
+  responsavel_id: string
+  aluno_id: string
+  tipo_vinculo: string
+  principal: boolean
+  responsavel_financeiro: boolean
+  responsavel_nome: string
+  responsavel_cpf: string | null
+  responsavel_ativo: boolean
 }
 
 export async function getPeople(schoolId: string | null, search?: string, perfil?: string, mostrarInativos?: boolean) {
@@ -633,59 +646,219 @@ export async function getVinculosResponsavel(responsavelId: string) {
   return data as any[]
 }
 
-export async function vincularResponsavel(
-  responsavelId: string,
-  alunoId: string,
-  dados: Partial<ResponsavelAluno>,
-  pessoaId?: string | null
-) {
-  const { data: anterior } = await supabase
-    .from('responsavel_alunos')
-    .select('*')
-    .eq('responsavel_id', responsavelId)
-    .eq('aluno_id', alunoId)
-    .maybeSingle()
-
+export async function getVinculosAluno(alunoId: string): Promise<VinculoAlunoResponsavel[]> {
   const { data, error } = await supabase
     .from('responsavel_alunos')
-    .upsert({
-      responsavel_id: responsavelId,
-      aluno_id: alunoId,
-      tipo_vinculo: dados.tipo_vinculo || '3',
-      principal: dados.principal || false,
-      autorizado_retirar: dados.autorizado_retirar ?? true,
-      autorizado_boleto: dados.autorizado_boleto ?? true,
-    })
-    .select()
-    .single()
+    .select(
+      'id, responsavel_id, aluno_id, tipo_vinculo, principal, responsavel_financeiro, responsavel:responsavel_id(id, nome_completo, cpf, ativo)'
+    )
+    .eq('aluno_id', alunoId)
 
   if (error) throw error
 
+  const lista = ((data || []) as any[]).map((v) => ({
+    id: v.id,
+    responsavel_id: v.responsavel_id,
+    aluno_id: v.aluno_id,
+    tipo_vinculo: v.tipo_vinculo || '3',
+    principal: !!v.principal,
+    responsavel_financeiro: !!v.responsavel_financeiro,
+    responsavel_nome: v.responsavel?.nome_completo || 'Responsável',
+    responsavel_cpf: v.responsavel?.cpf || null,
+    responsavel_ativo: v.responsavel?.ativo !== false,
+  }))
+
+  lista.sort((a, b) => {
+    if (a.responsavel_financeiro !== b.responsavel_financeiro) {
+      return a.responsavel_financeiro ? -1 : 1
+    }
+    return a.responsavel_nome.localeCompare(b.responsavel_nome, 'pt-BR')
+  })
+  return lista
+}
+
+export async function buscarResponsaveis(
+  schoolId: string | null,
+  search: string
+): Promise<{ id: string; nome_completo: string; cpf: string | null; codigo_pessoa: number }[]> {
+  const termo = (search || '').trim()
+  if (termo.length < 2) return []
+
+  let query = supabase
+    .from('people')
+    .select('id, nome_completo, cpf, codigo_pessoa')
+    .eq('ativo', true)
+    .contains('perfil', ['responsavel'])
+    .ilike('nome_completo', `%${termo}%`)
+    .order('nome_completo')
+    .limit(20)
+
+  if (schoolId) query = query.eq('school_id', schoolId)
+
+  const { data, error } = await query
+  if (error) throw error
+  return (data || []) as { id: string; nome_completo: string; cpf: string | null; codigo_pessoa: number }[]
+}
+
+async function validarPermissaoVinculo(
+  pessoaId: string | null | undefined,
+  acao: 'criar' | 'editar' | 'excluir',
+  schoolId: string | null | undefined
+) {
+  const { validarPermissaoEstrita, validarEscolaDaPessoa } = await import('./perfis')
+  await validarPermissaoEstrita(pessoaId || '', 'gestao-usuarios.usuarios', acao)
+  if (pessoaId && schoolId) {
+    await validarEscolaDaPessoa(pessoaId, schoolId)
+  }
+}
+
+export async function vincularResponsavel(
+  responsavelId: string,
+  alunoId: string,
+  dados: Partial<ResponsavelAluno> & { responsavel_financeiro?: boolean },
+  pessoaId?: string | null
+) {
   const { data: aluno } = await supabase
     .from('people')
     .select('nome_completo, school_id')
     .eq('id', alunoId)
     .maybeSingle()
 
-  await registrarAuditoriaPessoa(
-    anterior ? 'editar' : 'criar',
-    'responsavel_alunos',
-    data.id,
-    pessoaId,
-    aluno?.school_id,
-    anterior,
-    data,
-  )
-  return data
-}
-
-export async function desvincularResponsavel(responsavelId: string, alunoId: string, pessoaId?: string | null) {
   const { data: anterior } = await supabase
     .from('responsavel_alunos')
     .select('*')
     .eq('responsavel_id', responsavelId)
     .eq('aluno_id', alunoId)
     .maybeSingle()
+
+  await validarPermissaoVinculo(pessoaId, anterior ? 'editar' : 'criar', aluno?.school_id)
+
+  const desejaFinanceiro =
+    dados.responsavel_financeiro === undefined
+      ? !!anterior?.responsavel_financeiro
+      : !!dados.responsavel_financeiro
+  const flagInicial = dados.responsavel_financeiro === true ? false : desejaFinanceiro
+
+  const { data, error } = await supabase
+    .from('responsavel_alunos')
+    .upsert({
+      responsavel_id: responsavelId,
+      aluno_id: alunoId,
+      tipo_vinculo: dados.tipo_vinculo || anterior?.tipo_vinculo || '3',
+      principal: dados.principal ?? anterior?.principal ?? false,
+      autorizado_retirar: dados.autorizado_retirar ?? anterior?.autorizado_retirar ?? true,
+      autorizado_boleto: dados.autorizado_boleto ?? anterior?.autorizado_boleto ?? true,
+      responsavel_financeiro: flagInicial,
+    })
+    .select()
+    .single()
+
+  if (error) throw error
+
+  let dataFinal = data as ResponsavelAluno
+
+  if (dados.responsavel_financeiro === true) {
+    const { error: erroRpc } = await supabase.rpc('definir_responsavel_financeiro', {
+      p_aluno_id: alunoId,
+      p_responsavel_id: responsavelId,
+    })
+    if (erroRpc) throw new Error('Não foi possível definir o responsável financeiro')
+    dataFinal = { ...dataFinal, responsavel_financeiro: true }
+    const { sincronizarResponsavelFinanceiroDoAluno } = await import('./faturamento')
+    await sincronizarResponsavelFinanceiroDoAluno(alunoId, responsavelId, pessoaId || null)
+  } else if (anterior?.responsavel_financeiro && dados.responsavel_financeiro === false) {
+    const { sincronizarResponsavelFinanceiroDoAluno } = await import('./faturamento')
+    await sincronizarResponsavelFinanceiroDoAluno(alunoId, null, pessoaId || null)
+  }
+
+  await registrarAuditoriaPessoa(
+    anterior ? 'editar' : 'criar',
+    'responsavel_alunos',
+    dataFinal.id,
+    pessoaId,
+    aluno?.school_id,
+    anterior,
+    dataFinal as unknown as Record<string, unknown>,
+  )
+  return dataFinal
+}
+
+export async function definirResponsavelFinanceiro(
+  alunoId: string,
+  responsavelId: string,
+  pessoaId?: string | null
+): Promise<void> {
+  const { data: aluno } = await supabase
+    .from('people')
+    .select('school_id')
+    .eq('id', alunoId)
+    .maybeSingle()
+
+  const { data: anterior } = await supabase
+    .from('responsavel_alunos')
+    .select('*')
+    .eq('responsavel_id', responsavelId)
+    .eq('aluno_id', alunoId)
+    .maybeSingle()
+  if (!anterior) throw new Error('Vínculo entre aluno e responsável não encontrado')
+
+  await validarPermissaoVinculo(pessoaId, 'editar', aluno?.school_id)
+
+  const { data: financeiroAnterior } = await supabase
+    .from('responsavel_alunos')
+    .select('responsavel_id, responsavel_financeiro')
+    .eq('aluno_id', alunoId)
+    .eq('responsavel_financeiro', true)
+    .maybeSingle()
+
+  const { error } = await supabase.rpc('definir_responsavel_financeiro', {
+    p_aluno_id: alunoId,
+    p_responsavel_id: responsavelId,
+  })
+  if (error) throw new Error('Não foi possível definir o responsável financeiro')
+
+  const { data: novo } = await supabase
+    .from('responsavel_alunos')
+    .select('*')
+    .eq('responsavel_id', responsavelId)
+    .eq('aluno_id', alunoId)
+    .maybeSingle()
+
+  const { sincronizarResponsavelFinanceiroDoAluno } = await import('./faturamento')
+  await sincronizarResponsavelFinanceiroDoAluno(alunoId, responsavelId, pessoaId || null)
+
+  await registrarAuditoriaPessoa(
+    'editar',
+    'responsavel_alunos',
+    anterior.id,
+    pessoaId,
+    aluno?.school_id,
+    {
+      ...anterior,
+      responsavel_financeiro_anterior_id:
+        financeiroAnterior && financeiroAnterior.responsavel_id !== responsavelId
+          ? financeiroAnterior.responsavel_id
+          : null,
+    },
+    (novo || { ...anterior, responsavel_financeiro: true }) as unknown as Record<string, unknown>
+  )
+}
+
+export async function desvincularResponsavel(responsavelId: string, alunoId: string, pessoaId?: string | null) {
+  const { data: aluno } = await supabase
+    .from('people')
+    .select('school_id')
+    .eq('id', alunoId)
+    .maybeSingle()
+
+  const { data: anterior } = await supabase
+    .from('responsavel_alunos')
+    .select('*')
+    .eq('responsavel_id', responsavelId)
+    .eq('aluno_id', alunoId)
+    .maybeSingle()
+
+  await validarPermissaoVinculo(pessoaId, 'excluir', aluno?.school_id)
 
   const { error } = await supabase
     .from('responsavel_alunos')
@@ -696,13 +869,11 @@ export async function desvincularResponsavel(responsavelId: string, alunoId: str
   if (error) throw error
 
   if (anterior) {
-    const { data: aluno } = await supabase
-      .from('people')
-      .select('school_id')
-      .eq('id', alunoId)
-      .maybeSingle()
-
     await registrarAuditoriaPessoa('excluir', 'responsavel_alunos', anterior.id, pessoaId, aluno?.school_id, anterior, null)
+    if (anterior.responsavel_financeiro) {
+      const { sincronizarResponsavelFinanceiroDoAluno } = await import('./faturamento')
+      await sincronizarResponsavelFinanceiroDoAluno(alunoId, null, pessoaId || null)
+    }
   }
 }
 

@@ -1,8 +1,12 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { AlertTriangle, CircleDollarSign, ReceiptText } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, CircleDollarSign, Copy, ExternalLink, Loader2, ReceiptText, RefreshCw, Send } from 'lucide-react'
+import { toast } from 'sonner'
+import { useAuth } from '@/components/providers/auth-provider'
+import { SincronizacaoAsaasBadge } from '@/components/faturamento/situacao-badge'
 import { FormCard } from '@/components/layout/form-card'
+import { Button } from '@/components/ui/button'
 import { ClickablePill } from '@/components/ui/clickable-pill'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -18,13 +22,14 @@ import {
   permitePlanoIndividual,
   type PlanoCobrancaInput,
 } from '@/lib/matriculas-regras'
-import type { PlanoDetalhado } from '@/lib/actions/faturamento'
-
-type ResponsavelOpcao = {
-  id: string
-  nome_completo: string
-  principal: boolean
-}
+import {
+  getPlanoPorMatricula,
+  type PlanoDetalhado,
+} from '@/lib/actions/faturamento'
+import {
+  enviarCobrancaMensalidadeAsaas,
+  reprocessarSincronizacaoAsaas,
+} from '@/lib/actions/faturamento-asaas'
 
 type PlanoCobrancaCardProps = {
   alunoId: string
@@ -36,7 +41,7 @@ type PlanoCobrancaCardProps = {
   onChange: (value: PlanoCobrancaInput) => void
   planoExistente?: PlanoDetalhado | null
   onRemover?: () => void
-  responsaveis?: ResponsavelOpcao[]
+  responsavelFinanceiro?: { id: string; nome_completo: string; ativo: boolean } | null
   errors?: Partial<Record<keyof PlanoCobrancaInput, string>>
 }
 
@@ -46,21 +51,77 @@ function CampoErro({ mensagem }: { mensagem?: string }) {
 }
 
 export function PlanoCobrancaCard({
+  matriculaId,
   tipoTurma,
   readOnly = false,
   value,
   onChange,
   planoExistente,
   onRemover,
-  responsaveis = [],
+  responsavelFinanceiro = null,
   errors = {},
 }: PlanoCobrancaCardProps) {
+  const { pessoaId } = useAuth()
   const [confirmarRemocao, setConfirmarRemocao] = useState(false)
+  const [planoLocal, setPlanoLocal] = useState<PlanoDetalhado | null | undefined>(planoExistente)
+  const [enviandoId, setEnviandoId] = useState<string | null>(null)
+  const [reprocessandoId, setReprocessandoId] = useState<string | null>(null)
+
+  useEffect(() => {
+    setPlanoLocal(planoExistente)
+  }, [planoExistente])
+
+  const planoAtual = planoLocal ?? planoExistente ?? null
+  const recarregarPlano = async () => {
+    if (!matriculaId) return
+    try {
+      setPlanoLocal(await getPlanoPorMatricula(matriculaId))
+    } catch {
+      // mantém o estado atual em caso de falha de leitura
+    }
+  }
+
+  const copiarLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url)
+      toast.success('Link da fatura copiado')
+    } catch {
+      toast.error('Não foi possível copiar o link')
+    }
+  }
+
+  const enviarMensalidade = async (mensalidadeId: string) => {
+    setEnviandoId(mensalidadeId)
+    try {
+      const r = await enviarCobrancaMensalidadeAsaas(mensalidadeId, pessoaId || null)
+      if (r.ok) toast.success('Mensalidade enviada ao Asaas')
+      else toast.error(r.motivo || 'Falha ao enviar ao Asaas')
+      await recarregarPlano()
+    } catch (e: any) {
+      toast.error(e?.message || 'Erro ao enviar ao Asaas')
+    } finally {
+      setEnviandoId(null)
+    }
+  }
+
+  const reprocessarMensalidade = async (mensalidadeId: string) => {
+    setReprocessandoId(mensalidadeId)
+    try {
+      const r = await reprocessarSincronizacaoAsaas({ mensalidadeId }, pessoaId || null)
+      if (r.ok) toast.success('Sincronização reprocessada com sucesso')
+      else toast.error(r.motivo || 'Não foi possível reprocessar a sincronização')
+      await recarregarPlano()
+    } catch (e: any) {
+      toast.error(e?.message || 'Erro ao reprocessar sincronização')
+    } finally {
+      setReprocessandoId(null)
+    }
+  }
 
   const elegivel = useMemo(() => permitePlanoIndividual(tipoTurma), [tipoTurma])
   if (!elegivel) return null
 
-  const temParcelaPaga = !!planoExistente?.mensalidades.some((m) => m.situacao === 'pago')
+  const temParcelaPaga = !!planoAtual?.mensalidades.some((m) => m.situacao === 'pago')
   const configurado = value.configurar
 
   const atualizar = (campo: keyof PlanoCobrancaInput, valor: string | number | boolean) => {
@@ -155,29 +216,6 @@ export function PlanoCobrancaCard({
               <CampoErro mensagem={errors.dia_vencimento} />
             </div>
 
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="plano-responsavel" className="text-[14px] font-medium">
-                Responsável financeiro <span className="text-destructive">*</span>
-              </Label>
-              <Select
-                value={value.responsavel_id || ''}
-                onValueChange={(v) => atualizar('responsavel_id', v)}
-                disabled={readOnly}
-              >
-                <SelectTrigger id="plano-responsavel" aria-invalid={!!errors.responsavel_id} aria-required="true">
-                  <SelectValue placeholder="Selecione o responsável" />
-                </SelectTrigger>
-                <SelectContent>
-                  {responsaveis.map((r) => (
-                    <SelectItem key={r.id} value={r.id}>
-                      {r.nome_completo}{r.principal ? ' (principal)' : ''}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <CampoErro mensagem={errors.responsavel_id} />
-            </div>
-
             <div className="space-y-1.5">
               <Label htmlFor="plano-mes-inicial" className="text-[14px] font-medium">
                 Mês inicial <span className="text-destructive">*</span>
@@ -222,45 +260,125 @@ export function PlanoCobrancaCard({
           </div>
         )}
 
-        {planoExistente ? (
+        <div className="rounded-md border border-border bg-muted/20 px-3 py-2 text-[13px]">
+          <p className="text-muted-foreground">
+            Responsável financeiro do aluno:{' '}
+            <strong className="text-foreground">
+              {responsavelFinanceiro?.nome_completo || '—'}
+            </strong>
+            {responsavelFinanceiro && !responsavelFinanceiro.ativo ? ' (inativo)' : ''}
+            {' '}· definido no cadastro do aluno (aba Responsáveis)
+          </p>
+          {!responsavelFinanceiro && (
+            <p role="alert" className="mt-1 text-destructive">
+              Defina o responsável financeiro do aluno na aba Responsáveis do cadastro de usuários para configurar este plano.
+            </p>
+          )}
+        </div>
+
+        {planoAtual ? (
           <div className="rounded-md border border-border bg-muted/20 p-3">
             <div className="flex flex-wrap items-center gap-2">
               <CircleDollarSign className="h-4 w-4 text-primary" aria-hidden="true" />
               <p className="text-[14px] font-semibold text-foreground">
-                {formatarMoeda(planoExistente.valor_mensalidade)} · vencimento dia {planoExistente.dia_vencimento}
+                {formatarMoeda(planoAtual.valor_mensalidade)} · vencimento dia {planoAtual.dia_vencimento}
               </p>
-              {planoExistente.situacao === 'encerrado' && <StatusBadge status="muted">Encerrado</StatusBadge>}
-              {!planoExistente.responsavel_id && <StatusBadge status="destructive">Sem responsável</StatusBadge>}
+              {planoAtual.situacao === 'encerrado' && <StatusBadge status="muted">Encerrado</StatusBadge>}
+              {!planoAtual.responsavel_id && <StatusBadge status="destructive">Sem responsável</StatusBadge>}
             </div>
             <p className="mt-1 text-[13px] text-muted-foreground">
-              {MESES_PT[planoExistente.mes_inicial - 1]} a {MESES_PT[planoExistente.mes_final - 1]} ·{' '}
-              {planoExistente.qtd_mensalidades} mensalidade(s) · {planoExistente.responsavel_nome || 'Sem responsável'}
+              {MESES_PT[planoAtual.mes_inicial - 1]} a {MESES_PT[planoAtual.mes_final - 1]} ·{' '}
+              {planoAtual.qtd_mensalidades} mensalidade(s) · {planoAtual.responsavel_nome || 'Sem responsável'}
             </p>
             {!configurado && (
               <p className="mt-2 text-[13px] font-medium text-destructive">
                 O plano será removido ao salvar.
               </p>
             )}
-            {planoExistente.mensalidades.length > 0 && (
+            {planoAtual.mensalidades.length > 0 && (
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full text-left text-[13px]">
                   <thead>
                     <tr className="border-b border-border text-muted-foreground">
                       <th className="pb-1.5 pr-3 font-medium">Competência</th>
                       <th className="pb-1.5 pr-3 font-medium">Vencimento</th>
-                      <th className="pb-1.5 text-right font-medium">Valor</th>
+                      <th className="pb-1.5 pr-3 text-right font-medium">Valor</th>
+                      <th className="pb-1.5 pr-3 font-medium">Asaas</th>
+                      <th className="pb-1.5 text-right font-medium">Ações</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {planoExistente.mensalidades.map((m) => (
+                    {planoAtual.mensalidades.map((m) => (
                       <tr key={m.id} className="border-b border-border/60 last:border-0">
                         <td className="py-1.5 pr-3 tabular-nums">{formatarCompetencia(m.competencia)}</td>
                         <td className="py-1.5 pr-3 font-mono tabular-nums">
                           {m.vencimento.split('-').reverse().join('/')}
                         </td>
-                        <td className="py-1.5 text-right tabular-nums">
+                        <td className="py-1.5 pr-3 text-right tabular-nums">
                           {formatarMoeda(m.valor)}
                           <span className="ml-2 text-muted-foreground">{m.situacao}</span>
+                        </td>
+                        <td className="py-1.5 pr-3">
+                          <div className="flex flex-col items-start gap-1">
+                            <SincronizacaoAsaasBadge sincronizacao={m.sincronizacao} />
+                            {m.sincronizacao.erro && (
+                              <span className="text-[12px] text-destructive">{m.sincronizacao.erro}</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-1.5">
+                          <div className="flex flex-wrap items-center justify-end gap-1">
+                            {m.sincronizacao.invoice_url && (
+                              <>
+                                <Button asChild size="sm" variant="outline" className="h-7 px-2">
+                                  <a href={m.sincronizacao.invoice_url} target="_blank" rel="noopener noreferrer">
+                                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Abrir
+                                  </a>
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="icon-sm"
+                                  variant="ghost"
+                                  onClick={() => void copiarLink(m.sincronizacao.invoice_url!)}
+                                  aria-label="Copiar link da fatura"
+                                  title="Copiar link da fatura"
+                                >
+                                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                                </Button>
+                              </>
+                            )}
+                            {!readOnly && m.situacao === 'pendente' && m.sincronizacao.estado === 'nao_enviada' && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-7 px-2"
+                                disabled={enviandoId === m.id}
+                                onClick={() => void enviarMensalidade(m.id)}
+                              >
+                                {enviandoId === m.id
+                                  ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                                  : <Send className="h-3.5 w-3.5" aria-hidden="true" />}
+                                Enviar
+                              </Button>
+                            )}
+                            {(m.sincronizacao.estado === 'erro_sincronizacao' || m.sincronizacao.acao_pendente) && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-7 px-2"
+                                disabled={readOnly || reprocessandoId === m.id}
+                                onClick={() => void reprocessarMensalidade(m.id)}
+                              >
+                                {reprocessandoId === m.id
+                                  ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                                  : <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
+                                Reprocessar
+                              </Button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}

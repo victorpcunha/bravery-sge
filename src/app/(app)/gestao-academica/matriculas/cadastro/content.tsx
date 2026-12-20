@@ -51,9 +51,10 @@ import {
 } from '@/lib/matriculas-regras'
 import {
   getPlanoPorMatricula,
-  getResponsaveisDoAluno,
+  getResponsavelFinanceiroDoAluno,
   tratarSaidaMatricula,
   type PlanoDetalhado,
+  type ResponsavelFinanceiroAluno,
 } from '@/lib/actions/faturamento'
 import { salvarMatriculaComPlano } from '@/lib/actions/matriculas-plano'
 import { useTabActivePathname } from '@/lib/tab-params'
@@ -155,7 +156,6 @@ function planoInicial(anoLetivo?: any): PlanoCobrancaInput {
     dia_vencimento: 10,
     mes_inicial: mesInicio >= 1 && mesInicio <= 12 ? mesInicio : 1,
     mes_final: mesTermino >= mesInicio && mesTermino <= 12 ? mesTermino : 12,
-    responsavel_id: '',
   }
 }
 
@@ -197,7 +197,7 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
   const [plano, setPlano] = useState<PlanoCobrancaInput>(planoInicial())
   const [planoExistente, setPlanoExistente] = useState<PlanoDetalhado | null>(null)
   const [planoErrors, setPlanoErrors] = useState<Partial<Record<keyof PlanoCobrancaInput, string>>>({})
-  const [responsaveis, setResponsaveis] = useState<Array<{ id: string; nome_completo: string; principal: boolean }>>([])
+  const [responsavelFinanceiro, setResponsavelFinanceiro] = useState<ResponsavelFinanceiroAluno | null>(null)
 
   // Movimentações (estado pendente)
   const [movimentacoes, setMovimentacoes] = useState<any[]>([])
@@ -257,7 +257,7 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
     setPlano(planoInicial())
     setPlanoExistente(null)
     setPlanoErrors({})
-    setResponsaveis([])
+    setResponsavelFinanceiro(null)
     setMovimentacoes([])
     setMovSalvas(false)
     setNomesMov({ etapas: {}, turmas: {} })
@@ -288,21 +288,16 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
 
   useEffect(() => {
     if (!form.aluno_id) {
-      setResponsaveis([])
+      setResponsavelFinanceiro(null)
       return
     }
     let ativo = true
-    getResponsaveisDoAluno(form.aluno_id)
-      .then((lista) => {
-        if (!ativo) return
-        setResponsaveis(lista)
-        setPlano((p) => p.responsavel_id
-          ? p
-          : { ...p, responsavel_id: lista.find((r) => r.principal)?.id || lista[0]?.id || '' }
-        )
+    getResponsavelFinanceiroDoAluno(form.aluno_id)
+      .then((resp) => {
+        if (ativo) setResponsavelFinanceiro(resp)
       })
       .catch(() => {
-        if (ativo) setResponsaveis([])
+        if (ativo) setResponsavelFinanceiro(null)
       })
     return () => { ativo = false }
   }, [form.aluno_id])
@@ -378,16 +373,16 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
         }, ...prev]
       })
 
-      const [movs, etapas, planoAtual, listaResponsaveis] = await Promise.all([
+      const [movs, etapas, planoAtual, responsavelAtual] = await Promise.all([
         getMovimentacoes(id),
         getEtapasDaTurma(m.turma_id),
         getPlanoPorMatricula(id),
-        getResponsaveisDoAluno(m.aluno_id),
+        getResponsavelFinanceiroDoAluno(m.aluno_id),
       ])
       setMovimentacoes(movs)
       setMovSalvas(movs.length > 0)
       setPlanoExistente(planoAtual)
-      setResponsaveis(listaResponsaveis)
+      setResponsavelFinanceiro(responsavelAtual)
       setPlano(planoAtual
         ? {
             configurar: true,
@@ -395,7 +390,6 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
             dia_vencimento: planoAtual.dia_vencimento,
             mes_inicial: planoAtual.mes_inicial,
             mes_final: planoAtual.mes_final,
-            responsavel_id: planoAtual.responsavel_id || '',
           }
         : planoInicial(ativo)
       )
@@ -714,7 +708,7 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
       setPlanoErrors({})
       return true
     }
-    const erros = validarPlanoMatricula(plano, anoLetivo?.data_inicio || null, { exigirResponsavel: true })
+    const erros = validarPlanoMatricula(plano, anoLetivo?.data_inicio || null)
     setPlanoErrors(erros)
     if (Object.keys(erros).length > 0) {
       toast.error('Revise os dados do plano de cobrança')
@@ -1067,7 +1061,7 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
             onChange={setPlano}
             planoExistente={planoExistente}
             onRemover={() => setPlanoExistente(null)}
-            responsaveis={responsaveis}
+            responsavelFinanceiro={responsavelFinanceiro}
             errors={planoErrors}
           />
         )}

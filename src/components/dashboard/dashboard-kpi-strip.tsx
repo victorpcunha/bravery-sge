@@ -6,7 +6,7 @@ import { ChartInfoTooltip } from '@/components/dashboard/chart-helpers'
 export type DashboardKpiItem = {
   id: string
   label: string
-  value: number
+  value: number | string
   icon: LucideIcon
   tooltip: string
 }
@@ -20,7 +20,12 @@ function colunas(items: number): string {
   if (items <= 1) return 'grid-cols-1'
   if (items === 2) return 'grid-cols-1 sm:grid-cols-2'
   if (items === 3) return 'grid-cols-1 sm:grid-cols-3'
-  return 'grid-cols-2 lg:grid-cols-4'
+  if (items === 4) return 'grid-cols-2 lg:grid-cols-4'
+  return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5'
+}
+
+function formatarValor(valor: number | string): string {
+  return typeof valor === 'number' ? valor.toLocaleString('pt-BR') : valor
 }
 
 export function DashboardKpiStrip({ items, className }: DashboardKpiStripProps) {
@@ -41,8 +46,14 @@ export function DashboardKpiStrip({ items, className }: DashboardKpiStripProps) 
                 </span>
                 <ChartInfoTooltip text={item.tooltip} ariaLabel={`Sobre ${item.label}`} />
               </div>
-              <p className="mt-3 text-[24px] font-bold leading-none tabular-nums text-foreground sm:text-[28px]">
-                {item.value.toLocaleString('pt-BR')}
+              <p
+                className={
+                  items.length >= 5
+                    ? 'mt-3 break-words text-[20px] font-bold leading-tight tabular-nums text-foreground sm:text-[22px]'
+                    : 'mt-3 break-words text-[24px] font-bold leading-tight tabular-nums text-foreground sm:text-[28px]'
+                }
+              >
+                {formatarValor(item.value)}
               </p>
               <p className="mt-1.5 text-[14px] font-medium text-muted-foreground">
                 {item.label}

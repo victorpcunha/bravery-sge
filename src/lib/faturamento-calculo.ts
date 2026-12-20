@@ -3,10 +3,21 @@
 
 import type {
   Configuracao,
+  DashboardFinanceiroKpis,
+  DashboardFinanceiroProximoItem,
+  DashboardFinanceiroSerieItem,
+  DashboardFinanceiroVencidaItem,
+  DashboardFinanceiroVisaoGlobal,
+  DashboardFinanceiroVisaoLinha,
+  FiltroSituacaoCobranca,
+  FiltroTipoCobranca,
+  ParcelaFinanceira,
   SituacaoMatriculaFat,
   SituacaoMensalidade,
   SituacaoMensalidadeDerivada,
+  TipoCobranca,
 } from './faturamento-tipos'
+import { classificarTurma } from './matriculas-regras'
 
 export function ultimoDiaDoMes(ano: number, mes: number): number {
   return new Date(ano, mes, 0).getDate()
@@ -128,4 +139,367 @@ export function formatarCentavosParaBRL(digitos: string): string {
 
 export function centavosDeValor(valor: number): string {
   return String(Math.round(valor * 100))
+}
+
+// ---------------------------------------------------------------------------
+// Helpers da aba Financeiro do Dashboard (spec 054) e classificação de cobrança
+// ---------------------------------------------------------------------------
+
+export type {
+  DashboardFinanceiroKpis,
+  DashboardFinanceiroProximoItem,
+  DashboardFinanceiroSerieItem,
+  DashboardFinanceiroVencidaItem,
+  DashboardFinanceiroVisaoGlobal,
+  DashboardFinanceiroVisaoLinha,
+  FiltroSituacaoCobranca,
+  FiltroTipoCobranca,
+  ParcelaFinanceira,
+  TipoCobranca,
+}
+
+const MESES_ABREVIADOS = [
+  'Jan',
+  'Fev',
+  'Mar',
+  'Abr',
+  'Mai',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Set',
+  'Out',
+  'Nov',
+  'Dez',
+]
+
+function textoDataISO(dataISO: string): string {
+  return String(dataISO || '').slice(0, 10)
+}
+
+function arredondarValor(valor: number): number {
+  return Math.round(valor * 100) / 100
+}
+
+export function classificarTipoCobranca(tiposTurma: unknown): TipoCobranca {
+  const categoria = classificarTurma(tiposTurma)
+  return categoria === 'aee' || categoria === 'complementar' ? 'aee_complementar' : 'curricular'
+}
+
+export function rotuloTipoCobranca(tipo: TipoCobranca): 'Curricular' | 'AEE e Complementares' {
+  return tipo === 'aee_complementar' ? 'AEE e Complementares' : 'Curricular'
+}
+
+export function partesDataISO(dataISO: string): { ano: number; mes: number; dia: number } {
+  const data = textoDataISO(dataISO)
+  return {
+    ano: Number(data.slice(0, 4)),
+    mes: Number(data.slice(5, 7)),
+    dia: Number(data.slice(8, 10)),
+  }
+}
+
+export function somarDiasISO(dataISO: string, dias: number): string {
+  const { ano, mes, dia } = partesDataISO(dataISO)
+  const data = new Date(ano, mes - 1, dia + dias)
+  const y = data.getFullYear()
+  const m = String(data.getMonth() + 1).padStart(2, '0')
+  const d = String(data.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+export function diferencaDiasISO(deISO: string, ateISO: string): number {
+  const de = partesDataISO(deISO)
+  const ate = partesDataISO(ateISO)
+  const deUTC = Date.UTC(de.ano, de.mes - 1, de.dia)
+  const ateUTC = Date.UTC(ate.ano, ate.mes - 1, ate.dia)
+  return Math.round((ateUTC - deUTC) / 86400000)
+}
+
+export function situacaoDerivadaParcela(
+  parcela: Pick<ParcelaFinanceira, 'situacao' | 'vencimento'>,
+  hoje: string = hojeISO()
+): SituacaoMensalidadeDerivada {
+  return derivarSituacaoMensalidade(parcela.situacao, parcela.vencimento, hoje)
+}
+
+export function filtrarParcelasCobrancas(
+  parcelas: ParcelaFinanceira[],
+  filtros: {
+    situacao: FiltroSituacaoCobranca
+    tipo?: FiltroTipoCobranca
+    busca?: string
+    competenciaDe?: string
+    competenciaAte?: string
+    hoje?: string
+  }
+): ParcelaFinanceira[] {
+  const hoje = filtros.hoje ?? hojeISO()
+  const busca = (filtros.busca || '').toLowerCase().trim()
+  const tipo = filtros.tipo && filtros.tipo !== 'todas' ? filtros.tipo : null
+
+  return parcelas.filter((parcela) => {
+    if (tipo && parcela.tipo_cobranca !== tipo) return false
+
+    const competencia = textoDataISO(parcela.competencia)
+    if (filtros.competenciaDe && competencia < textoDataISO(filtros.competenciaDe)) return false
+    if (filtros.competenciaAte && competencia > textoDataISO(filtros.competenciaAte)) return false
+
+    const derivada = situacaoDerivadaParcela(parcela, hoje)
+    switch (filtros.situacao) {
+      case 'todas':
+        break
+      case 'pagas':
+        if (derivada !== 'pago') return false
+        break
+      case 'em_aberto':
+        if (derivada !== 'pendente' && derivada !== 'vencida') return false
+        break
+      case 'vencidas':
+        if (derivada !== 'vencida') return false
+        break
+      case 'a_vencer':
+        if (derivada !== 'pendente') return false
+        break
+      case 'canceladas':
+        if (parcela.situacao !== 'cancelado') return false
+        break
+      case 'isentas':
+        if (parcela.situacao !== 'isento') return false
+        break
+      default:
+        break
+    }
+
+    if (busca) {
+      const alvo = `${parcela.aluno_nome} ${parcela.responsavel_nome || ''}`.toLowerCase()
+      if (!alvo.includes(busca)) return false
+    }
+
+    return true
+  })
+}
+
+type ResumoFinanceiroOpcoes = {
+  hoje: string
+  ano: number
+  mesReferencia: number
+  tipo: FiltroTipoCobranca
+}
+
+type SomaLinha = {
+  previstoMes: number
+  recebidoMes: number
+  vencido: number
+}
+
+function somarLinha(
+  parcelas: ParcelaFinanceira[],
+  opcoes: { hoje: string; ano: number; mesReferencia: number }
+): SomaLinha {
+  const { hoje, ano, mesReferencia } = opcoes
+  let previstoMes = 0
+  let recebidoMes = 0
+  let vencido = 0
+
+  for (const parcela of parcelas) {
+    if (parcela.situacao === 'cancelado' || parcela.situacao === 'isento') continue
+    const valor = Number(parcela.valor) || 0
+    const vencimento = textoDataISO(parcela.vencimento)
+    const pagoEm = parcela.pago_em ? textoDataISO(parcela.pago_em) : null
+
+    const venc = partesDataISO(vencimento)
+    const venceNoMesRef = venc.ano === ano && venc.mes === mesReferencia
+
+    if (
+      (parcela.situacao === 'pendente' || parcela.situacao === 'pago') &&
+      venceNoMesRef
+    ) {
+      previstoMes += valor
+    }
+
+    if (parcela.situacao === 'pago' && pagoEm) {
+      const pag = partesDataISO(pagoEm)
+      if (pag.ano === ano && pag.mes === mesReferencia) recebidoMes += valor
+    }
+
+    if (parcela.situacao === 'pendente' && vencimento < hoje) {
+      vencido += valor
+    }
+  }
+
+  return {
+    previstoMes: arredondarValor(previstoMes),
+    recebidoMes: arredondarValor(recebidoMes),
+    vencido: arredondarValor(vencido),
+  }
+}
+
+export function calcularResumoFinanceiro(
+  parcelas: ParcelaFinanceira[],
+  opcoes: ResumoFinanceiroOpcoes
+): {
+  kpis: DashboardFinanceiroKpis
+  serieMensal: DashboardFinanceiroSerieItem[]
+  visaoGlobal: DashboardFinanceiroVisaoGlobal
+  vencidas: DashboardFinanceiroVencidaItem[]
+  proximosVencimentos: DashboardFinanceiroProximoItem[]
+} {
+  const { hoje, ano, mesReferencia, tipo } = opcoes
+  const ativas = parcelas.filter(
+    (parcela) => parcela.situacao !== 'cancelado' && parcela.situacao !== 'isento'
+  )
+  const filtradas = tipo === 'todas' ? ativas : ativas.filter((p) => p.tipo_cobranca === tipo)
+
+  let previstoMes = 0
+  let recebidoMes = 0
+  let emAberto = 0
+  let vencido = 0
+  let vencidoMes = 0
+
+  const previstosPorMes = Array<number>(12).fill(0)
+  const recebidosPorMes = Array<number>(12).fill(0)
+
+  for (const parcela of filtradas) {
+    const valor = Number(parcela.valor) || 0
+    const vencimento = textoDataISO(parcela.vencimento)
+    const pagoEm = parcela.pago_em ? textoDataISO(parcela.pago_em) : null
+    const venc = partesDataISO(vencimento)
+    const venceNoAno = venc.ano === ano && venc.mes >= 1 && venc.mes <= 12
+    const venceNoMesRef = venceNoAno && venc.mes === mesReferencia
+
+    if (parcela.situacao === 'pendente' || parcela.situacao === 'pago') {
+      if (venceNoMesRef) previstoMes += valor
+      if (venceNoAno) previstosPorMes[venc.mes - 1] += valor
+    }
+
+    if (parcela.situacao === 'pago' && pagoEm) {
+      const pag = partesDataISO(pagoEm)
+      if (pag.ano === ano && pag.mes >= 1 && pag.mes <= 12) {
+        recebidosPorMes[pag.mes - 1] += valor
+        if (pag.mes === mesReferencia) recebidoMes += valor
+      }
+    }
+
+    if (parcela.situacao === 'pendente') {
+      if (vencimento < hoje) {
+        vencido += valor
+        if (venceNoMesRef) vencidoMes += valor
+      } else {
+        emAberto += valor
+      }
+    }
+  }
+
+  const previstoMesFinal = arredondarValor(previstoMes)
+  const inadimplencia =
+    previstoMesFinal > 0
+      ? Math.min(100, Math.max(0, Math.round((vencidoMes / previstoMesFinal) * 1000) / 10))
+      : null
+
+  const serieMensal: DashboardFinanceiroSerieItem[] = previstosPorMes.map((prev, i) => {
+    const rec = recebidosPorMes[i]
+    const temPrevisto = prev > 0
+    const temRecebido = rec > 0
+    return {
+      mes: i + 1,
+      label: MESES_ABREVIADOS[i],
+      previsto: temPrevisto ? arredondarValor(prev) : null,
+      recebido: temRecebido ? arredondarValor(rec) : null,
+      temPrevisto,
+      temRecebido,
+    }
+  })
+
+  const linhaPorTipo = (t: TipoCobranca): DashboardFinanceiroVisaoLinha => {
+    const soma = somarLinha(
+      ativas.filter((p) => p.tipo_cobranca === t),
+      { hoje, ano, mesReferencia }
+    )
+    return {
+      tipo: t,
+      label: rotuloTipoCobranca(t),
+      previstoMes: soma.previstoMes,
+      recebidoMes: soma.recebidoMes,
+      vencido: soma.vencido,
+    }
+  }
+
+  const linhasVisao = [linhaPorTipo('curricular'), linhaPorTipo('aee_complementar')]
+  const visaoGlobal: DashboardFinanceiroVisaoGlobal = {
+    linhas: linhasVisao,
+    total: {
+      previstoMes: arredondarValor(
+        linhasVisao.reduce((soma, linha) => soma + linha.previstoMes, 0)
+      ),
+      recebidoMes: arredondarValor(
+        linhasVisao.reduce((soma, linha) => soma + linha.recebidoMes, 0)
+      ),
+      vencido: arredondarValor(
+        linhasVisao.reduce((soma, linha) => soma + linha.vencido, 0)
+      ),
+    },
+  }
+
+  const ordenarPorVencimento = (a: ParcelaFinanceira, b: ParcelaFinanceira) => {
+    const va = textoDataISO(a.vencimento)
+    const vb = textoDataISO(b.vencimento)
+    if (va !== vb) return va < vb ? -1 : 1
+    const na = (a.aluno_nome || '').localeCompare(b.aluno_nome || '', 'pt-BR')
+    if (na !== 0) return na
+    return a.id.localeCompare(b.id)
+  }
+
+  const vencidas: DashboardFinanceiroVencidaItem[] = filtradas
+    .filter((parcela) => {
+      if (parcela.situacao !== 'pendente') return false
+      const venc = textoDataISO(parcela.vencimento)
+      if (venc >= hoje) return false
+      const partes = partesDataISO(venc)
+      return partes.ano === ano && partes.mes === mesReferencia
+    })
+    .sort(ordenarPorVencimento)
+    .slice(0, 5)
+    .map((parcela) => ({
+      id: parcela.id,
+      aluno_nome: parcela.aluno_nome,
+      turma_nome: parcela.turma_nome,
+      tipo_cobranca: parcela.tipo_cobranca,
+      tipo_label: rotuloTipoCobranca(parcela.tipo_cobranca),
+      valor: arredondarValor(Number(parcela.valor) || 0),
+      vencimento: textoDataISO(parcela.vencimento),
+      dias_atraso: Math.max(1, diferencaDiasISO(parcela.vencimento, hoje)),
+    }))
+
+  const limiteProximos = somarDiasISO(hoje, 6)
+  const proximosVencimentos: DashboardFinanceiroProximoItem[] = filtradas
+    .filter((parcela) => {
+      if (parcela.situacao !== 'pendente') return false
+      const venc = textoDataISO(parcela.vencimento)
+      return venc >= hoje && venc <= limiteProximos
+    })
+    .sort(ordenarPorVencimento)
+    .map((parcela) => ({
+      id: parcela.id,
+      aluno_nome: parcela.aluno_nome,
+      turma_nome: parcela.turma_nome,
+      tipo_cobranca: parcela.tipo_cobranca,
+      tipo_label: rotuloTipoCobranca(parcela.tipo_cobranca),
+      valor: arredondarValor(Number(parcela.valor) || 0),
+      vencimento: textoDataISO(parcela.vencimento),
+    }))
+
+  return {
+    kpis: {
+      previstoMes: previstoMesFinal,
+      recebidoMes: arredondarValor(recebidoMes),
+      emAberto: arredondarValor(emAberto),
+      vencido: arredondarValor(vencido),
+      inadimplencia,
+    },
+    serieMensal,
+    visaoGlobal,
+    vencidas,
+    proximosVencimentos,
+  }
 }

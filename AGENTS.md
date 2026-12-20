@@ -441,6 +441,15 @@ Sistema de Gestão Escolar completo: turmas, quadro de aulas, indicadores de ava
   - **Verificado**: `npx tsc --noEmit` limpo, `npx eslint` sem achados novos nos arquivos novos/alterados (PessoaForm/people mantêm baseline pré-existente), `npx next build` verde (60 rotas, rota nova presente); QA do quickstart e migrations pendentes de ambiente
   - Notas: 2 migrations (a aplicar); 0 novas deps npm; 0 alterações no Censo
 
+- **Aba Financeiro do Dashboard (spec 054, implementada 2026-12-15)**:
+  - Spec/plan/research/data-model/contracts/quickstart/tasks em `specs/054-dashboard-financeiro/`
+  - **Aba e visualizações**: aba `Financeiro` (ordem 4) e 9 visualizações `financeiro.*` no registry `src/lib/dashboard-config.ts` — 5 KPIs (Previsto no mês, Recebido no mês, Em aberto, Vencido, Inadimplência), gráfico Previsto x Recebido por mês, card Visão global e por tipo, Vencidas em destaque e Próximos vencimentos; permissões `faturamento.visao-geral` (KPIs/gráfico/visão global) e `faturamento.cobrancas` (cards operacionais); aba/itens filtrados por permissão no Dashboard e no modal de Configuração; preferências em `dashboard_preferencias` (sem migration); `DashboardConfigDialog` oculta a aba Financeiro sem permissão; `DashboardKpiStrip` suporta 5 itens e valores formatados
+  - **Cálculo e action**: `src/lib/actions/dashboard-financeiro.ts` (`getDashboardFinanceiro`: valida pessoa/permissão/escopo, leitura paginada/chunked, ano ativo padrão sem seleção fictícia, retorno apenas dos blocos permitidos); regras puras compartilhadas em `src/lib/faturamento-calculo.ts` (`classificarTipoCobranca` pela categoria da turma — AEE/Complementar vs Curricular, `calcularResumoFinanceiro`, `filtrarParcelasCobrancas`, helpers de data local); Inadimplência = vencido do mês de referência ÷ previsto do mês (0–100%, "—" sem previsto); Vencidas restrita ao mês de referência; Próximos vencimentos = hoje até hoje+6 dias; canceladas/isentas fora de todos os cálculos; moeda BRL
+  - **Cobranças**: `listarCobrancas` ganhou filtro `tipo`, situação `a_vencer`, validação de permissão/escopo e classificação compartilhada; `cobrancas-client.tsx` ganhou Select Tipo de cobrança, opção "A vencer" e leitura de `situacao`/`tipo`/`ano`/`escola` via `useTabSearchParams`; botões "Ver todas" navegam para `/faturamento/cobrancas?...`
+  - **UI**: componentes em `src/components/dashboard/financeiro/` (`financeiro-tab`, `financeiro-filtros`, `financeiro-kpis`, `financeiro-previsto-recebido-chart`, `financeiro-visao-global-card`, `financeiro-vencidas-card`, `financeiro-proximos-card`) com tokens oficiais, tooltips, legenda, estados vazios/erro/carregamento e layout responsivo 360–1920 px
+  - **Verificado**: `npx tsc --noEmit` limpo, `npx eslint` sem achados novos nos arquivos novos/alterados (baseline pré-existente em `faturamento.ts`/`cobrancas-client.tsx`), `npx next build` verde (mesmas rotas), smoke das funções puras com asserts; QA visual/E2E do quickstart pendente de ambiente
+  - Notas: 0 migrations; 0 novas deps npm; 0 novos recursos de permissão
+
 ## Known Issues
 - All server actions use `'use server'` + `getSupabaseAdmin()` (service_role, bypass RLS)
 - `academico_anos_letivos` usa coluna `status` (string), NÃO `ativo` (boolean)
@@ -622,13 +631,24 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
 ## Commands
 - Build: `npx next build`
 - Dev: `npx next dev -p 3001`
+- **Responsável Financeiro do Aluno e Integração Asaas Sandbox (spec 055, implementada 2026-12-15)**:
+  - Spec + plan + research + data-model + contracts + quickstart + tasks em `specs/055-responsavel-financeiro-asaas/`
+  - **Responsável financeiro único**: `responsavel_alunos.responsavel_financeiro` (índice único parcial por aluno + RPC `definir_responsavel_financeiro`), backfill de `principal`; aba **Responsáveis** no cadastro do aluno (`aluno-responsaveis-fields.tsx`) e toggle na aba Vínculos do responsável; planos derivam o responsável exclusivamente desse vínculo; troca/remoção sincroniza planos ativos e enfileira cancelamento de cobranças pendentes enviadas.
+  - **Pendência acionável**: `getVisaoGeral` conta alunos distintos com matrícula ativa sem responsável financeiro ativo e abre `AlunosSemResponsavelDialog` (`?pendencia=sem-responsavel`); deep link `/gestao-usuarios/usuarios?edit=<alunoId>&aba=responsaveis&retorno=<url /faturamento...>` com botão "Voltar ao Faturamento" e reabertura do dialog; card `financeiro.pendencia-responsavel` registrado em `dashboard-config.ts` e exibido na aba Financeiro do Dashboard.
+  - **Integração Asaas (Modelo A, env global)**: `src/lib/asaas.ts` (config server-only `ASAAS_BASE_URL`/`ASAAS_API_KEY`/`ASAAS_WEBHOOK_TOKEN`, client `fetch` no `access_token`/`User-Agent`), `asaas-status.ts` (mapeamento puro), `asaas-integracao.ts` (cliente único por responsável em `faturamento_asaas_clientes`, lock condicional, outbox `faturamento_asaas_operacoes`, cobrança `billingType=UNDEFINED` + `invoiceUrl` Pix/boleto/cartão à vista, reconciliação por `externalReference`), actions `faturamento-asaas.ts` (envio em lote/individual, reprocessamento, eventos de webhook).
+  - **Webhook**: `POST /api/webhooks/asaas` valida `asaas-access-token`, persiste em `faturamento_asaas_eventos_webhook` (idempotente por `asaas_event_id`, reabre evento em `erro` na reentrega), processa via `after()` em `src/lib/asaas-webhook.ts`; pagamento confirmado/recebido marca `pago` com data, sem regredir; estorno/chargeback vira estado externo + pendência; `PAYMENT_DELETED` vira `DELETED`.
+  - **Sincronização local**: baixa manual, isenção, cancelamento, alteração de plano (valor/vencimento `PUT`, competência removida `DELETE`), exclusão de plano, saída do aluno e troca/remoção de responsável usam a outbox (`pendente/processando/concluida/erro`); UI de Cobranças/plano exibe badge, abrir/copiar fatura, enviar, reprocessar; dialog `?pendencia=sync-asaas` lista operações e eventos de webhook em erro; filtro `asaasSituacao=estorno_chargeback` em Cobranças.
+  - **Migrations (aplicar via SQL Editor)**: `supabase-migrations/patch_responsavel_financeiro.sql` e `supabase-migrations/asaas_integracao.sql`. `.env.example` documenta variáveis Asaas.
+  - **Verificado**: `npx tsc --noEmit` limpo + `npx next build` verde (rota `/api/webhooks/asaas` presente); eslint tem apenas achados basais de `any`/`set-state-in-effect` (projeto sem suíte automatizada); QA manual do quickstart §1–§7 no Sandbox (incl. túnel de webhook) e migrations pendentes de ambiente.
+  - Notas: 2 migrations (a aplicar); 0 novas deps npm; 0 novos recursos de permissão.
+
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/053-gestao-uniformes/plan.md
-Feature: Gestão de Uniformes - Aba no Cadastro do Aluno e Entrega de Uniformes
-Spec: specs/053-gestao-uniformes/spec.md
-Data model: specs/053-gestao-uniformes/data-model.md
-Quickstart: specs/053-gestao-uniformes/quickstart.md
-Contracts: specs/053-gestao-uniformes/contracts/
+Current plan: specs/055-responsavel-financeiro-asaas/plan.md
+Feature: Responsável Financeiro do Aluno e Integração de Cobranças com Asaas (Sandbox)
+Spec: specs/055-responsavel-financeiro-asaas/spec.md
+Data model: specs/055-responsavel-financeiro-asaas/data-model.md
+Quickstart: specs/055-responsavel-financeiro-asaas/quickstart.md
+Contracts: specs/055-responsavel-financeiro-asaas/contracts/
 <!-- SPECKIT END -->

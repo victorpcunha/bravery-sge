@@ -1,4 +1,4 @@
-export type DashboardTabId = 'visao-geral' | 'academico' | 'alertas'
+export type DashboardTabId = 'visao-geral' | 'academico' | 'alertas' | 'financeiro'
 
 export type DashboardPermission = {
   recurso: string
@@ -36,6 +36,16 @@ const TURMAS: DashboardPermission = {
 const DIARIO: DashboardPermission = {
   recurso: 'gestao-pedagogica.diario-classe',
   label: 'Diário de Classe',
+}
+
+const FATURAMENTO_VISAO_GERAL: DashboardPermission = {
+  recurso: 'faturamento.visao-geral',
+  label: 'Faturamento — Visão Geral',
+}
+
+const FATURAMENTO_COBRANCAS: DashboardPermission = {
+  recurso: 'faturamento.cobrancas',
+  label: 'Faturamento — Cobranças',
 }
 
 const VISAO_GERAL: DashboardVisualization[] = [
@@ -200,10 +210,121 @@ const ALERTAS: DashboardVisualization[] = [
   },
 ]
 
+const FINANCEIRO: DashboardVisualization[] = [
+  {
+    id: 'financeiro.previsto-mes',
+    tabId: 'financeiro',
+    label: 'Previsto no mês',
+    description: 'Valor que deveria ser recebido com vencimento no mês.',
+    type: 'kpi',
+    defaultActive: true,
+    permissions: [FATURAMENTO_VISAO_GERAL],
+    tooltip:
+      'Total que deveria ser recebido com vencimento neste mês, sem contar parcelas canceladas ou isentas.',
+  },
+  {
+    id: 'financeiro.recebido-mes',
+    tabId: 'financeiro',
+    label: 'Recebido no mês',
+    description: 'Valor efetivamente pago no mês pela data de pagamento.',
+    type: 'kpi',
+    defaultActive: true,
+    permissions: [FATURAMENTO_VISAO_GERAL],
+    tooltip:
+      'Total efetivamente pago neste mês, pela data em que o pagamento ocorreu. Baixas retroativas entram no mês do pagamento real.',
+  },
+  {
+    id: 'financeiro.em-aberto',
+    tabId: 'financeiro',
+    label: 'Em aberto',
+    description: 'Parcelas pendentes ainda não vencidas.',
+    type: 'kpi',
+    defaultActive: true,
+    permissions: [FATURAMENTO_VISAO_GERAL],
+    tooltip: 'Total pendente, com vencimento ainda por vir.',
+  },
+  {
+    id: 'financeiro.vencido',
+    tabId: 'financeiro',
+    label: 'Vencido',
+    description: 'Parcelas pendentes com vencimento já passado.',
+    type: 'kpi',
+    defaultActive: true,
+    permissions: [FATURAMENTO_VISAO_GERAL],
+    tooltip: 'Total pendente com vencimento já passado.',
+  },
+  {
+    id: 'financeiro.inadimplencia',
+    tabId: 'financeiro',
+    label: 'Inadimplência',
+    description: 'Percentual do previsto do mês que está vencido.',
+    type: 'kpi',
+    defaultActive: true,
+    permissions: [FATURAMENTO_VISAO_GERAL],
+    tooltip: 'Percentual do previsto do mês que está vencido e não foi pago.',
+  },
+  {
+    id: 'financeiro.grafico-mensal',
+    tabId: 'financeiro',
+    label: 'Previsto x Recebido por mês',
+    description: 'Comparação mensal do previsto com o efetivamente recebido.',
+    type: 'chart',
+    defaultActive: true,
+    permissions: [FATURAMENTO_VISAO_GERAL],
+    tooltip:
+      'Compara, mês a mês do ano letivo, o valor previsto por vencimento e o valor recebido pela data efetiva de pagamento. Parcelas canceladas ou isentas não entram.',
+  },
+  {
+    id: 'financeiro.visao-global',
+    tabId: 'financeiro',
+    label: 'Visão global e por tipo',
+    description: 'Composição da cobrança por tipo, sempre global.',
+    type: 'card',
+    defaultActive: true,
+    permissions: [FATURAMENTO_VISAO_GERAL],
+    tooltip:
+      'Composição da cobrança da escola por tipo (Curricular e AEE e Complementares) e Total, sempre considerando todos os tipos, independentemente do filtro. Parcelas canceladas ou isentas não entram.',
+  },
+  {
+    id: 'financeiro.pendencia-responsavel',
+    tabId: 'financeiro',
+    label: 'Alunos sem responsável financeiro',
+    description: 'Alunos com matrícula ativa sem responsável financeiro definido.',
+    type: 'card',
+    defaultActive: true,
+    permissions: [FATURAMENTO_VISAO_GERAL],
+    tooltip:
+      'Alunos com matrícula ativa no ano letivo selecionado que ainda não possuem responsável financeiro ativo. Use "Ver alunos" para abrir a lista e vincular responsáveis.',
+  },
+  {
+    id: 'financeiro.vencidas',
+    tabId: 'financeiro',
+    label: 'Vencidas em destaque',
+    description: 'Até 5 parcelas vencidas com maior atraso no mês de referência.',
+    type: 'card',
+    defaultActive: true,
+    permissions: [FATURAMENTO_COBRANCAS],
+    tooltip:
+      'Até 5 parcelas vencidas com vencimento no mês de referência, ordenadas pelo maior tempo de atraso. Use "Ver todas" para abrir Cobranças filtradas.',
+  },
+  {
+    id: 'financeiro.proximos-vencimentos',
+    tabId: 'financeiro',
+    label: 'Próximos vencimentos',
+    description: 'Parcelas pendentes com vencimento nos próximos 7 dias.',
+    type: 'card',
+    defaultActive: true,
+    permissions: [FATURAMENTO_COBRANCAS],
+    tooltip:
+      'Parcelas pendentes com vencimento entre hoje e os próximos 6 dias (7 datas, incluindo hoje), ordenadas pela data de vencimento.',
+  },
+]
+
 export const DASHBOARD_TABS: DashboardTabDefinition[] = [
   { id: 'visao-geral', label: 'Visão Geral', order: 1, visualizations: VISAO_GERAL },
   { id: 'academico', label: 'Acadêmico', order: 2, visualizations: ACADEMICO },
   { id: 'alertas', label: 'Alertas', order: 3, visualizations: ALERTAS },
+  { id: 'financeiro', label: 'Financeiro', order: 4, visualizations: FINANCEIRO },
 ]
 
 export const DASHBOARD_VISUALIZATIONS: DashboardVisualization[] = DASHBOARD_TABS.flatMap(

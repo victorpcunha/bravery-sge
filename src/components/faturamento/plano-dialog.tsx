@@ -8,15 +8,20 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { StatusBadge } from '@/components/feedback/status-badge'
-import { MensalidadeBadge } from '@/components/faturamento/situacao-badge'
+import { MensalidadeBadge, SincronizacaoAsaasBadge } from '@/components/faturamento/situacao-badge'
 import {
   getPlanoPorMatricula,
   criarPlanoIndividual,
   atualizarPlano,
   baixarMensalidades,
-  getResponsaveisDaMatricula,
+  getResponsavelFinanceiroDaMatricula,
   type PlanoDetalhado,
+  type ResponsavelFinanceiroAluno,
 } from '@/lib/actions/faturamento'
+import {
+  enviarCobrancaMensalidadeAsaas,
+  reprocessarSincronizacaoAsaas,
+} from '@/lib/actions/faturamento-asaas'
 import {
   derivarSituacaoMensalidade,
   formatarCompetencia,
@@ -24,6 +29,7 @@ import {
   hojeISO,
   MESES_PT,
 } from '@/lib/faturamento-calculo'
+import { Copy, ExternalLink, Loader2, RefreshCw, Send } from 'lucide-react'
 import { toast } from 'sonner'
 
 function dataBR(iso: string) {
@@ -55,24 +61,27 @@ export function PlanoDialog({
   const [dia, setDia] = useState('10')
   const [mesIni, setMesIni] = useState('1')
   const [mesFim, setMesFim] = useState('12')
-  const [respId, setRespId] = useState('__none__')
   const [erroValor, setErroValor] = useState('')
-  const [responsaveis, setResponsaveis] = useState<{ id: string; nome_completo: string; principal: boolean }[]>([])
+  const [responsavelFinanceiro, setResponsavelFinanceiro] = useState<ResponsavelFinanceiroAluno | null>(null)
   const [saving, setSaving] = useState(false)
+  const [enviandoId, setEnviandoId] = useState<string | null>(null)
+  const [reprocessandoId, setReprocessandoId] = useState<string | null>(null)
 
   const load = async () => {
     setLoading(true)
     try {
-      const p = await getPlanoPorMatricula(matriculaId)
+      const [p, resp] = await Promise.all([
+        getPlanoPorMatricula(matriculaId),
+        getResponsavelFinanceiroDaMatricula(matriculaId),
+      ])
       setPlano(p)
+      setResponsavelFinanceiro(resp)
       if (p) {
         setValor(String(p.valor_mensalidade))
         setDia(String(p.dia_vencimento))
         setMesIni(String(p.mes_inicial))
         setMesFim(String(p.mes_final))
-        setRespId(p.responsavel_id || '__none__')
       }
-      setResponsaveis(await getResponsaveisDaMatricula(matriculaId))
     } catch { toast.error('Erro ao carregar plano') }
     finally { setLoading(false); setEditando(false) }
   }
@@ -100,7 +109,6 @@ export function PlanoDialog({
         dia_vencimento: Number(dia),
         mes_inicial: Number(mesIni),
         mes_final: Number(mesFim),
-        responsavel_id: respId !== '__none__' ? respId : null,
       }
       if (plano) {
         await atualizarPlano(plano.id, payload, pessoaId)
@@ -129,6 +137,52 @@ export function PlanoDialog({
       if (r.baixadas > 0) { toast.success('Mensalidade baixada'); onDone(); load() }
       else toast.error(r.ignoradas[0]?.motivo || 'Não foi possível baixar')
     } catch (e: any) { toast.error(e.message || 'Erro ao baixar') }
+  }
+
+  const copiarLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url)
+      toast.success('Link da fatura copiado')
+    } catch {
+      toast.error('Não foi possível copiar o link')
+    }
+  }
+
+  const handleEnviar = async (mensalidadeId: string) => {
+    setEnviandoId(mensalidadeId)
+    try {
+      const r = await enviarCobrancaMensalidadeAsaas(mensalidadeId, pessoaId)
+      if (r.ok) {
+        toast.success('Mensalidade enviada ao Asaas')
+        onDone()
+        await load()
+      } else {
+        toast.error(r.motivo || 'Falha ao enviar ao Asaas')
+        await load()
+      }
+    } catch (e: any) {
+      toast.error(e?.message || 'Erro ao enviar ao Asaas')
+    } finally {
+      setEnviandoId(null)
+    }
+  }
+
+  const handleReprocessar = async (mensalidadeId: string) => {
+    setReprocessandoId(mensalidadeId)
+    try {
+      const r = await reprocessarSincronizacaoAsaas({ mensalidadeId }, pessoaId)
+      if (r.ok) {
+        toast.success('Sincronização reprocessada com sucesso')
+        onDone()
+        await load()
+      } else {
+        toast.error(r.motivo || 'Não foi possível reprocessar a sincronização')
+      }
+    } catch (e: any) {
+      toast.error(e?.message || 'Erro ao reprocessar sincronização')
+    } finally {
+      setReprocessandoId(null)
+    }
   }
 
   const hoje = hojeISO()
@@ -160,10 +214,24 @@ export function PlanoDialog({
                     {plano?.situacao === 'encerrado' && (
                       <StatusBadge status="muted">Plano encerrado</StatusBadge>
                     )}
-                    {!plano?.responsavel_id && plano && (
-                      <StatusBadge status="destructive">Sem responsável financeiro</StatusBadge>
+                    {(!responsavelFinanceiro || !responsavelFinanceiro.ativo || (!plano?.responsavel_id && plano)) && (
+                      <StatusBadge status="destructive">Sem responsável financeiro ativo</StatusBadge>
                     )}
                   </div>
+
+                  <p className="text-[13px] text-muted-foreground">
+                    Responsável financeiro do aluno:{' '}
+                    <strong className="text-foreground">
+                      {responsavelFinanceiro?.nome_completo || '—'}
+                    </strong>
+                    {responsavelFinanceiro && !responsavelFinanceiro.ativo ? ' (inativo)' : ''}
+                    {' '}· definido no cadastro do aluno (aba Responsáveis)
+                  </p>
+                  {!responsavelFinanceiro && (
+                    <p role="alert" className="text-[13px] text-destructive">
+                      Defina o responsável financeiro do aluno na aba Responsáveis do cadastro de usuários antes de criar ou enviar cobranças.
+                    </p>
+                  )}
 
                   {!editando && plano ? (
                     <div className="flex flex-wrap items-end gap-4">
@@ -172,7 +240,7 @@ export function PlanoDialog({
                         <p className="text-muted-foreground text-[13px]">
                           {MESES_PT[plano.mes_inicial - 1]}–{MESES_PT[plano.mes_final - 1]} · {plano.qtd_mensalidades} mensalidade(s) · {plano.turma_nome}
                         </p>
-                        <p className="text-muted-foreground text-[13px]">Responsável: {plano.responsavel_nome || '—'}</p>
+                        <p className="text-muted-foreground text-[13px]">Responsável: {responsavelFinanceiro?.nome_completo || plano.responsavel_nome || '—'}</p>
                       </div>
                       <Button size="sm" variant="outline" onClick={() => setEditando(true)}>Ajustar</Button>
                     </div>
@@ -194,16 +262,6 @@ export function PlanoDialog({
                       <div className="space-y-1.5">
                         <Label className="text-[14px] font-medium">Vencimento *</Label>
                         <Input type="number" min="1" max="31" value={dia} onChange={e => setDia(e.target.value)} aria-required="true" />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label className="text-[14px] font-medium">Responsável</Label>
-                        <Select value={respId} onValueChange={setRespId}>
-                          <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="__none__">Sem responsável</SelectItem>
-                            {responsaveis.map(r => <SelectItem key={r.id} value={r.id}>{r.nome_completo}{r.principal ? ' (principal)' : ''}</SelectItem>)}
-                          </SelectContent>
-                        </Select>
                       </div>
                       <div className="space-y-1.5">
                         <Label className="text-[14px] font-medium">Mês inicial</Label>
@@ -241,6 +299,7 @@ export function PlanoDialog({
                         <TableHead>Vencimento</TableHead>
                         <TableHead className="text-right">Valor</TableHead>
                         <TableHead>Situação</TableHead>
+                        <TableHead>Asaas</TableHead>
                         <TableHead className="text-right">Ação</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -253,14 +312,74 @@ export function PlanoDialog({
                             <TableCell className="tabular-nums font-mono">{dataBR(m.vencimento)}</TableCell>
                             <TableCell className="text-right tabular-nums">{formatarMoeda(m.valor)}</TableCell>
                             <TableCell><MensalidadeBadge situacao={derivada} /></TableCell>
-                            <TableCell className="text-right">
-                              {m.situacao === 'pendente' ? (
-                                <Button size="sm" variant="outline" onClick={() => handleBaixar(m.id)}>Baixar</Button>
-                              ) : (
-                                <span className="text-[13px] text-muted-foreground">
-                                  {m.pago_em ? `${dataBR(m.pago_em)}${m.forma_baixa ? ` · ${m.forma_baixa}` : ''}` : '—'}
-                                </span>
-                              )}
+                            <TableCell>
+                              <div className="flex flex-col items-start gap-1">
+                                <SincronizacaoAsaasBadge sincronizacao={m.sincronizacao} />
+                                {m.sincronizacao.erro && (
+                                  <span className="text-[12px] text-destructive">{m.sincronizacao.erro}</span>
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                {m.sincronizacao.invoice_url && (
+                                  <>
+                                    <Button asChild size="sm" variant="outline" className="h-8">
+                                      <a href={m.sincronizacao.invoice_url} target="_blank" rel="noopener noreferrer">
+                                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                                        Abrir fatura
+                                      </a>
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="icon-sm"
+                                      variant="ghost"
+                                      onClick={() => void copiarLink(m.sincronizacao.invoice_url!)}
+                                      aria-label="Copiar link da fatura"
+                                      title="Copiar link da fatura"
+                                    >
+                                      <Copy className="h-4 w-4" aria-hidden="true" />
+                                    </Button>
+                                  </>
+                                )}
+                                {m.situacao === 'pendente' && m.sincronizacao.estado === 'nao_enviada' && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-8"
+                                    disabled={enviandoId === m.id}
+                                    onClick={() => void handleEnviar(m.id)}
+                                  >
+                                    {enviandoId === m.id
+                                      ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                                      : <Send className="h-3.5 w-3.5" aria-hidden="true" />}
+                                    Enviar ao Asaas
+                                  </Button>
+                                )}
+                                {(m.sincronizacao.estado === 'erro_sincronizacao' || m.sincronizacao.acao_pendente) && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-8"
+                                    disabled={reprocessandoId === m.id}
+                                    onClick={() => void handleReprocessar(m.id)}
+                                  >
+                                    {reprocessandoId === m.id
+                                      ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                                      : <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
+                                    Reprocessar
+                                  </Button>
+                                )}
+                                {m.situacao === 'pendente' ? (
+                                  <Button size="sm" variant="outline" className="h-8" onClick={() => handleBaixar(m.id)}>Baixar</Button>
+                                ) : (
+                                  <span className="text-[13px] text-muted-foreground">
+                                    {m.pago_em ? `${dataBR(m.pago_em)}${m.forma_baixa ? ` · ${m.forma_baixa}` : ''}` : '—'}
+                                  </span>
+                                )}
+                              </div>
                             </TableCell>
                           </TableRow>
                         )
