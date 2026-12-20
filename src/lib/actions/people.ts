@@ -9,6 +9,7 @@ import {
 } from '@/lib/uniformes'
 import {
   aplicarSincronizacaoResponsavelFinanceiro,
+  cancelarCobrancasAsaasPendentes,
   carregarDadosSyncResponsavelFinanceiro,
   sincronizarResponsavelFinanceiroDoAluno,
 } from '@/lib/faturamento-responsavel-sync'
@@ -802,12 +803,12 @@ export async function vincularResponsavel(
   return dataFinal
 }
 
-export async function definirResponsavelFinanceiro(
+async function definirResponsavelFinanceiroFallback(
   alunoId: string,
   responsavelId: string,
   pessoaId?: string | null
 ): Promise<void> {
-  // Em uma única rodada, carrega os vínculos (com dados do aluno) e os planos/mensalidades do aluno.
+  // Caminho compatível enquanto a migration da RPC completa ainda não foi aplicada.
   const [{ data: links }, dadosSync] = await Promise.all([
     supabase
       .from('responsavel_alunos')
@@ -838,7 +839,6 @@ export async function definirResponsavelFinanceiro(
     pessoaId || null
   )
 
-  // A RPC apenas altera a flag; o registro anterior + flag já reflete o novo snapshot.
   const novo = { ...anterior, responsavel_financeiro: true }
   await Promise.all([
     sync.auditar(),
@@ -858,6 +858,57 @@ export async function definirResponsavelFinanceiro(
       novo as unknown as Record<string, unknown>
     ),
   ])
+}
+
+export async function definirResponsavelFinanceiro(
+  alunoId: string,
+  responsavelId: string,
+  pessoaId?: string | null
+): Promise<void> {
+  if (pessoaId) {
+    const { data: aluno } = await supabase
+      .from('people')
+      .select('school_id')
+      .eq('id', alunoId)
+      .maybeSingle()
+    await validarPermissaoVinculo(pessoaId, 'editar', aluno?.school_id)
+  }
+
+  // Caminho rápido: uma única chamada ao banco (vínculo + planos + auditorias).
+  const { data: resultado, error: erroRpc } = await supabase.rpc('definir_responsavel_financeiro_completo', {
+    p_aluno_id: alunoId,
+    p_responsavel_id: responsavelId,
+    p_pessoa_id: pessoaId || null,
+  })
+
+  if (!erroRpc) {
+    const resposta = (resultado || {}) as {
+      aluno_nome?: string | null
+      cobrancas_asaas_pendentes?: any[]
+    }
+    const pendentes = Array.isArray(resposta.cobrancas_asaas_pendentes)
+      ? resposta.cobrancas_asaas_pendentes
+      : []
+    if (pendentes.length > 0) {
+      await cancelarCobrancasAsaasPendentes(
+        pendentes,
+        'troca_responsavel_financeiro',
+        pessoaId || null,
+        resposta.aluno_nome ?? null
+      )
+    }
+    return
+  }
+
+  const mensagem = erroRpc.message || ''
+  const funcaoAusente =
+    (erroRpc as { code?: string }).code === 'PGRST202' ||
+    /could not find the function|function .* does not exist|schema cache/i.test(mensagem)
+  if (!funcaoAusente) {
+    throw new Error(mensagem || 'Não foi possível definir o responsável financeiro')
+  }
+
+  await definirResponsavelFinanceiroFallback(alunoId, responsavelId, pessoaId)
 }
 
 export async function desvincularResponsavel(responsavelId: string, alunoId: string, pessoaId?: string | null) {

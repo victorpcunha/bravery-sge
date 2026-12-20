@@ -18,6 +18,56 @@ export type SincronizacaoResponsavelFinanceiro = {
   auditar: () => Promise<void>
 }
 
+export type CobrancaAsaasPendente = {
+  id: string
+  plano_id: string
+  school_id?: string | null
+  asaas_payment_id?: string | null
+  asaas_status?: string | null
+  asaas_ambiente?: string | null
+}
+
+export async function cancelarCobrancasAsaasPendentes(
+  pendentes: CobrancaAsaasPendente[],
+  motivo: 'troca_responsavel_financeiro' | 'remocao_responsavel_financeiro',
+  pessoaId?: string | null,
+  alunoNome?: string | null
+): Promise<void> {
+  for (const m of pendentes) {
+    if (!m.asaas_payment_id || !m.plano_id || !m.school_id) continue
+    if (!statusPermiteAtualizarOuCancelar(m.asaas_status)) continue
+    let ambiente: 'sandbox' | 'producao' = m.asaas_ambiente === 'producao' ? 'producao' : 'sandbox'
+    if (!m.asaas_ambiente) {
+      try {
+        ambiente = obterConfigAsaas(m.school_id).ambiente
+      } catch {
+        continue
+      }
+    }
+    try {
+      const operacao = await enfileirarOperacaoAsaas({
+        schoolId: m.school_id,
+        mensalidadeId: m.id,
+        planoId: m.plano_id,
+        ambiente,
+        acao: 'cancelar',
+        payload: {
+          mensalidade_id: m.id,
+          plano_id: m.plano_id,
+          asaas_payment_id: m.asaas_payment_id,
+          aluno_nome: alunoNome || null,
+          motivo,
+        },
+      })
+      if (operacao.situacao !== 'concluida') {
+        await executarOperacaoAsaas(operacao, pessoaId || null)
+      }
+    } catch {
+      // Falha ao enfileirar/executar é registrada como erro de sincronização quando possível.
+    }
+  }
+}
+
 /**
  * Carrega em uma única consulta (com joins embutidos) as matrículas ativas do aluno,
  * seus planos ativos e as mensalidades de cada plano.
@@ -136,7 +186,7 @@ export async function aplicarSincronizacaoResponsavelFinanceiro(
   }
 
   // Cancela cobranças externas pendentes para reenvio ao novo responsável (ou bloqueio quando removido).
-  const mensalidadesPendentes: any[] = []
+  const mensalidadesPendentes: CobrancaAsaasPendente[] = []
   for (const plano of planos) {
     const lista = Array.isArray(plano.mensalidades)
       ? plano.mensalidades
@@ -145,46 +195,23 @@ export async function aplicarSincronizacaoResponsavelFinanceiro(
         : []
     for (const m of lista) {
       if (!m || m.situacao !== 'pendente' || !m.asaas_payment_id) continue
-      mensalidadesPendentes.push({ ...m, plano_id: m.plano_id || plano.id })
+      mensalidadesPendentes.push({
+        id: m.id,
+        plano_id: m.plano_id || plano.id,
+        school_id: plano.school_id || null,
+        asaas_payment_id: m.asaas_payment_id,
+        asaas_status: m.asaas_status || null,
+        asaas_ambiente: m.asaas_ambiente || null,
+      })
     }
   }
 
-  for (const m of mensalidadesPendentes) {
-    if (!statusPermiteAtualizarOuCancelar(m.asaas_status)) continue
-    const plano = planos.find((p) => p.id === m.plano_id)
-    if (!plano) continue
-    let ambiente: 'sandbox' | 'producao' = m.asaas_ambiente === 'producao' ? 'producao' : 'sandbox'
-    if (!m.asaas_ambiente) {
-      try {
-        ambiente = obterConfigAsaas(plano.school_id).ambiente
-      } catch {
-        continue
-      }
-    }
-    try {
-      const operacao = await enfileirarOperacaoAsaas({
-        schoolId: plano.school_id,
-        mensalidadeId: m.id,
-        planoId: plano.id,
-        ambiente,
-        acao: 'cancelar',
-        payload: {
-          mensalidade_id: m.id,
-          plano_id: plano.id,
-          asaas_payment_id: m.asaas_payment_id,
-          aluno_nome: alunoNome || null,
-          motivo: novoResponsavelId
-            ? 'troca_responsavel_financeiro'
-            : 'remocao_responsavel_financeiro',
-        },
-      })
-      if (operacao.situacao !== 'concluida') {
-        await executarOperacaoAsaas(operacao, pessoaId || null)
-      }
-    } catch {
-      // Falha ao enfileirar/executar é registrada como erro de sincronização quando possível.
-    }
-  }
+  await cancelarCobrancasAsaasPendentes(
+    mensalidadesPendentes,
+    novoResponsavelId ? 'troca_responsavel_financeiro' : 'remocao_responsavel_financeiro',
+    pessoaId || null,
+    alunoNome || null
+  )
 
   return {
     auditar: async () => {
