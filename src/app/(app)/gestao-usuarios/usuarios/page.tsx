@@ -88,6 +88,7 @@ export default function UsuariosPage() {
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null)
   const [currentPage, setCurrentPage] = useState(1)
   const editUrlProcessed = useRef(false)
+  const kpisBaseCarregadosRef = useRef(false)
 
   const effectiveSchoolId = isSuperAdmin ? selectedSchoolId : schoolId
 
@@ -163,7 +164,26 @@ export default function UsuariosPage() {
     }
   }, [effectiveSchoolId])
 
-  useEffect(() => { loadKpis() }, [loadKpis])
+  useEffect(() => {
+    kpisBaseCarregadosRef.current = false
+  }, [effectiveSchoolId])
+
+  // Sem filtros, a própria listagem já contém todos os registros: reaproveita os dados
+  // e evita uma segunda chamada idêntica de getPeople só para os KPIs.
+  useEffect(() => {
+    if (!effectiveSchoolId) return
+    if (!filtrosAtivos) {
+      if (hasLoadedOnce) {
+        setBasePessoas(pessoas)
+        kpisBaseCarregadosRef.current = true
+      }
+      return
+    }
+    if (!kpisBaseCarregadosRef.current) {
+      kpisBaseCarregadosRef.current = true
+      void loadKpis()
+    }
+  }, [effectiveSchoolId, filtrosAtivos, hasLoadedOnce, pessoas, loadKpis])
 
   const kpis = useMemo(() => {
     const ativos = basePessoas.filter(p => p.ativo)
@@ -184,7 +204,7 @@ export default function UsuariosPage() {
       toast.success('Usuário excluído permanentemente')
       setDeleteTarget(null)
       void recarregar()
-      loadKpis()
+      if (filtrosAtivos) void loadKpis()
     } catch {
       toast.error('Erro ao excluir usuário')
     } finally {
@@ -198,7 +218,7 @@ export default function UsuariosPage() {
       await inativarPessoa(id, pessoaId)
       toast.success('Usuário inativado')
       void recarregar()
-      loadKpis()
+      if (filtrosAtivos) void loadKpis()
     } catch {
       toast.error('Erro ao inativar usuário')
     } finally {
@@ -212,7 +232,7 @@ export default function UsuariosPage() {
       await reativarPessoa(id, pessoaId)
       toast.success('Usuário reativado')
       void recarregar()
-      loadKpis()
+      if (filtrosAtivos) void loadKpis()
     } catch {
       toast.error('Erro ao reativar usuário')
     } finally {
@@ -261,7 +281,7 @@ export default function UsuariosPage() {
     setModalOpen(false)
     setEditPerson(null)
     void recarregar()
-    loadKpis()
+    if (filtrosAtivos) void loadKpis()
   }
 
   if (authLoading) {

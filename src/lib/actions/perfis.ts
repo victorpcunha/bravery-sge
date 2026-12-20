@@ -481,13 +481,14 @@ export async function validarPermissaoEstrita(
   pessoaId: string,
   recursoCodigo: string,
   acao: 'visualizar' | 'criar' | 'editar' | 'excluir'
-) {  if (!pessoaId) {
+) {
+  if (!pessoaId) {
     return
   }
 
   const { data: pessoa } = await supabase
     .from('people')
-    .select('is_super_admin')
+    .select('is_super_admin, school_id')
     .eq('id', pessoaId)
     .maybeSingle()
 
@@ -505,7 +506,27 @@ export async function validarPermissaoEstrita(
     throw new Error('Acesso negado: permissão insuficiente')
   }
 
-  await validarPermissaoServer(pessoaId, recursoCodigo, acao)
+  const { data: recurso } = await supabase
+    .from('recursos')
+    .select('id')
+    .eq('codigo', recursoCodigo)
+    .single()
+
+  if (!recurso) {
+    throw new Error('Acesso negado: permissão insuficiente')
+  }
+
+  const { data: permissoes } = await supabase
+    .from('perfis_permissoes')
+    .select(acao)
+    .in('perfil_id', perfilIds)
+    .eq('recurso_id', recurso.id)
+    .eq('school_id', pessoa.school_id)
+
+  const permitido = !!permissoes && permissoes.some(p => (p as unknown as Record<string, boolean>)[acao] === true)
+  if (!permitido) {
+    throw new Error('Acesso negado: permissão insuficiente')
+  }
 }
 
 /**

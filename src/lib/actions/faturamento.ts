@@ -364,18 +364,21 @@ async function carregarResponsaveisPrincipais(alunoIds: string[]): Promise<Recor
 export async function sincronizarResponsavelFinanceiroDoAluno(
   alunoId: string,
   novoResponsavelId: string | null,
-  pessoaId?: string | null
+  pessoaId?: string | null,
+  nomeAluno?: string | null
 ) {
-  const { data: aluno } = await supabase
-    .from('people')
-    .select('nome_completo')
-    .eq('id', alunoId)
-    .maybeSingle()
+  const alunoPromise = nomeAluno !== undefined
+    ? Promise.resolve({ data: { nome_completo: nomeAluno }, error: null })
+    : supabase
+        .from('people')
+        .select('nome_completo')
+        .eq('id', alunoId)
+        .maybeSingle()
 
-  const { data: matriculas } = await supabase
-    .from('academico_matriculas')
-    .select('id')
-    .eq('aluno_id', alunoId)
+  const [{ data: aluno }, { data: matriculas }] = await Promise.all([
+    alunoPromise,
+    supabase.from('academico_matriculas').select('id').eq('aluno_id', alunoId),
+  ])
   const matriculaIds = ((matriculas || []) as Array<{ id: string }>).map((m) => m.id)
   if (matriculaIds.length === 0) return
 
@@ -395,27 +398,60 @@ export async function sincronizarResponsavelFinanceiroDoAluno(
     .eq('situacao', 'pendente')
     .not('asaas_payment_id', 'is', null)
 
-  for (const plano of listaPlanos) {
-    if ((plano.responsavel_id || null) === (novoResponsavelId || null)) continue
-    const anterior = { ...plano }
-    const { data: atualizado, error } = await supabase
+  const planosParaAtualizar = listaPlanos.filter(
+    (p) => (p.responsavel_id || null) !== (novoResponsavelId || null)
+  )
+  if (planosParaAtualizar.length > 0) {
+    const { data: atualizados, error: erroAtualizacao } = await supabase
       .from('faturamento_planos')
       .update({ responsavel_id: novoResponsavelId || null })
-      .eq('id', plano.id)
+      .in('id', planosParaAtualizar.map((p) => p.id))
       .select('*')
-      .single()
-    if (error || !atualizado) continue
-    await auditarFaturamento(
-      'editar',
-      'faturamento_planos',
-      plano.id,
-      pessoaId,
-      plano.school_id,
-      aluno?.nome_completo || null,
-      anterior,
-      atualizado
-    )
-    plano.responsavel_id = novoResponsavelId || null
+
+    if (!erroAtualizacao && atualizados) {
+      const atualizadosPorId = new Map<string, any>(
+        (atualizados as any[]).map((row) => [String(row.id), row])
+      )
+      await Promise.all(planosParaAtualizar.map(async (plano) => {
+        const atualizado = atualizadosPorId.get(String(plano.id))
+        const anterior = { ...plano }
+        plano.responsavel_id = novoResponsavelId || null
+        if (!atualizado) return
+        await auditarFaturamento(
+          'editar',
+          'faturamento_planos',
+          plano.id,
+          pessoaId,
+          plano.school_id,
+          aluno?.nome_completo || null,
+          anterior,
+          atualizado
+        )
+      }))
+    } else {
+      // Fallback individual para preservar atualizações já possíveis se o lote falhar.
+      for (const plano of planosParaAtualizar) {
+        const anterior = { ...plano }
+        const { data: atualizado, error } = await supabase
+          .from('faturamento_planos')
+          .update({ responsavel_id: novoResponsavelId || null })
+          .eq('id', plano.id)
+          .select('*')
+          .single()
+        if (error || !atualizado) continue
+        await auditarFaturamento(
+          'editar',
+          'faturamento_planos',
+          plano.id,
+          pessoaId,
+          plano.school_id,
+          aluno?.nome_completo || null,
+          anterior,
+          atualizado
+        )
+        plano.responsavel_id = novoResponsavelId || null
+      }
+    }
   }
 
   // Cancela cobranças externas pendentes para reenvio ao novo responsável (ou bloqueio quando removido)
@@ -753,14 +789,31 @@ async function carregarAlunosSemResponsavelFinanceiroBase(
   if (mats.length === 0) return []
 
   const alunoIds = [...new Set(mats.map((m) => String(m.aluno_id)))]
+  const matriculaIdsBase = [...new Set(mats.map((m) => String(m.id)))]
+
+  // Responsáveis e planos são independentes: consulta os dois em paralelo.
+  const [lotesVinculos, lotesPlanos] = await Promise.all([
+    Promise.all(chunksCobrancas(alunoIds, 200).map(async (lote) => {
+      const { data } = await supabase
+        .from('responsavel_alunos')
+        .select('aluno_id, responsavel_financeiro, responsavel:responsavel_id(ativo)')
+        .in('aluno_id', lote)
+        .eq('responsavel_financeiro', true)
+      return (data || []) as any[]
+    })),
+    Promise.all(chunksCobrancas(matriculaIdsBase, 200).map(async (lote) => {
+      const { data } = await supabase
+        .from('faturamento_planos')
+        .select('id, matricula_id, valor_mensalidade, mes_inicial, mes_final')
+        .in('matricula_id', lote)
+        .eq('situacao', 'ativo')
+      return (data || []) as any[]
+    })),
+  ])
+
   const resolvidos = new Set<string>()
-  for (const lote of chunksCobrancas(alunoIds, 200)) {
-    const { data: vinculos } = await supabase
-      .from('responsavel_alunos')
-      .select('aluno_id, responsavel_financeiro, responsavel:responsavel_id(ativo)')
-      .in('aluno_id', lote)
-      .eq('responsavel_financeiro', true)
-    for (const v of ((vinculos || []) as any[])) {
+  for (const vinculos of lotesVinculos) {
+    for (const v of vinculos) {
       if (v.responsavel?.ativo === false) continue
       resolvidos.add(String(v.aluno_id))
     }
@@ -769,18 +822,14 @@ async function carregarAlunosSemResponsavelFinanceiroBase(
   const pendentesMats = mats.filter((m) => !resolvidos.has(String(m.aluno_id)))
   if (pendentesMats.length === 0) return []
 
-  const matriculaIds = [...new Set(pendentesMats.map((m) => String(m.id)))]
+  const matriculaIdsPendentes = new Set(pendentesMats.map((m) => String(m.id)))
   const planoPorMatricula = new Map<
     string,
     { plano_id: string; valor_mensalidade: number; mes_inicial: number; mes_final: number }
   >()
-  for (const lote of chunksCobrancas(matriculaIds, 200)) {
-    const { data: planos } = await supabase
-      .from('faturamento_planos')
-      .select('id, matricula_id, valor_mensalidade, mes_inicial, mes_final')
-      .in('matricula_id', lote)
-      .eq('situacao', 'ativo')
-    for (const p of ((planos || []) as any[])) {
+  for (const planos of lotesPlanos) {
+    for (const p of planos) {
+      if (!matriculaIdsPendentes.has(String(p.matricula_id))) continue
       if (!planoPorMatricula.has(p.matricula_id)) {
         planoPorMatricula.set(p.matricula_id, {
           plano_id: p.id,
@@ -832,9 +881,11 @@ export async function listarAlunosSemResponsavelFinanceiro(
   if (!pessoaId) throw new Error('Usuário não identificado')
 
   const { validarEscolaDaPessoa, validarPermissao } = await import('./perfis')
-  await validarEscolaDaPessoa(pessoaId, schoolId)
-  const podeVisaoGeral = await validarPermissao(pessoaId, 'faturamento.visao-geral', 'visualizar')
-  const podeCobrancas = await validarPermissao(pessoaId, 'faturamento.cobrancas', 'visualizar')
+  const [, podeVisaoGeral, podeCobrancas] = await Promise.all([
+    validarEscolaDaPessoa(pessoaId, schoolId),
+    validarPermissao(pessoaId, 'faturamento.visao-geral', 'visualizar'),
+    validarPermissao(pessoaId, 'faturamento.cobrancas', 'visualizar'),
+  ])
   if (!podeVisaoGeral && !podeCobrancas) {
     throw new Error('Acesso negado: permissão insuficiente')
   }
@@ -858,18 +909,13 @@ export async function getVisaoGeral(
   if (!schoolId) throw new Error('Selecione uma unidade escolar')
   if (!filtros.anoLetivoId) throw new Error('Selecione o ano letivo')
 
-  let planosQuery = supabase
-    .from('faturamento_planos')
-    .select('id, matricula_id, responsavel_id')
-    .eq('school_id', schoolId)
-    .eq('ano_letivo_id', filtros.anoLetivoId)
-
+  let idsTurma: string[] | null = null
   if (filtros.turmaId) {
     const { data: mats } = await supabase
       .from('academico_matriculas')
       .select('id')
       .eq('turma_id', filtros.turmaId)
-    const idsTurma = ((mats || []) as any[]).map(m => m.id)
+    idsTurma = ((mats || []) as any[]).map(m => m.id)
     // Turma sem matrículas: nenhum plano pode corresponder
     if (idsTurma.length === 0) {
       const configsVazias = await getConfiguracoes(schoolId, filtros.anoLetivoId)
@@ -880,58 +926,91 @@ export async function getVisaoGeral(
           : [],
       }
     }
-    planosQuery = planosQuery.in('matricula_id', idsTurma)
   }
 
-  const { data: planos, error: erroPlanos } = await planosQuery
-  if (erroPlanos) throw new Error('Não foi possível carregar a visão geral')
-  const listaPlanos = (planos || []) as any[]
-  const planoIds = listaPlanos.map(p => p.id)
-
-  let previsto = 0
-  let recebido = 0
-  let emAberto = 0
-  let vencido = 0
-  let qtdVencidas = 0
-  let qtdEstornoChargeback = 0
   const hoje = new Date()
   const hojeDia = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`
 
-  if (planoIds.length > 0) {
-    let mensQuery = supabase
-      .from('faturamento_mensalidades')
-      .select('valor, vencimento, situacao, competencia, asaas_status')
-      .in('plano_id', planoIds)
-    if (filtros.de) mensQuery = mensQuery.gte('competencia', filtros.de)
-    if (filtros.ate) mensQuery = mensQuery.lte('competencia', filtros.ate)
-    const { data: mensalidades, error: erroMens } = await mensQuery
-    if (erroMens) throw new Error('Não foi possível carregar as mensalidades')
-    for (const m of (mensalidades || []) as any[]) {
-      if (statusProblematicoEstornoChargeback(m.asaas_status)) qtdEstornoChargeback++
-      if (m.situacao === 'cancelado' || m.situacao === 'isento') continue
-      const valor = Number(m.valor)
-      if (m.situacao === 'pago') { recebido += valor; previsto += valor; continue }
-      previsto += valor
-      if (String(m.vencimento).slice(0, 10) < hojeDia) { vencido += valor; qtdVencidas++ }
-      else { emAberto += valor }
-    }
-  }
-
-  // Pendências
-  const pendencias: { tipo: string; quantidade: number; acao: string; href: string }[] = []
-
-  const elegiveis = await carregarMatriculasElegiveis(schoolId, {
-    anoLetivoId: filtros.anoLetivoId,
-    turmaId: filtros.turmaId,
-  })
-  if (elegiveis.length > 0) {
-    const { data: comPlano } = await supabase
+  const calcularResumoMensalidades = async () => {
+    let planosQuery = supabase
       .from('faturamento_planos')
-      .select('matricula_id')
+      .select('id, matricula_id, responsavel_id')
       .eq('school_id', schoolId)
       .eq('ano_letivo_id', filtros.anoLetivoId)
-      .in('matricula_id', elegiveis.map(e => e.id))
-    const semPlano = elegiveis.length - ((comPlano || []) as any[]).length
+    if (idsTurma) planosQuery = planosQuery.in('matricula_id', idsTurma)
+
+    const { data: planos, error: erroPlanos } = await planosQuery
+    if (erroPlanos) throw new Error('Não foi possível carregar a visão geral')
+    const listaPlanos = (planos || []) as any[]
+
+    let previsto = 0
+    let recebido = 0
+    let emAberto = 0
+    let vencido = 0
+    let qtdVencidas = 0
+    let qtdEstornoChargeback = 0
+
+    if (listaPlanos.length > 0) {
+      let mensQuery = supabase
+        .from('faturamento_mensalidades')
+        .select('valor, vencimento, situacao, competencia, asaas_status')
+        .in('plano_id', listaPlanos.map(p => p.id))
+      if (filtros.de) mensQuery = mensQuery.gte('competencia', filtros.de)
+      if (filtros.ate) mensQuery = mensQuery.lte('competencia', filtros.ate)
+      const { data: mensalidades, error: erroMens } = await mensQuery
+      if (erroMens) throw new Error('Não foi possível carregar as mensalidades')
+      for (const m of (mensalidades || []) as any[]) {
+        if (statusProblematicoEstornoChargeback(m.asaas_status)) qtdEstornoChargeback++
+        if (m.situacao === 'cancelado' || m.situacao === 'isento') continue
+        const valor = Number(m.valor)
+        if (m.situacao === 'pago') { recebido += valor; previsto += valor; continue }
+        previsto += valor
+        if (String(m.vencimento).slice(0, 10) < hojeDia) { vencido += valor; qtdVencidas++ }
+        else { emAberto += valor }
+      }
+    }
+
+    return { listaPlanos, previsto, recebido, emAberto, vencido, qtdVencidas, qtdEstornoChargeback }
+  }
+
+  const contarPendenciasAsaas = async () => {
+    const [{ count: qtdOpsPendentes }, { count: qtdEventosErro }] = await Promise.all([
+      supabase
+        .from('faturamento_asaas_operacoes')
+        .select('id', { count: 'exact', head: true })
+        .eq('school_id', schoolId)
+        .in('situacao', ['pendente', 'erro']),
+      supabase
+        .from('faturamento_asaas_eventos_webhook')
+        .select('id', { count: 'exact', head: true })
+        .eq('school_id', schoolId)
+        .eq('situacao', 'erro'),
+    ])
+    return (qtdOpsPendentes || 0) + (qtdEventosErro || 0)
+  }
+
+  // Consultas independentes em paralelo (reduz bastante o tempo total da Visão Geral).
+  const [configs, qtdSyncAsaas, elegiveis, alunosSemResponsavel, resumo] = await Promise.all([
+    getConfiguracoes(schoolId, filtros.anoLetivoId),
+    contarPendenciasAsaas(),
+    carregarMatriculasElegiveis(schoolId, {
+      anoLetivoId: filtros.anoLetivoId,
+      turmaId: filtros.turmaId,
+    }),
+    carregarAlunosSemResponsavelFinanceiroBase(
+      schoolId,
+      filtros.anoLetivoId,
+      filtros.turmaId
+    ),
+    calcularResumoMensalidades(),
+  ])
+
+  const pendencias: { tipo: string; quantidade: number; acao: string; href: string }[] = []
+
+  if (elegiveis.length > 0) {
+    // A lista de planos já foi carregada no resumo; evita nova consulta idêntica.
+    const matriculasComPlano = new Set(resumo.listaPlanos.map((p: any) => String(p.matricula_id)))
+    const semPlano = elegiveis.filter(e => !matriculasComPlano.has(String(e.id))).length
     if (semPlano > 0) {
       pendencias.push({
         tipo: 'sem_plano',
@@ -942,20 +1021,15 @@ export async function getVisaoGeral(
     }
   }
 
-  if (qtdVencidas > 0) {
+  if (resumo.qtdVencidas > 0) {
     pendencias.push({
       tipo: 'vencidas',
-      quantidade: qtdVencidas,
+      quantidade: resumo.qtdVencidas,
       acao: 'Ver vencidas',
       href: '/faturamento/cobrancas',
     })
   }
 
-  const alunosSemResponsavel = await carregarAlunosSemResponsavelFinanceiroBase(
-    schoolId,
-    filtros.anoLetivoId,
-    filtros.turmaId
-  )
   if (alunosSemResponsavel.length > 0) {
     pendencias.push({
       tipo: 'sem_responsavel',
@@ -965,19 +1039,6 @@ export async function getVisaoGeral(
     })
   }
 
-  const [{ count: qtdOpsPendentes }, { count: qtdEventosErro }] = await Promise.all([
-    supabase
-      .from('faturamento_asaas_operacoes')
-      .select('id', { count: 'exact', head: true })
-      .eq('school_id', schoolId)
-      .in('situacao', ['pendente', 'erro']),
-    supabase
-      .from('faturamento_asaas_eventos_webhook')
-      .select('id', { count: 'exact', head: true })
-      .eq('school_id', schoolId)
-      .eq('situacao', 'erro'),
-  ])
-  const qtdSyncAsaas = (qtdOpsPendentes || 0) + (qtdEventosErro || 0)
   if (qtdSyncAsaas > 0) {
     pendencias.push({
       tipo: 'sync_asaas',
@@ -987,16 +1048,15 @@ export async function getVisaoGeral(
     })
   }
 
-  if (qtdEstornoChargeback > 0) {
+  if (resumo.qtdEstornoChargeback > 0) {
     pendencias.push({
       tipo: 'estorno_chargeback',
-      quantidade: qtdEstornoChargeback,
+      quantidade: resumo.qtdEstornoChargeback,
       acao: 'Ver cobranças com estorno/chargeback',
       href: '/faturamento/cobrancas?asaasSituacao=estorno_chargeback',
     })
   }
 
-  const configs = await getConfiguracoes(schoolId, filtros.anoLetivoId)
   if (configs.length === 0) {
     pendencias.push({
       tipo: 'config_incompleta',
@@ -1008,10 +1068,10 @@ export async function getVisaoGeral(
 
   const arredondar = (v: number) => Math.round(v * 100) / 100
   return {
-    previsto: arredondar(previsto),
-    recebido: arredondar(recebido),
-    emAberto: arredondar(emAberto),
-    vencido: arredondar(vencido),
+    previsto: arredondar(resumo.previsto),
+    recebido: arredondar(resumo.recebido),
+    emAberto: arredondar(resumo.emAberto),
+    vencido: arredondar(resumo.vencido),
     pendencias,
   }
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -269,7 +269,7 @@ export function PessoaForm({
   retornoHref,
 }: Props) {
   const { isSuperAdmin, allSchools } = useAuth()
-  const { pessoaId, pode } = usePermissoes(propSchoolId || null)
+  const { pessoaId, pode, resolved: permissoesResolvidas } = usePermissoes(propSchoolId || null)
   const router = useRouter()
   const [selectedSchoolId, setSelectedSchoolId] = useState<string>(allSchools[0]?.id || '')
   const schoolId = (!propSchoolId && isSuperAdmin) ? selectedSchoolId : propSchoolId
@@ -300,17 +300,41 @@ export function PessoaForm({
   const [perfisAcesso, setPerfisAcesso] = useState<Perfil[]>([])
   const [acessoExistente, setAcessoExistente] = useState(false)
   const [acessoCarregado, setAcessoCarregado] = useState(!person)
+  const perfisIniciaisRef = useRef<string[]>([])
+  const perfisIniciaisCarregadosRef = useRef(false)
+  const funcoesCarregadasRef = useRef<string | null>(null)
+  const perfisCarregadosRef = useRef<string | null>(null)
+  const formPerfilInicializadoRef = useRef(!person)
 
   const set = (field: string, value: any) => setForm(prev => ({ ...prev, [field]: value }))
 
-  // Carregar funções disponíveis
+  // Perfil efetivo já na primeira renderização de edição (antes do efeito preencher o form).
+  const perfisParaCarregar = formPerfilInicializadoRef.current
+    ? ((form.perfil as string[]) || [])
+    : (person?.perfil || [])
+  const precisaFuncoes = perfisParaCarregar.includes('profissional') || perfisParaCarregar.includes('gestor')
+  const secaoAcessoVisivel =
+    !perfisParaCarregar.includes('aluno') &&
+    !(perfisParaCarregar.includes('responsavel') && !perfisParaCarregar.includes('profissional') && !perfisParaCarregar.includes('gestor'))
+
+  // Carregar funções/perfis sob demanda (evita chamadas desnecessárias no cadastro de aluno).
   useEffect(() => {
-    getFuncoes(schoolId).then(setFuncoesOptions).catch(() => {})
-    listarPerfis(schoolId).then(setPerfisAcesso).catch(() => {})
-  }, [schoolId])
+    if (!schoolId) return
+    if (precisaFuncoes && funcoesCarregadasRef.current !== schoolId) {
+      funcoesCarregadasRef.current = schoolId
+      getFuncoes(schoolId).then(setFuncoesOptions).catch(() => { funcoesCarregadasRef.current = null })
+    }
+    if (secaoAcessoVisivel && perfisCarregadosRef.current !== schoolId) {
+      perfisCarregadosRef.current = schoolId
+      listarPerfis(schoolId).then(setPerfisAcesso).catch(() => { perfisCarregadosRef.current = null })
+    }
+  }, [schoolId, precisaFuncoes, secaoAcessoVisivel])
 
   useEffect(() => {
     if (person) {
+      perfisIniciaisCarregadosRef.current = false
+      perfisIniciaisRef.current = []
+      formPerfilInicializadoRef.current = true
       const data: FormData = { ...defaultForm }
       for (const key of Object.keys(defaultForm)) {
         if (key in person) data[key] = (person as any)[key] ?? defaultForm[key]
@@ -327,10 +351,14 @@ export function PessoaForm({
 
       getPerfilIdsDaPessoa(person.id, { apenasAtivos: false })
         .then(perfilIds => {
+          perfisIniciaisRef.current = perfilIds
+          perfisIniciaisCarregadosRef.current = true
           setForm(prev => ({ ...prev, perfis_acesso: perfilIds }))
         })
         .catch(() => {
           const perfisLegado = person.perfil_id ? [person.perfil_id] : []
+          perfisIniciaisRef.current = perfisLegado
+          perfisIniciaisCarregadosRef.current = true
           setForm(prev => ({ ...prev, perfis_acesso: perfisLegado }))
         })
 
@@ -378,7 +406,7 @@ export function PessoaForm({
   // A credencial é carregada em efeito próprio: depende de pessoaId (validação de
   // permissão), mas não pode reinicializar o formulário quando a permissão resolve.
   useEffect(() => {
-    if (!person) return
+    if (!person || !permissoesResolvidas) return
 
     let cancelado = false
 
@@ -405,7 +433,7 @@ export function PessoaForm({
     return () => {
       cancelado = true
     }
-  }, [person, pessoaId])
+  }, [person, pessoaId, permissoesResolvidas])
 
   // Auto-select Brasil quando nacionalidade for Brasileira
   useEffect(() => {
@@ -781,7 +809,15 @@ export function PessoaForm({
 
       if (personId) {
         const perfisSelecionados = form.permitir_acesso ? (form.perfis_acesso as string[]) || [] : []
-        await salvarPerfisPessoa(personId, schoolId, perfisSelecionados, pessoaId)
+        const chavePerfis = (lista: string[]) => [...new Set(lista.filter(Boolean))].sort().join('|')
+        const perfisMudaram = !person ||
+          !perfisIniciaisCarregadosRef.current ||
+          chavePerfis(perfisSelecionados) !== chavePerfis(perfisIniciaisRef.current)
+        if (perfisMudaram) {
+          await salvarPerfisPessoa(personId, schoolId, perfisSelecionados, pessoaId)
+          perfisIniciaisRef.current = perfisSelecionados
+          perfisIniciaisCarregadosRef.current = true
+        }
 
         if (form.permitir_acesso) {
           await provisionarAcessoAcesso(personId, schoolId, form.senha || null, pessoaId)

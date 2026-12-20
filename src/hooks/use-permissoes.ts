@@ -65,6 +65,18 @@ export function usePermissoes(schoolId: string | null) {
       return
     }
 
+    // Superadmin tem acesso irrestrito: não precisa consultar pessoa/permissões no servidor.
+    if (isSuperAdmin) {
+      setState({
+        loaded: true,
+        resolved: true,
+        pessoaId: pessoaIdAuth || null,
+        permissoes: {},
+        error: null,
+      })
+      return
+    }
+
     if (!schoolId && !isSuperAdmin) {
       if (!schoolResolved) {
         setState({
@@ -82,17 +94,6 @@ export function usePermissoes(schoolId: string | null) {
         pessoaId: null,
         permissoes: {},
         error: 'Usuário sem escola vinculada',
-      })
-      return
-    }
-
-    if (!schoolId && isSuperAdmin) {
-      setState({
-        loaded: true,
-        resolved: true,
-        pessoaId: pessoaIdAuth || null,
-        permissoes: {},
-        error: null,
       })
       return
     }
