@@ -7,6 +7,11 @@ import {
   tamanhoCalcaValido,
   tamanhoCamisaValido,
 } from '@/lib/uniformes'
+import {
+  aplicarSincronizacaoResponsavelFinanceiro,
+  carregarDadosSyncResponsavelFinanceiro,
+  sincronizarResponsavelFinanceiroDoAluno,
+} from '@/lib/faturamento-responsavel-sync'
 
 const supabase = getSupabaseAdmin()
 
@@ -766,6 +771,7 @@ export async function vincularResponsavel(
   if (error) throw error
 
   let dataFinal = data as ResponsavelAluno
+  let syncAuditar: (() => Promise<void>) | null = null
 
   if (dados.responsavel_financeiro === true) {
     const { error: erroRpc } = await supabase.rpc('definir_responsavel_financeiro', {
@@ -774,22 +780,25 @@ export async function vincularResponsavel(
     })
     if (erroRpc) throw new Error('Não foi possível definir o responsável financeiro')
     dataFinal = { ...dataFinal, responsavel_financeiro: true }
-    const { sincronizarResponsavelFinanceiroDoAluno } = await import('./faturamento')
-    await sincronizarResponsavelFinanceiroDoAluno(alunoId, responsavelId, pessoaId || null, aluno?.nome_completo ?? null)
+    const sync = await sincronizarResponsavelFinanceiroDoAluno(alunoId, responsavelId, pessoaId || null, aluno?.nome_completo ?? null)
+    syncAuditar = sync.auditar
   } else if (anterior?.responsavel_financeiro && dados.responsavel_financeiro === false) {
-    const { sincronizarResponsavelFinanceiroDoAluno } = await import('./faturamento')
-    await sincronizarResponsavelFinanceiroDoAluno(alunoId, null, pessoaId || null, aluno?.nome_completo ?? null)
+    const sync = await sincronizarResponsavelFinanceiroDoAluno(alunoId, null, pessoaId || null, aluno?.nome_completo ?? null)
+    syncAuditar = sync.auditar
   }
 
-  await registrarAuditoriaPessoa(
-    anterior ? 'editar' : 'criar',
-    'responsavel_alunos',
-    dataFinal.id,
-    pessoaId,
-    aluno?.school_id,
-    anterior,
-    dataFinal as unknown as Record<string, unknown>,
-  )
+  await Promise.all([
+    registrarAuditoriaPessoa(
+      anterior ? 'editar' : 'criar',
+      'responsavel_alunos',
+      dataFinal.id,
+      pessoaId,
+      aluno?.school_id,
+      anterior,
+      dataFinal as unknown as Record<string, unknown>,
+    ),
+    syncAuditar ? syncAuditar() : Promise.resolve(),
+  ])
   return dataFinal
 }
 
@@ -798,26 +807,22 @@ export async function definirResponsavelFinanceiro(
   responsavelId: string,
   pessoaId?: string | null
 ): Promise<void> {
-  const [{ data: aluno }, { data: anterior }, { data: financeiroAnterior }] = await Promise.all([
-    supabase
-      .from('people')
-      .select('nome_completo, school_id')
-      .eq('id', alunoId)
-      .maybeSingle(),
+  // Em uma única rodada, carrega os vínculos (com dados do aluno) e os planos/mensalidades do aluno.
+  const [{ data: links }, dadosSync] = await Promise.all([
     supabase
       .from('responsavel_alunos')
-      .select('*')
-      .eq('responsavel_id', responsavelId)
-      .eq('aluno_id', alunoId)
-      .maybeSingle(),
-    supabase
-      .from('responsavel_alunos')
-      .select('responsavel_id, responsavel_financeiro')
-      .eq('aluno_id', alunoId)
-      .eq('responsavel_financeiro', true)
-      .maybeSingle(),
+      .select('*, aluno:aluno_id(nome_completo, school_id)')
+      .eq('aluno_id', alunoId),
+    carregarDadosSyncResponsavelFinanceiro(alunoId),
   ])
-  if (!anterior) throw new Error('Vínculo entre aluno e responsável não encontrado')
+
+  const vinculos = (links || []) as any[]
+  const anteriorBruto = vinculos.find((v) => String(v.responsavel_id) === String(responsavelId))
+  if (!anteriorBruto) throw new Error('Vínculo entre aluno e responsável não encontrado')
+
+  const { aluno: alunoEmbed, ...anterior } = anteriorBruto
+  const aluno = alunoEmbed as { nome_completo?: string | null; school_id?: string | null } | null
+  const financeiroAnterior = vinculos.find((v) => v.responsavel_financeiro === true) || null
 
   await validarPermissaoVinculo(pessoaId, 'editar', aluno?.school_id)
 
@@ -827,26 +832,32 @@ export async function definirResponsavelFinanceiro(
   })
   if (error) throw new Error('Não foi possível definir o responsável financeiro')
 
-  const { sincronizarResponsavelFinanceiroDoAluno } = await import('./faturamento')
-  await sincronizarResponsavelFinanceiroDoAluno(alunoId, responsavelId, pessoaId || null, aluno?.nome_completo ?? null)
+  const sync = await aplicarSincronizacaoResponsavelFinanceiro(
+    { ...dadosSync, alunoNome: dadosSync.alunoNome || aluno?.nome_completo || null },
+    responsavelId,
+    pessoaId || null
+  )
 
   // A RPC apenas altera a flag; o registro anterior + flag já reflete o novo snapshot.
   const novo = { ...anterior, responsavel_financeiro: true }
-  await registrarAuditoriaPessoa(
-    'editar',
-    'responsavel_alunos',
-    anterior.id,
-    pessoaId,
-    aluno?.school_id,
-    {
-      ...anterior,
-      responsavel_financeiro_anterior_id:
-        financeiroAnterior && financeiroAnterior.responsavel_id !== responsavelId
-          ? financeiroAnterior.responsavel_id
-          : null,
-    },
-    novo as unknown as Record<string, unknown>
-  )
+  await Promise.all([
+    sync.auditar(),
+    registrarAuditoriaPessoa(
+      'editar',
+      'responsavel_alunos',
+      anterior.id,
+      pessoaId,
+      aluno?.school_id,
+      {
+        ...anterior,
+        responsavel_financeiro_anterior_id:
+          financeiroAnterior && financeiroAnterior.responsavel_id !== responsavelId
+            ? financeiroAnterior.responsavel_id
+            : null,
+      },
+      novo as unknown as Record<string, unknown>
+    ),
+  ])
 }
 
 export async function desvincularResponsavel(responsavelId: string, alunoId: string, pessoaId?: string | null) {
@@ -875,11 +886,15 @@ export async function desvincularResponsavel(responsavelId: string, alunoId: str
   if (error) throw error
 
   if (anterior) {
-    await registrarAuditoriaPessoa('excluir', 'responsavel_alunos', anterior.id, pessoaId, aluno?.school_id, anterior, null)
+    let syncAuditar: (() => Promise<void>) | null = null
     if (anterior.responsavel_financeiro) {
-      const { sincronizarResponsavelFinanceiroDoAluno } = await import('./faturamento')
-      await sincronizarResponsavelFinanceiroDoAluno(alunoId, null, pessoaId || null, aluno?.nome_completo ?? null)
+      const sync = await sincronizarResponsavelFinanceiroDoAluno(alunoId, null, pessoaId || null, aluno?.nome_completo ?? null)
+      syncAuditar = sync.auditar
     }
+    await Promise.all([
+      registrarAuditoriaPessoa('excluir', 'responsavel_alunos', anterior.id, pessoaId, aluno?.school_id, anterior, null),
+      syncAuditar ? syncAuditar() : Promise.resolve(),
+    ])
   }
 }
 

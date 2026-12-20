@@ -134,7 +134,11 @@ export function AlunoResponsaveisFields({
       await definirResponsavelFinanceiro(alunoId, vinculo.responsavel_id)
       toast.success('Responsável financeiro definido')
       setFinanceiroAlvo(null)
-      await carregar()
+      // A ação garante um único responsável financeiro por aluno; atualiza a lista local sem nova ida ao servidor.
+      setVinculos((prev) => prev.map((v) => ({
+        ...v,
+        responsavel_financeiro: v.responsavel_id === vinculo.responsavel_id,
+      })))
     } catch (e: any) {
       toast.error(e?.message || 'Erro ao definir responsável financeiro')
     } finally {
