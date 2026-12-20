@@ -488,7 +488,7 @@ export async function validarPermissaoEstrita(
 
   const { data: pessoa } = await supabase
     .from('people')
-    .select('is_super_admin, school_id')
+    .select('is_super_admin, school_id, perfil_id')
     .eq('id', pessoaId)
     .maybeSingle()
 
@@ -501,29 +501,40 @@ export async function validarPermissaoEstrita(
     return
   }
 
-  const perfilIds = await getPerfilIdsDaPessoa(pessoaId)
+  const [vinculosRes, recursoRes] = await Promise.all([
+    supabase.from('people_perfis').select('perfil_id').eq('person_id', pessoaId),
+    supabase.from('recursos').select('id').eq('codigo', recursoCodigo).single(),
+  ])
+
+  let perfilIds: string[] = vinculosRes.error
+    ? []
+    : ((vinculosRes.data || []) as Array<{ perfil_id: string }>).map((v) => v.perfil_id)
+  if (perfilIds.length === 0 && pessoa.perfil_id) perfilIds = [pessoa.perfil_id]
   if (perfilIds.length === 0) {
     throw new Error('Acesso negado: permissão insuficiente')
   }
 
-  const { data: recurso } = await supabase
-    .from('recursos')
-    .select('id')
-    .eq('codigo', recursoCodigo)
-    .single()
-
+  const recurso = recursoRes.data as { id: string } | null
   if (!recurso) {
     throw new Error('Acesso negado: permissão insuficiente')
   }
 
-  const { data: permissoes } = await supabase
-    .from('perfis_permissoes')
-    .select(acao)
-    .in('perfil_id', perfilIds)
-    .eq('recurso_id', recurso.id)
-    .eq('school_id', pessoa.school_id)
+  const [perfisRes, permissoesRes] = await Promise.all([
+    supabase.from('perfis').select('id').in('id', perfilIds).eq('ativo', true),
+    supabase
+      .from('perfis_permissoes')
+      .select(`perfil_id, ${acao}`)
+      .in('perfil_id', perfilIds)
+      .eq('recurso_id', recurso.id)
+      .eq('school_id', pessoa.school_id),
+  ])
 
-  const permitido = !!permissoes && permissoes.some(p => (p as unknown as Record<string, boolean>)[acao] === true)
+  const perfisAtivos = new Set(
+    ((perfisRes.data || []) as Array<{ id: string }>).map((p) => p.id)
+  )
+  const permitido = (
+    (permissoesRes.data || []) as unknown as Array<Record<string, unknown>>
+  ).some((p) => perfisAtivos.has(String(p.perfil_id)) && p[acao] === true)
   if (!permitido) {
     throw new Error('Acesso negado: permissão insuficiente')
   }

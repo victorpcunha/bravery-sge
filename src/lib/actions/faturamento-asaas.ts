@@ -105,7 +105,28 @@ export async function enviarMensalidadesAsaas(
     for (const p of ((data || []) as any[])) planos.set(p.id, p as PlanoEnvio)
   }
 
-  const nomes = await obterNomesPorMensalidade(selecionadas)
+  const matriculaIds = [
+    ...new Set([...planos.values()].map((p) => p.matricula_id).filter(Boolean)),
+  ]
+  const nomePorMatricula = new Map<string, string>()
+  if (matriculaIds.length > 0) {
+    const { data: mats } = await supabase
+      .from('academico_matriculas')
+      .select('id, aluno:aluno_id(nome_completo)')
+      .in('id', matriculaIds)
+    for (const m of (mats || []) as Array<{
+      id: string
+      aluno?: { nome_completo?: string } | null
+    }>) {
+      nomePorMatricula.set(m.id, m.aluno?.nome_completo || 'Aluno')
+    }
+  }
+  const nomes = new Map<string, string>()
+  for (const [mensId, mens] of mensalidades.entries()) {
+    const plano = planos.get(mens.plano_id)
+    if (!plano?.matricula_id) continue
+    nomes.set(mensId, nomePorMatricula.get(plano.matricula_id) || 'Aluno')
+  }
 
   for (const id of selecionadas) {
     const nome = nomes.get(id) || 'Mensalidade'
@@ -247,44 +268,6 @@ export async function enviarCobrancaMensalidadeAsaas(
   }
 }
 
-async function obterNomesPorMensalidade(ids: string[]): Promise<Map<string, string>> {
-  const mapa = new Map<string, string>()
-  if (ids.length === 0) return mapa
-  const { data: mens } = await supabase
-    .from('faturamento_mensalidades')
-    .select('id, plano_id')
-    .in('id', ids)
-  const planoPorMens = new Map<string, string>()
-  for (const m of ((mens || []) as any[])) planoPorMens.set(m.id, m.plano_id)
-
-  const planoIds = [...new Set([...planoPorMens.values()].filter(Boolean))]
-  if (planoIds.length === 0) return mapa
-  const { data: planos } = await supabase
-    .from('faturamento_planos')
-    .select('id, matricula_id')
-    .in('id', planoIds)
-  const matriculaPorPlano = new Map<string, string>()
-  for (const p of ((planos || []) as any[])) matriculaPorPlano.set(p.id, p.matricula_id)
-
-  const matriculaIds = [...new Set([...matriculaPorPlano.values()].filter(Boolean))]
-  if (matriculaIds.length === 0) return mapa
-  const { data: mats } = await supabase
-    .from('academico_matriculas')
-    .select('id, aluno:aluno_id(nome_completo)')
-    .in('id', matriculaIds)
-  const nomePorMatricula = new Map<string, string>()
-  for (const m of ((mats || []) as any[])) {
-    nomePorMatricula.set(m.id, m.aluno?.nome_completo || 'Aluno')
-  }
-
-  for (const [mensId, planoId] of planoPorMens.entries()) {
-    const matId = matriculaPorPlano.get(planoId)
-    if (!matId) continue
-    mapa.set(mensId, nomePorMatricula.get(matId) || 'Aluno')
-  }
-  return mapa
-}
-
 export async function listarOperacoesPendentesAsaas(
   schoolId: string | null,
   filtros?: { anoLetivoId?: string; limite?: number },
@@ -392,7 +375,15 @@ async function buscarOperacaoParaReprocessar(
       .in('situacao', ['pendente', 'processando', 'erro'])
       .order('created_at', { ascending: false })
       .limit(10)
-    if (data && data.length > 0) return data as OperacaoAsaasRow[]
+    if (data && data.length > 0) {
+      const vistos = new Set<string>()
+      return (data as OperacaoAsaasRow[]).filter((op) => {
+        const chave = `${op.acao}:${op.ambiente}`
+        if (vistos.has(chave)) return false
+        vistos.add(chave)
+        return true
+      })
+    }
 
     // Também permite reprocessar a última operação concluída em erro de referência? Busca a mais recente em erro sem vínculo
     return []

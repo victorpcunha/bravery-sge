@@ -18,6 +18,7 @@ import {
   type AsaasPayment,
 } from '@/lib/asaas'
 import { derivarSincronizacaoAsaas } from '@/lib/asaas-status'
+import { hojeISO } from '@/lib/faturamento-calculo'
 import type { StatusSincronizacaoAsaas } from '@/lib/faturamento-tipos'
 
 const supabase = getSupabaseAdmin()
@@ -317,17 +318,29 @@ function formatarCompetencia(competencia: string): string {
   return `${partes[1]}/${partes[0]}`
 }
 
+/**
+ * O Asaas recusa cobranças com vencimento anterior a hoje. Mensalidades locais já
+ * vencidas mantêm o vencimento original no SGE; a fatura externa sai com vencimento
+ * na data atual para que possa ser paga imediatamente.
+ */
+export function adequarVencimentoAsaas(vencimento: string, hoje: string = hojeISO()): string {
+  const data = String(vencimento || '').slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return hoje
+  return data < hoje ? hoje : data
+}
+
 export function montarPayloadCobranca(
   mensalidade: { id: string; competencia: string; valor: number; vencimento: string },
   nomes: { aluno: string; escola: string },
-  customerId: string
+  customerId: string,
+  hoje: string = hojeISO()
 ): PayloadEnvioCobranca {
   const descricaoBase = `Mensalidade ${formatarCompetencia(mensalidade.competencia)} - ${nomes.escola} - ${nomes.aluno}`
   return {
     customer: customerId,
     billingType: 'UNDEFINED',
     value: Number(mensalidade.valor) || 0,
-    dueDate: String(mensalidade.vencimento || '').slice(0, 10),
+    dueDate: adequarVencimentoAsaas(mensalidade.vencimento, hoje),
     description: descricaoBase.slice(0, 500),
     externalReference: mensalidade.id,
   }
@@ -480,17 +493,16 @@ async function executarEnvio(
     .maybeSingle()
   if (!plano) throw new Error('Plano de cobrança não encontrado')
 
-  const { data: matricula } = await supabase
-    .from('academico_matriculas')
-    .select('aluno_id')
-    .eq('id', plano.matricula_id)
-    .maybeSingle()
-  if (!matricula?.aluno_id) throw new Error('Matrícula não encontrada')
-
-  const [{ data: aluno }, { data: escola }] = await Promise.all([
-    supabase.from('people').select('nome_completo').eq('id', matricula.aluno_id).maybeSingle(),
+  const [{ data: matricula }, { data: escola }] = await Promise.all([
+    supabase
+      .from('academico_matriculas')
+      .select('aluno_id, aluno:aluno_id(nome_completo)')
+      .eq('id', plano.matricula_id)
+      .maybeSingle(),
     supabase.from('schools').select('nome_escola').eq('id', plano.school_id).maybeSingle(),
   ])
+  if (!matricula?.aluno_id) throw new Error('Matrícula não encontrada')
+  const aluno = (matricula as unknown as { aluno?: { nome_completo?: string } | null }).aluno
 
   const responsavel = await obterResponsavelFinanceiroAtivo(matricula.aluno_id)
   const validacao = validarResponsavelParaCobranca(responsavel)
@@ -536,31 +548,30 @@ async function executarEnvio(
       throw new Error('Ambiente do Asaas alterado desde o enfileiramento — solicite novo envio')
     }
 
-    const cliente = await garantirClienteAsaas(plano.school_id, responsavel, config, pessoaId || null)
+    const [cliente, existentes] = await Promise.all([
+      garantirClienteAsaas(plano.school_id, responsavel, config, pessoaId || null),
+      buscarCobrancasPorExternalReference(config, mensalidadeId),
+    ])
 
-    let payment: AsaasPayment | null = null
-    const existentes = await buscarCobrancasPorExternalReference(config, mensalidadeId)
     const existente = existentes.find((p) => !p.deleted && p.id)
-    if (existente) {
-      payment = existente
-    } else {
-      payment = await criarCobrancaAsaas(
-        config,
-        montarPayloadCobranca(
-          {
-            id: mensalidade.id,
-            competencia: String(mensalidade.competencia),
-            valor: Number(mensalidade.valor),
-            vencimento: String(mensalidade.vencimento),
-          },
-          {
-            aluno: aluno?.nome_completo || 'Aluno',
-            escola: escola?.nome_escola || 'Escola',
-          },
-          cliente.customerId
+    const payment: AsaasPayment = existente
+      ? existente
+      : await criarCobrancaAsaas(
+          config,
+          montarPayloadCobranca(
+            {
+              id: mensalidade.id,
+              competencia: String(mensalidade.competencia),
+              valor: Number(mensalidade.valor),
+              vencimento: String(mensalidade.vencimento),
+            },
+            {
+              aluno: aluno?.nome_completo || 'Aluno',
+              escola: escola?.nome_escola || 'Escola',
+            },
+            cliente.customerId
+          )
         )
-      )
-    }
 
     const { error: erroUpdate } = await supabase
       .from('faturamento_mensalidades')
@@ -635,7 +646,7 @@ async function executarAtualizacao(
   const atualizado = await atualizarCobrancaAsaas(config, paymentId, {
     billingType: payload.billing_type || 'UNDEFINED',
     value: Number(payload.value) || 0,
-    dueDate: String(payload.due_date || '').slice(0, 10),
+    dueDate: adequarVencimentoAsaas(String(payload.due_date || '').slice(0, 10)),
     description: payload.description || undefined,
   })
 
@@ -720,6 +731,30 @@ export async function executarOperacaoAsaas(
     if (operacao.acao === 'enviar') resultado = await executarEnvio(operacao, pessoaId)
     else if (operacao.acao === 'atualizar') resultado = await executarAtualizacao(operacao, pessoaId)
     else resultado = await executarCancelamento(operacao, pessoaId)
+
+    if (resultado.ok) {
+      const mensalidadeId =
+        operacao.mensalidade_id ||
+        (operacao.payload?.mensalidade_id as string | undefined) ||
+        null
+      if (mensalidadeId) {
+        // Um envio bem-sucedido (inclusive via novo clique em "Enviar ao Asaas")
+        // encerra erros antigos da mesma mensalidade para não exibir badge de erro.
+        await supabase
+          .from('faturamento_asaas_operacoes')
+          .update({
+            situacao: 'concluida',
+            erro: null,
+            processado_em: agoraISO(),
+            updated_at: agoraISO(),
+          })
+          .eq('mensalidade_id', mensalidadeId)
+          .eq('acao', operacao.acao)
+          .eq('ambiente', operacao.ambiente)
+          .eq('situacao', 'erro')
+          .neq('id', operacao.id)
+      }
+    }
 
     const { data: atualizada } = await supabase
       .from('faturamento_asaas_operacoes')
