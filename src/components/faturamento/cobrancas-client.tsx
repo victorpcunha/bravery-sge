@@ -296,7 +296,7 @@ export default function CobrancasClient() {
       />
 
       <PageSection variant="compact" title="Filtros" className="mb-6">
-        <FilterBar searchValue={busca} onSearchChange={setBusca} searchPlaceholder="Buscar por aluno ou responsável..." searchLabel="Buscar">
+        <FilterBar searchValue={busca} onSearchChange={setBusca} searchDebounceMs={450} searchPlaceholder="Buscar por aluno ou responsável..." searchLabel="Buscar">
           {isSuperAdmin && (
             <FilterField label="Unidade Escolar">
               <Select value={selectedSchoolId || schoolId || ''} onValueChange={setSelectedSchoolId}>

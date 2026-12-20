@@ -763,7 +763,7 @@ export async function obterEstadosSincronizacaoAsaas(
   const ids = [...new Set(mensalidadeIds.filter(Boolean))]
   if (ids.length === 0) return mapa
 
-  const mensalidades: Array<{
+  type MensalidadeSyncRow = {
     id: string
     situacao: string
     asaas_payment_id: string | null
@@ -771,37 +771,55 @@ export async function obterEstadosSincronizacaoAsaas(
     invoice_url: string | null
     sincronizado_em: string | null
     asaas_ambiente: string | null
-  }> = []
-  for (let i = 0; i < ids.length; i += 200) {
-    const lote = ids.slice(i, i + 200)
-    const { data } = await supabase
-      .from('faturamento_mensalidades')
-      .select('id, situacao, asaas_payment_id, asaas_status, invoice_url, sincronizado_em, asaas_ambiente')
-      .in('id', lote)
-    mensalidades.push(...((data || []) as any[]))
   }
+  type OperacaoSyncRow = {
+    mensalidade_id: string | null
+    acao: 'enviar' | 'atualizar' | 'cancelar'
+    situacao: 'pendente' | 'processando' | 'erro'
+    erro: string | null
+    created_at: string
+  }
+
+  const lotes: string[][] = []
+  for (let i = 0; i < ids.length; i += 200) lotes.push(ids.slice(i, i + 200))
+
+  const [lotesMensalidades, lotesOperacoes] = await Promise.all([
+    Promise.all(
+      lotes.map(async (lote) => {
+        const { data } = await supabase
+          .from('faturamento_mensalidades')
+          .select('id, situacao, asaas_payment_id, asaas_status, invoice_url, sincronizado_em, asaas_ambiente')
+          .in('id', lote)
+        return (data || []) as MensalidadeSyncRow[]
+      })
+    ),
+    Promise.all(
+      lotes.map(async (lote) => {
+        const { data } = await supabase
+          .from('faturamento_asaas_operacoes')
+          .select('mensalidade_id, acao, situacao, erro, created_at')
+          .in('mensalidade_id', lote)
+          .in('situacao', ['pendente', 'processando', 'erro'])
+          .order('created_at', { ascending: false })
+        return (data || []) as OperacaoSyncRow[]
+      })
+    ),
+  ])
+
+  const mensalidades = lotesMensalidades.flat()
 
   const operacoesPorMensalidade = new Map<
     string,
     { acao: 'enviar' | 'atualizar' | 'cancelar'; situacao: 'pendente' | 'processando' | 'erro'; erro: string | null }
   >()
-  for (let i = 0; i < ids.length; i += 200) {
-    const lote = ids.slice(i, i + 200)
-    const { data } = await supabase
-      .from('faturamento_asaas_operacoes')
-      .select('mensalidade_id, acao, situacao, erro, created_at')
-      .in('mensalidade_id', lote)
-      .in('situacao', ['pendente', 'processando', 'erro'])
-      .order('created_at', { ascending: false })
-    for (const op of ((data || []) as any[])) {
-      if (!op.mensalidade_id) continue
-      if (!operacoesPorMensalidade.has(op.mensalidade_id)) {
-        operacoesPorMensalidade.set(op.mensalidade_id, {
-          acao: op.acao,
-          situacao: op.situacao,
-          erro: op.erro || null,
-        })
-      }
+  for (const op of lotesOperacoes.flat()) {
+    if (!op.mensalidade_id) continue
+    if (!operacoesPorMensalidade.has(op.mensalidade_id)) {
+      operacoesPorMensalidade.set(op.mensalidade_id, {
+        acao: op.acao,
+        situacao: op.situacao,
+        erro: op.erro || null,
+      })
     }
   }
 

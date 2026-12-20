@@ -36,6 +36,7 @@ import {
 } from '@/lib/asaas-integracao'
 import { obterConfigAsaas } from '@/lib/asaas'
 import {
+  STATUS_ASAAS_ESTORNO_CHARGEBACK,
   rotuloSincronizacaoAsaas,
   statusPermiteAtualizarOuCancelar,
   statusProblematicoEstornoChargeback,
@@ -1018,14 +1019,45 @@ async function validarAcessoListagemCobrancas(
 
   const { data: pessoa } = await supabase
     .from('people')
-    .select('id')
+    .select('id, school_id, is_super_admin, perfil_id')
     .eq('id', pessoaId)
     .maybeSingle()
   if (!pessoa) throw new Error('Usuário não identificado')
 
-  const { validarEscolaDaPessoa, validarPermissaoServer } = await import('./perfis')
-  await validarEscolaDaPessoa(pessoaId, schoolId)
-  await validarPermissaoServer(pessoaId, FAT_RECURSO_COBRANCAS, 'visualizar')
+  if (pessoa.is_super_admin) return
+  if (pessoa.school_id !== schoolId) {
+    throw new Error('Acesso negado: escola não permitida')
+  }
+
+  const [vinculosRes, recursoRes] = await Promise.all([
+    supabase.from('people_perfis').select('perfil_id').eq('person_id', pessoaId),
+    supabase.from('recursos').select('id').eq('codigo', FAT_RECURSO_COBRANCAS).maybeSingle(),
+  ])
+
+  let perfilIds: string[] = vinculosRes.error
+    ? []
+    : ((vinculosRes.data || []) as Array<{ perfil_id: string }>).map((v) => v.perfil_id)
+  if (perfilIds.length === 0 && pessoa.perfil_id) perfilIds = [pessoa.perfil_id]
+  if (perfilIds.length === 0) throw new Error('Acesso negado: permissão insuficiente')
+  if (!recursoRes.data) throw new Error('Acesso negado: permissão insuficiente')
+
+  const [perfisRes, permissoesRes] = await Promise.all([
+    supabase.from('perfis').select('id').in('id', perfilIds).eq('ativo', true),
+    supabase
+      .from('perfis_permissoes')
+      .select('perfil_id, visualizar')
+      .in('perfil_id', perfilIds)
+      .eq('recurso_id', recursoRes.data.id)
+      .eq('school_id', pessoa.school_id),
+  ])
+
+  const perfisAtivos = new Set(
+    ((perfisRes.data || []) as Array<{ id: string }>).map((p) => p.id)
+  )
+  const permitido = (
+    (permissoesRes.data || []) as Array<{ perfil_id: string; visualizar: boolean }>
+  ).some((p) => perfisAtivos.has(p.perfil_id) && p.visualizar === true)
+  if (!permitido) throw new Error('Acesso negado: permissão insuficiente')
 }
 
 type PlanoCobrancaRow = {
@@ -1057,14 +1089,10 @@ type MensalidadeCobrancaRow = {
   sincronizado_em: string | null
 }
 
-export async function listarCobrancas(
-  schoolId: string | null,
-  filtros: FiltrosCobrancas,
-  pessoaId?: string | null
+async function executarListagemCobrancas(
+  schoolId: string,
+  filtros: FiltrosCobrancas
 ): Promise<{ total: number; itens: CobrancaItem[] }> {
-  if (!schoolId) throw new Error('Selecione uma unidade escolar')
-  await validarAcessoListagemCobrancas(pessoaId, schoolId)
-
   let idsTurma: string[] | null = null
   if (filtros.turmaId) {
     const { data: mats } = await supabase
@@ -1093,67 +1121,115 @@ export async function listarCobrancas(
   }
   if (listaPlanos.length === 0) return { total: 0, itens: [] }
 
-  const planoDe = new Map(listaPlanos.map((p) => [p.id, p]))
   const matriculaIds = [...new Set(listaPlanos.map((p) => p.matricula_id).filter(Boolean))]
+  const respIds = [
+    ...new Set(listaPlanos.map((p) => p.responsavel_id).filter(Boolean) as string[]),
+  ]
+
+  const [lotesMatriculas, resps] = await Promise.all([
+    Promise.all(
+      chunksCobrancas(matriculaIds, TAMANHO_CHUNK_COBRANCAS).map(async (lote) => {
+        const { data: mats, error: erroMats } = await supabase
+          .from('academico_matriculas')
+          .select('id, turma:turma_id(nome, tipos_turma), aluno:aluno_id(nome_completo)')
+          .in('id', lote)
+        if (erroMats) throw new Error('Não foi possível carregar as cobranças')
+        return (mats || []) as MatriculaCobrancaRow[]
+      })
+    ),
+    (async () => {
+      if (respIds.length === 0) return [] as Array<{ id: string; nome_completo: string }>
+      const { data } = await supabase
+        .from('people')
+        .select('id, nome_completo')
+        .in('id', respIds)
+      return (data || []) as Array<{ id: string; nome_completo: string }>
+    })(),
+  ])
 
   const matDe = new Map<
     string,
     { aluno_nome: string; turma_nome: string; tipo_cobranca: TipoCobranca }
   >()
-  for (const lote of chunksCobrancas(matriculaIds, TAMANHO_CHUNK_COBRANCAS)) {
-    const { data: mats, error: erroMats } = await supabase
-      .from('academico_matriculas')
-      .select('id, turma:turma_id(nome, tipos_turma), aluno:aluno_id(nome_completo)')
-      .in('id', lote)
-    if (erroMats) throw new Error('Não foi possível carregar as cobranças')
-    for (const row of (mats || []) as MatriculaCobrancaRow[]) {
-      if (!row.id) continue
-      matDe.set(row.id, {
-        aluno_nome: row.aluno?.nome_completo || 'Aluno',
-        turma_nome: row.turma?.nome || '—',
-        tipo_cobranca: classificarTipoCobranca(row.turma?.tipos_turma),
-      })
+  for (const row of lotesMatriculas.flat()) {
+    if (!row.id) continue
+    matDe.set(row.id, {
+      aluno_nome: row.aluno?.nome_completo || 'Aluno',
+      turma_nome: row.turma?.nome || '—',
+      tipo_cobranca: classificarTipoCobranca(row.turma?.tipos_turma),
+    })
+  }
+
+  const respDe = new Map(resps.map((r) => [r.id, r.nome_completo]))
+
+  // Aplica busca e tipo nos planos antes de carregar mensalidades: reduz muito o
+  // volume lido em buscas por aluno/responsável sem alterar o resultado final.
+  const buscaLower = (filtros.busca || '').toLowerCase().trim()
+  const tipoFiltro = filtros.tipo && filtros.tipo !== 'todas' ? filtros.tipo : null
+  const planosConsiderados = listaPlanos.filter((p) => {
+    const info = matDe.get(p.matricula_id)
+    const tipoCobranca = info?.tipo_cobranca || 'curricular'
+    if (tipoFiltro && tipoCobranca !== tipoFiltro) return false
+    if (buscaLower) {
+      const responsavelNome = p.responsavel_id ? respDe.get(p.responsavel_id) || '' : ''
+      const alvo = `${info?.aluno_nome || 'Aluno'} ${responsavelNome}`.toLowerCase()
+      if (!alvo.includes(buscaLower)) return false
     }
-  }
+    return true
+  })
+  if (planosConsiderados.length === 0) return { total: 0, itens: [] }
 
-  const respIds = [
-    ...new Set(listaPlanos.map((p) => p.responsavel_id).filter(Boolean) as string[]),
-  ]
-  let respDe = new Map<string, string>()
-  if (respIds.length > 0) {
-    const { data: resps } = await supabase
-      .from('people')
-      .select('id, nome_completo')
-      .in('id', respIds)
-    respDe = new Map(
-      ((resps || []) as Array<{ id: string; nome_completo: string }>).map((r) => [
-        r.id,
-        r.nome_completo,
-      ])
-    )
-  }
-
-  const planoIds = listaPlanos.map((p) => p.id)
+  const planoDe = new Map(planosConsiderados.map((p) => [p.id, p]))
+  const planoIds = planosConsiderados.map((p) => p.id)
+  const hoje = hojeISO()
   const mensalidades: MensalidadeCobrancaRow[] = []
-  for (const lote of chunksCobrancas(planoIds, TAMANHO_CHUNK_COBRANCAS)) {
-    try {
-      const loteMens = await buscarTodasAsPaginasCobrancas<MensalidadeCobrancaRow>((from, to) => {
-        let q = supabase
-          .from('faturamento_mensalidades')
-          .select(
-            'id, plano_id, competencia, numero_parcela, valor, vencimento, situacao, pago_em, forma_baixa, asaas_status, asaas_payment_id, asaas_ambiente, invoice_url, sincronizado_em'
-          )
-          .in('plano_id', lote)
-          .order('vencimento', { ascending: true })
-          .order('id', { ascending: true })
-        if (filtros.competenciaDe) q = q.gte('competencia', filtros.competenciaDe)
-        if (filtros.competenciaAte) q = q.lte('competencia', filtros.competenciaAte)
-        return q.range(from, to)
-      })
-      mensalidades.push(...loteMens)
-    } catch {
-      throw new Error('Não foi possível carregar as cobranças')
-    }
+
+  try {
+    const lotesMensalidades = await Promise.all(
+      chunksCobrancas(planoIds, TAMANHO_CHUNK_COBRANCAS).map((lote) =>
+        buscarTodasAsPaginasCobrancas<MensalidadeCobrancaRow>((from, to) => {
+          let q = supabase
+            .from('faturamento_mensalidades')
+            .select(
+              'id, plano_id, competencia, numero_parcela, valor, vencimento, situacao, pago_em, forma_baixa, asaas_status, asaas_payment_id, asaas_ambiente, invoice_url, sincronizado_em'
+            )
+            .in('plano_id', lote)
+            .order('vencimento', { ascending: true })
+            .order('id', { ascending: true })
+          if (filtros.competenciaDe) q = q.gte('competencia', filtros.competenciaDe)
+          if (filtros.competenciaAte) q = q.lte('competencia', filtros.competenciaAte)
+          switch (filtros.situacao) {
+            case 'pagas':
+              q = q.eq('situacao', 'pago')
+              break
+            case 'em_aberto':
+              q = q.eq('situacao', 'pendente')
+              break
+            case 'vencidas':
+              q = q.eq('situacao', 'pendente').lt('vencimento', hoje)
+              break
+            case 'a_vencer':
+              q = q.eq('situacao', 'pendente').gte('vencimento', hoje)
+              break
+            case 'canceladas':
+              q = q.eq('situacao', 'cancelado')
+              break
+            case 'isentas':
+              q = q.eq('situacao', 'isento')
+              break
+            default:
+              break
+          }
+          if (filtros.asaasSituacao === 'estorno_chargeback') {
+            q = q.in('asaas_status', [...STATUS_ASAAS_ESTORNO_CHARGEBACK])
+          }
+          return q.range(from, to)
+        })
+      )
+    )
+    mensalidades.push(...lotesMensalidades.flat())
+  } catch {
+    throw new Error('Não foi possível carregar as cobranças')
   }
 
   mensalidades.sort((a, b) => {
@@ -1188,7 +1264,6 @@ export async function listarCobrancas(
     })
   }
 
-  const hoje = hojeISO()
   const mensDe = new Map(mensalidades.map((m) => [m.id, m]))
   let filtradas = filtrarParcelasCobrancas(parcelas, {
     situacao: filtros.situacao,
@@ -1244,6 +1319,18 @@ export async function listarCobrancas(
   })
 
   return { total, itens }
+}
+
+export async function listarCobrancas(
+  schoolId: string | null,
+  filtros: FiltrosCobrancas,
+  pessoaId?: string | null
+): Promise<{ total: number; itens: CobrancaItem[] }> {
+  if (!schoolId) throw new Error('Selecione uma unidade escolar')
+  const validacao = validarAcessoListagemCobrancas(pessoaId, schoolId)
+  const carga = executarListagemCobrancas(schoolId, filtros)
+  const [, resultado] = await Promise.all([validacao, carga])
+  return resultado
 }
 
 export async function baixarMensalidades(
