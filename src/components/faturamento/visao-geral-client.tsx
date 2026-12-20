@@ -135,30 +135,12 @@ export default function VisaoGeralClient() {
     void load()
   }, [tabActive, load])
 
-  const limparPendenciaUrl = () => {
-    const params = new URLSearchParams(searchParams.toString())
-    params.delete('pendencia')
-    const qs = params.toString()
-    router.replace(qs ? `/faturamento?${qs}` : '/faturamento')
-  }
-
   const abrirAlunosSemResponsavel = () => {
     setAlunosDialogOpen(true)
-    const params = new URLSearchParams()
-    params.set('pendencia', 'sem-responsavel')
-    if (isSuperAdmin && effectiveSchoolId) params.set('escola', effectiveSchoolId)
-    if (anoId) params.set('ano', anoId)
-    if (turmaId !== '__all__') params.set('turma', turmaId)
-    router.replace(`/faturamento?${params.toString()}`)
   }
 
   const abrirPendenciasSincronizacao = () => {
     setSyncDialogOpen(true)
-    const params = new URLSearchParams()
-    params.set('pendencia', 'sync-asaas')
-    if (isSuperAdmin && effectiveSchoolId) params.set('escola', effectiveSchoolId)
-    if (anoId) params.set('ano', anoId)
-    router.replace(`/faturamento?${params.toString()}`)
   }
 
   if (authLoading) {
@@ -279,10 +261,7 @@ export default function VisaoGeralClient() {
           open={alunosDialogOpen}
           onOpenChange={(open) => {
             setAlunosDialogOpen(open)
-            if (!open) {
-              limparPendenciaUrl()
-              void load()
-            }
+            if (!open) void load()
           }}
           schoolId={effectiveSchoolId}
           anoLetivoId={anoId}
@@ -299,10 +278,7 @@ export default function VisaoGeralClient() {
           open={syncDialogOpen}
           onOpenChange={(open) => {
             setSyncDialogOpen(open)
-            if (!open) {
-              limparPendenciaUrl()
-              void load()
-            }
+            if (!open) void load()
           }}
           schoolId={effectiveSchoolId}
           anoLetivoId={anoId}

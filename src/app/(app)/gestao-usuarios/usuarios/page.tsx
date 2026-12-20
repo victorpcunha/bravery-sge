@@ -70,6 +70,7 @@ export default function UsuariosPage() {
   const editFromUrlParam = searchParams.get('edit')
   const abaFromUrlParam = searchParams.get('aba')
   const retornoFromUrlParam = searchParams.get('retorno')
+  const escolaFromUrlParam = searchParams.get('escola')
   const initialTab = editFromUrlParam && abaFromUrlParam === 'responsaveis' ? 'responsaveis' : null
   const retornoHref =
     retornoFromUrlParam && retornoFromUrlParam.startsWith('/faturamento')
@@ -89,6 +90,13 @@ export default function UsuariosPage() {
   const editUrlProcessed = useRef(false)
 
   const effectiveSchoolId = isSuperAdmin ? selectedSchoolId : schoolId
+
+  useEffect(() => {
+    if (!isSuperAdmin || !escolaFromUrlParam || allSchools.length === 0) return
+    if (allSchools.some((s) => s.id === escolaFromUrlParam)) {
+      setSelectedSchoolId((prev) => prev ?? escolaFromUrlParam)
+    }
+  }, [isSuperAdmin, escolaFromUrlParam, allSchools])
 
   const {
     dados: pessoas,
@@ -236,8 +244,8 @@ export default function UsuariosPage() {
       editUrlProcessed.current = true
       setEditPerson(pessoa)
       setModalOpen(true)
-    } else if (pessoas.length > 0) {
-      getPerson(editFromUrl, isSuperAdmin ? null : schoolId)
+    } else if (hasLoadedOnce) {
+      getPerson(editFromUrl, effectiveSchoolId ?? (isSuperAdmin ? null : schoolId))
         .then((p) => {
           if (p) {
             editUrlProcessed.current = true
@@ -247,7 +255,7 @@ export default function UsuariosPage() {
         })
         .catch(() => {})
     }
-  }, [pessoas, editFromUrlParam, isSuperAdmin, schoolId])
+  }, [pessoas, hasLoadedOnce, editFromUrlParam, isSuperAdmin, schoolId, effectiveSchoolId])
 
   const handleSaved = () => {
     setModalOpen(false)

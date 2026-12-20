@@ -116,7 +116,12 @@ export function AlunosSemResponsavelDialog({
     if (anoLetivoId) params.set('ano', anoLetivoId)
     if (turmaId !== '__all__') params.set('turma', turmaId)
     const retorno = `/faturamento?${params.toString()}`
-    const destino = `/gestao-usuarios/usuarios?edit=${encodeURIComponent(item.aluno_id)}&aba=responsaveis&retorno=${encodeURIComponent(retorno)}`
+    const paramsDestino = new URLSearchParams()
+    paramsDestino.set('edit', item.aluno_id)
+    paramsDestino.set('aba', 'responsaveis')
+    paramsDestino.set('retorno', retorno)
+    if (escolaContexto) paramsDestino.set('escola', escolaContexto)
+    const destino = `/gestao-usuarios/usuarios?${paramsDestino.toString()}`
     onOpenChange(false)
     router.push(destino)
   }
