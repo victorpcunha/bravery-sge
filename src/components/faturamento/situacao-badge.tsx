@@ -17,9 +17,9 @@ import {
 
 const ROTULO_MENSALIDADE: Record<SituacaoMensalidadeDerivada, string> = {
   pendente: 'Pendente',
-  pago: 'Pago',
-  cancelado: 'Cancelado',
-  isento: 'Isento',
+  pago: 'Paga',
+  cancelado: 'Cancelada',
+  isento: 'Isenta',
   vencida: 'Vencida',
 }
 

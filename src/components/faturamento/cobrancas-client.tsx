@@ -420,8 +420,10 @@ export default function CobrancasClient() {
                     <TableCell className="tabular-nums font-mono">{dataBR(i.vencimento)}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatarMoeda(i.valor)}</TableCell>
                     <TableCell>
+                      <MensalidadeBadge situacao={i.derivada} />
+                    </TableCell>
+                    <TableCell>
                       <div className="flex flex-col items-start gap-1">
-                        <MensalidadeBadge situacao={i.derivada} />
                         <SincronizacaoAsaasBadge sincronizacao={i.sincronizacao} />
                         {i.sincronizacao.erro && (
                           <span className="text-[12px] text-destructive">{i.sincronizacao.erro}</span>
@@ -429,7 +431,11 @@ export default function CobrancasClient() {
                       </div>
                     </TableCell>
                     <TableCell className="text-muted-foreground text-[13px]">
-                      {i.pago_em ? `${dataBR(i.pago_em)}${i.forma_baixa ? ` · ${i.forma_baixa}` : ''}` : i.responsavel_nome || '—'}
+                      {i.pago_em
+                        ? `${dataBR(i.pago_em)}${i.forma_baixa ? ` · ${i.forma_baixa}` : ''}`
+                        : i.responsavel_nome
+                          ? `Resp.: ${i.responsavel_nome}`
+                          : '—'}
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex flex-wrap items-center justify-end gap-1.5">

@@ -45,7 +45,7 @@ export function statusPermiteAtualizarOuCancelar(status: StatusAsaas): boolean {
 export const ROTULOS_SINCRONIZACAO_ASAAS: Record<SincronizacaoAsaas, string> = {
   nao_enviada: 'Não enviada',
   enviada: 'Enviada ao Asaas',
-  paga: 'Paga',
+  paga: 'Paga no Asaas',
   estornada_chargeback: 'Estornada/Chargeback',
   erro_sincronizacao: 'Erro de sincronização',
   removida: 'Removida no Asaas',
