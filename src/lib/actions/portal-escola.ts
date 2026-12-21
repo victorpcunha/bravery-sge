@@ -29,7 +29,7 @@ export async function getEscolaPortal(slug: string): Promise<EscolaPortal> {
 
   const { data: school } = await supabase
     .from('schools')
-    .select('id, nome_escola, portal_habilitado, portal_slug, portal_vis_boletim, portal_vis_frequencia, portal_vis_horarios, portal_vis_ocorrencias, portal_vis_comunicados, portal_vis_documentos')
+    .select('id, nome_escola, portal_habilitado, portal_slug, portal_vis_boletim, portal_vis_frequencia, portal_vis_horarios, portal_vis_ocorrencias, portal_vis_comunicados, portal_vis_documentos, portal_vis_financeiro')
     .eq('portal_slug', norm)
     .maybeSingle()
 
@@ -43,6 +43,7 @@ export async function getEscolaPortal(slug: string): Promise<EscolaPortal> {
     portal_vis_ocorrencias?: boolean | null
     portal_vis_comunicados?: boolean | null
     portal_vis_documentos?: boolean | null
+    portal_vis_financeiro?: boolean | null
   } | null
 
   if (!s) return { ok: false, motivo: 'desconhecida' }
@@ -85,6 +86,7 @@ export async function getEscolaPortal(slug: string): Promise<EscolaPortal> {
       ocorrencias: s.portal_vis_ocorrencias,
       comunicados: s.portal_vis_comunicados,
       documentos: s.portal_vis_documentos,
+      financeiro: s.portal_vis_financeiro,
     }),
     documentosLiberados: await getDocumentosLiberadosMapa(s.id),
   }
@@ -120,6 +122,7 @@ export async function exigirModuloVisivel(
     : modulo === 'horarios' ? 'portal_vis_horarios'
     : modulo === 'ocorrencias' ? 'portal_vis_ocorrencias'
     : modulo === 'comunicados' ? 'portal_vis_comunicados'
+    : modulo === 'financeiro' ? 'portal_vis_financeiro'
     : 'portal_vis_documentos'
   const { data } = await supabase
     .from('schools')
@@ -151,7 +154,7 @@ export async function getModulosVisiveis(schoolId: string): Promise<ModulosVisiv
   if (!schoolId) return todosVisiveis()
   const { data } = await supabase
     .from('schools')
-    .select('portal_vis_boletim, portal_vis_frequencia, portal_vis_horarios, portal_vis_ocorrencias, portal_vis_comunicados, portal_vis_documentos')
+    .select('portal_vis_boletim, portal_vis_frequencia, portal_vis_horarios, portal_vis_ocorrencias, portal_vis_comunicados, portal_vis_documentos, portal_vis_financeiro')
     .eq('id', schoolId)
     .maybeSingle()
   if (!data) return todosVisiveis()
@@ -162,6 +165,7 @@ export async function getModulosVisiveis(schoolId: string): Promise<ModulosVisiv
     portal_vis_ocorrencias?: boolean | null
     portal_vis_comunicados?: boolean | null
     portal_vis_documentos?: boolean | null
+    portal_vis_financeiro?: boolean | null
   }
   return normalizarVisiveis({
     boletim: s.portal_vis_boletim,
@@ -170,6 +174,7 @@ export async function getModulosVisiveis(schoolId: string): Promise<ModulosVisiv
     ocorrencias: s.portal_vis_ocorrencias,
     comunicados: s.portal_vis_comunicados,
     documentos: s.portal_vis_documentos,
+    financeiro: s.portal_vis_financeiro,
   })
 }
 

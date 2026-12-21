@@ -179,7 +179,7 @@ export function PendenciasSincronizacaoDialog({
                             {op.aluno_nome || 'Registro sem aluno'} · {ROTULO_ACAO[op.acao]}
                           </p>
                           <p className="text-[13px] text-muted-foreground">
-                            Situação: {op.situacao} · tentativas: {op.tentativas} · {new Date(op.created_at).toLocaleString('pt-BR')}
+                            Situação: {op.situacao} · origem: {op.origem === 'automatica' ? 'automática' : 'manual'} · tentativas: {op.tentativas} · {new Date(op.created_at).toLocaleString('pt-BR')}
                           </p>
                           {op.erro && <p className="text-[13px] text-destructive">{op.erro}</p>}
                         </div>

@@ -13,6 +13,7 @@ import {
   carregarDadosSyncResponsavelFinanceiro,
   sincronizarResponsavelFinanceiroDoAluno,
 } from '@/lib/faturamento-responsavel-sync'
+import { enfileirarCobrancasAutomaticasDoAluno } from '@/lib/asaas-fila'
 
 const supabase = getSupabaseAdmin()
 
@@ -896,6 +897,13 @@ export async function definirResponsavelFinanceiro(
         pessoaId || null,
         resposta.aluno_nome ?? null
       )
+    }
+    try {
+      await enfileirarCobrancasAutomaticasDoAluno(alunoId, {
+        origemAuditoria: 'definir_responsavel_financeiro',
+      })
+    } catch {
+      // A varredura/cron retoma a emissão automática.
     }
     return
   }

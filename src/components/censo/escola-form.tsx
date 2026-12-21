@@ -281,6 +281,7 @@ const escolaFormSchema = z.object({
   portal_vis_ocorrencias: z.string().optional(),
   portal_vis_comunicados: z.string().optional(),
   portal_vis_documentos: z.string().optional(),
+  portal_vis_financeiro: z.string().optional(),
   // Documentos disponíveis no portal (spec 041; mapa id → liberado; ausente = liberado)
   portal_documentos: z.record(z.string(), z.boolean()).optional(),
 
@@ -1386,6 +1387,7 @@ export function EscolaForm({
   const portalSlugWatch = useWatch({ control, name: 'portal_slug' })
   const nomeEscolaWatch = useWatch({ control, name: 'nome_escola' })
   const portalAtivo = portalHabilitadoWatch === '1'
+  const [confirmarDesativarFinanceiro, setConfirmarDesativarFinanceiro] = useState(false)
   const slugNormalizado = normalizarSlug(portalSlugWatch || '')
   const municipioDocSelecionado = MUNICIPIOS_CEARA.find(m => m.codigo === municipioDocWatch)
   const municipioDocNome = municipioDocSelecionado ? `${municipioDocSelecionado.nome} / ${municipioDocSelecionado.uf}` : ''
@@ -2418,7 +2420,13 @@ export function EscolaForm({
                                     label={m.rotulo}
                                     active={field.value !== '0'}
                                     disabled={readOnly}
-                                    onClick={() => field.onChange(field.value === '0' ? '1' : '0')}
+                                    onClick={() => {
+                                      if (m.chave === 'financeiro' && field.value !== '0' && portalAtivo) {
+                                        setConfirmarDesativarFinanceiro(true)
+                                        return
+                                      }
+                                      field.onChange(field.value === '0' ? '1' : '0')
+                                    }}
                                   />
                                 )}
                               />
@@ -3615,6 +3623,33 @@ export function EscolaForm({
           </div>
         </form>
       </Form>
+
+      <Dialog open={confirmarDesativarFinanceiro} onOpenChange={setConfirmarDesativarFinanceiro}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-heading text-[20px] font-semibold">Desativar Financeiro no portal?</DialogTitle>
+            <DialogDescription className="text-[15px] text-muted-foreground">
+              Os responsáveis desta escola deixarão de visualizar o módulo Financeiro e o acesso direto será bloqueado.
+              Você poderá reativá-lo quando quiser.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={() => setConfirmarDesativarFinanceiro(false)}>
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => {
+                form.setValue('portal_vis_financeiro', '0', { shouldDirty: true })
+                setConfirmarDesativarFinanceiro(false)
+              }}
+            >
+              Desativar Financeiro
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

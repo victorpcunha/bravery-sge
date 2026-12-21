@@ -41,6 +41,7 @@ export type School = {
   portal_vis_ocorrencias?: boolean | null
   portal_vis_comunicados?: boolean | null
   portal_vis_documentos?: boolean | null
+  portal_vis_financeiro?: boolean | null
   created_at: string
   updated_at: string
 }

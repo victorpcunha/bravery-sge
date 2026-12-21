@@ -31,6 +31,7 @@ import {
 } from '@/lib/actions/faturamento'
 import {
   enviarMensalidadesAsaas,
+  processarFilaAsaasAutomatica,
   reprocessarSincronizacaoAsaas,
 } from '@/lib/actions/faturamento-asaas'
 import { getTurmasAtivas } from '@/lib/actions/matriculas'
@@ -117,6 +118,16 @@ export default function CobrancasClient() {
   const podeVisualizar = pode.visualizar('faturamento.cobrancas')
   const podeEditar = pode.editar('faturamento.cobrancas')
   const podeGerar = pode.criar('faturamento.cobrancas')
+  const podeDispararFila = podeVisualizar || pode.visualizar('faturamento.visao-geral')
+
+  useEffect(() => {
+    if (!effectiveSchoolId || !podeDispararFila) return
+    void processarFilaAsaasAutomatica(effectiveSchoolId, pessoaId || null, {
+      limite: 5,
+      orcamentoMs: 12000,
+      varrer: true,
+    }).catch(() => undefined)
+  }, [effectiveSchoolId, pessoaId, podeDispararFila])
 
   useEffect(() => { if (!authLoading && !user) router.push('/login') }, [user, authLoading, router])
 
@@ -199,7 +210,10 @@ export default function CobrancasClient() {
   const handleBaixa = async () => {
     try {
       const r = await baixarMensalidades(selecionados, { pagoEm, forma, observacao: obs || undefined }, pessoaId || null)
-      toast.success(`${r.baixadas} mensalidade(s) baixada(s)${r.ignoradas.length > 0 ? ` — ${r.ignoradas.length} ignorada(s) (já não pendentes)` : ''}`)
+      const sufixoExterno = r.comCobrancaExterna > 0
+        ? ` — cancelamento de ${r.comCobrancaExterna} fatura(s) no Asaas em processamento`
+        : ''
+      toast.success(`${r.baixadas} mensalidade(s) baixada(s)${r.ignoradas.length > 0 ? ` — ${r.ignoradas.length} ignorada(s) (já não pendentes)` : ''}${sufixoExterno}`)
       setBaixaOpen(false)
       setSelecionados([])
       setPagoEm('')

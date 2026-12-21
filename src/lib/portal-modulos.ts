@@ -10,6 +10,7 @@ export const MODULOS_PORTAL = [
   { chave: 'ocorrencias', rotulo: 'Ocorrências', coluna: 'portal_vis_ocorrencias' },
   { chave: 'comunicados', rotulo: 'Comunicados', coluna: 'portal_vis_comunicados' },
   { chave: 'documentos', rotulo: 'Documentos', coluna: 'portal_vis_documentos' },
+  { chave: 'financeiro', rotulo: 'Financeiro', coluna: 'portal_vis_financeiro' },
 ] as const
 
 export type ModuloPortal = (typeof MODULOS_PORTAL)[number]['chave']
@@ -25,6 +26,7 @@ export function todosVisiveis(): ModulosVisiveis {
     ocorrencias: true,
     comunicados: true,
     documentos: true,
+    financeiro: true,
   }
 }
 

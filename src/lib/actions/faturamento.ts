@@ -18,16 +18,18 @@ import type {
   Abrangencia,
   AlunoSemResponsavelFinanceiro,
   ConfigInput,
-  FalhaLote,
   FiltroAsaasSituacao,
   FiltroSituacaoCobranca,
   FiltroTipoCobranca,
   ParcelaFinanceira,
   ResumoGeracao,
   ResultadoLote,
+  ResumoGeracaoAutomatica,
   StatusSincronizacaoAsaas,
   TipoCobranca,
 } from '@/lib/faturamento-tipos'
+import { gerarPlanosAutomaticos } from '@/lib/faturamento-automatico'
+import { enfileirarCobrancasAutomaticas } from '@/lib/asaas-fila'
 import {
   obterResponsavelFinanceiroAtivo,
   obterEstadosSincronizacaoAsaas,
@@ -236,6 +238,41 @@ function validarConfigInput(input: ConfigInput) {
   if (input.mes_final < input.mes_inicial) throw new Error('Mês final deve ser maior ou igual ao mês inicial')
 }
 
+async function gerarResumoAutomaticoConfiguracao(
+  schoolId: string,
+  anoLetivoId: string,
+  pessoaId?: string | null
+): Promise<ResumoGeracaoAutomatica> {
+  try {
+    const r = await gerarPlanosAutomaticos({
+      schoolId,
+      anoLetivoId,
+      pessoaId,
+      origem: 'geracao_automatica_configuracao',
+    })
+    return {
+      planosCriados: r.planosCriados,
+      mensalidadesCriadas: r.mensalidadesCriadas,
+      preservados: r.preservados,
+      naoAfetadas: r.naoAfetadas,
+      semResponsavel: r.semResponsavel,
+      inconsistencias: r.inconsistencias,
+      cobrancasEnfileiradas: r.cobrancasEnfileiradas,
+    }
+  } catch (e) {
+    return {
+      planosCriados: 0,
+      mensalidadesCriadas: 0,
+      preservados: 0,
+      naoAfetadas: 0,
+      semResponsavel: 0,
+      inconsistencias: [],
+      cobrancasEnfileiradas: 0,
+      falha: e instanceof Error ? e.message : 'Não foi possível gerar os planos automaticamente',
+    }
+  }
+}
+
 export async function salvarConfiguracao(
   schoolId: string,
   input: ConfigFormInput,
@@ -271,7 +308,8 @@ export async function salvarConfiguracao(
       .single()
     if (error) throw new Error('Não foi possível salvar a configuração')
     await auditarFaturamento('editar', 'faturamento_configuracoes', data.id, pessoaId, schoolId, data.titulo || `Configuração ${data.mes_inicial}–${data.mes_final}`, anterior, data)
-    return data as ConfiguracaoRow
+    const geracao_automatica = await gerarResumoAutomaticoConfiguracao(schoolId, input.ano_letivo_id, pessoaId)
+    return { ...(data as ConfiguracaoRow), geracao_automatica }
   }
 
   const { data, error } = await supabase
@@ -281,7 +319,8 @@ export async function salvarConfiguracao(
     .single()
   if (error) throw new Error('Não foi possível salvar a configuração')
   await auditarFaturamento('criar', 'faturamento_configuracoes', data.id, pessoaId, schoolId, data.titulo || `Configuração ${data.mes_inicial}–${data.mes_final}`, null, data)
-  return data as ConfiguracaoRow
+  const geracao_automatica = await gerarResumoAutomaticoConfiguracao(schoolId, input.ano_letivo_id, pessoaId)
+  return { ...(data as ConfiguracaoRow), geracao_automatica }
 }
 
 export async function excluirConfiguracao(id: string, schoolId: string, pessoaId?: string | null) {
@@ -506,98 +545,25 @@ export async function gerarPlanosEmMassa(
   const overrides = opts.configId
     ? await carregarOverridesDeConfig(schoolId, opts.configId)
     : undefined
-  const { simulados, jaConfiguradas } = await resolverPlanos(schoolId, abrangencia, overrides)
-
-  const criados: string[] = []
-  const falhas: FalhaLote[] = []
-  const aCriar: Record<string, unknown>[] = []
-  const mensalidadesBatch: Record<string, unknown>[] = []
-  let preservados = jaConfiguradas
-
-  const { data: ano } = await supabase
-    .from('academico_anos_letivos')
-    .select('data_inicio')
-    .eq('id', abrangencia.anoLetivoId)
-    .maybeSingle()
-  const anoRef = ano?.data_inicio ? anoDeDataISO(String(ano.data_inicio).slice(0, 10)) : new Date().getFullYear()
-
-  for (const s of simulados) {
-    const { data: existente } = await supabase
-      .from('faturamento_planos')
-      .select('id')
-      .eq('matricula_id', s.matricula.id)
-      .maybeSingle()
-
-    if (existente) {
-      if (!opts.substituir) { preservados++; continue }
-      const { data: pagas } = await supabase
-        .from('faturamento_mensalidades')
-        .select('id')
-        .eq('plano_id', existente.id)
-        .eq('situacao', 'pago')
-        .limit(1)
-      if (pagas && pagas.length > 0) {
-        falhas.push({
-          id: s.matricula.id, nome: s.matricula.aluno_nome,
-          motivo: 'Plano possui mensalidades pagas e não pode ser substituído',
-          proximoPasso: 'Ajuste o plano individualmente',
-        })
-        continue
-      }
-      await supabase.from('faturamento_planos').delete().eq('id', existente.id)
-    }
-
-    const qtd = s.mesFinal - s.mesInicial + 1
-    const planoId = crypto.randomUUID()
-    aCriar.push({
-      id: planoId,
-      school_id: schoolId,
-      matricula_id: s.matricula.id,
-      ano_letivo_id: abrangencia.anoLetivoId,
-      responsavel_id: s.responsavelId,
-      valor_mensalidade: s.valor,
-      dia_vencimento: s.dia,
-      mes_inicial: s.mesInicial,
-      mes_final: s.mesFinal,
-      qtd_mensalidades: qtd,
-      config_origem_id: s.configId,
-      situacao: 'ativo',
-    })
-    for (const [idx, comp] of gerarCompetencias(anoRef, s.mesInicial, s.mesFinal).entries()) {
-      const [a, m] = comp.split('-').map(Number)
-      mensalidadesBatch.push({
-        plano_id: planoId,
-        competencia: comp,
-        numero_parcela: idx + 1,
-        valor: s.valor,
-        vencimento: calcularVencimento(a, m, s.dia),
-        situacao: 'pendente',
-      })
-    }
-    criados.push(planoId)
-  }
-
-  // Inserts em lote (planos e mensalidades) — 1 registro de auditoria agregado ao final
-  for (let i = 0; i < aCriar.length; i += 200) {
-    const { error } = await supabase.from('faturamento_planos').insert(aCriar.slice(i, i + 200))
-    if (error) throw new Error('Não foi possível gerar os planos — nenhuma alteração foi aplicada')
-  }
-  for (let i = 0; i < mensalidadesBatch.length; i += 500) {
-    const { error } = await supabase.from('faturamento_mensalidades').insert(mensalidadesBatch.slice(i, i + 500))
-    if (error) {
-      await supabase.from('faturamento_planos').delete().in('id', criados)
-      throw new Error('Não foi possível gerar as mensalidades — nenhuma alteração foi aplicada')
-    }
-  }
+  const resultado = await gerarPlanosAutomaticos({
+    schoolId,
+    anoLetivoId: abrangencia.anoLetivoId,
+    turmaId: abrangencia.turmaId,
+    etapaId: abrangencia.etapaId,
+    matriculaIds: abrangencia.matriculaIds,
+    overrides,
+    pessoaId,
+    origem: opts.substituir ? 'geracao_massa_substituicao' : 'geracao_massa',
+  })
 
   await auditarFaturamentoMassa(pessoaId, schoolId, 'faturamento_planos', {
-    quantidade: criados.length,
-    preservados,
-    falhas: falhas.length,
+    quantidade: resultado.criados.length,
+    preservados: resultado.preservados,
+    falhas: 0,
     operacao: opts.substituir ? 'geracao_massa_substituicao' : 'geracao_massa',
   })
 
-  return { criados, falhas, preservados }
+  return { criados: resultado.criados, falhas: [], preservados: resultado.preservados }
 }
 
 async function carregarOverridesDeConfig(
@@ -882,8 +848,8 @@ export async function getVisaoGeral(
       pendencias.push({
         tipo: 'sem_plano',
         quantidade: semPlano,
-        acao: 'Configurar em massa',
-        href: '/faturamento/cobrancas',
+        acao: 'Gerar planos',
+        href: '/faturamento',
       })
     }
   }
@@ -1398,14 +1364,19 @@ export async function baixarMensalidades(
     )
   }
 
+  const comCobrancaExterna = baixadasComSync.filter(
+    (item) => item.mensalidade.asaas_payment_id
+  ).length
+
   await auditarFaturamentoMassa(pessoaId, schoolId, 'faturamento_mensalidades', {
     quantidade: baixadas,
     ignoradas: ignoradas.length,
     operacao: 'baixa_manual',
     forma: baixa.forma.trim(),
+    cobrancas_externas_cancelamento: comCobrancaExterna,
   })
 
-  return { baixadas, ignoradas }
+  return { baixadas, ignoradas, comCobrancaExterna }
 }
 
 export async function isentarMensalidades(ids: string[], motivo: string, pessoaId?: string | null) {
@@ -1699,6 +1670,15 @@ export async function criarPlanoIndividual(
   await auditarFaturamento('criar', 'faturamento_planos', plano.id, pessoaId, schoolId, mat2.aluno_nome, null, {
     matricula_id: input.matricula_id, valor: input.valor_mensalidade,
   })
+  try {
+    await enfileirarCobrancasAutomaticas({
+      schoolId,
+      planoIds: [String(plano.id)],
+      origemAuditoria: 'enfileiramento_plano_individual',
+    })
+  } catch {
+    // A emissão externa é retomada pela varredura/cron sem bloquear a criação do plano.
+  }
   return getPlanoPorMatricula(input.matricula_id)
 }
 
@@ -1869,6 +1849,15 @@ export async function atualizarPlano(
     .single()
   const mat = await nomeMatricula(anterior.matricula_id)
   await auditarFaturamento('editar', 'faturamento_planos', planoId, pessoaId, anterior.school_id, mat.aluno_nome, anterior, atualizado)
+  try {
+    await enfileirarCobrancasAutomaticas({
+      schoolId: anterior.school_id,
+      planoIds: [planoId],
+      origemAuditoria: 'enfileiramento_plano_atualizado',
+    })
+  } catch {
+    // A fila é retomada pela varredura/cron sem desfazer a atualização local.
+  }
   return getPlanoPorMatricula(anterior.matricula_id)
 }
 

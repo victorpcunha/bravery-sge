@@ -11,6 +11,7 @@ import {
   Ban,
   CheckCircle2,
   CircleDashed,
+  Loader2,
   RotateCcw,
   Send,
 } from 'lucide-react'
@@ -84,6 +85,7 @@ const STATUS_SINCRONIZACAO_ASAAS: Record<
   'success' | 'warning' | 'destructive' | 'info' | 'primary' | 'muted'
 > = {
   nao_enviada: 'muted',
+  preparando: 'info',
   enviada: 'info',
   paga: 'success',
   estornada_chargeback: 'warning',
@@ -94,6 +96,7 @@ const STATUS_SINCRONIZACAO_ASAAS: Record<
 function IconeSincronizacao({ estado }: { estado: SincronizacaoAsaas }) {
   const cls = 'h-3.5 w-3.5 shrink-0'
   if (estado === 'paga') return <CheckCircle2 className={cls} aria-hidden="true" />
+  if (estado === 'preparando') return <Loader2 className={`${cls} animate-spin`} aria-hidden="true" />
   if (estado === 'enviada') return <Send className={cls} aria-hidden="true" />
   if (estado === 'erro_sincronizacao') return <AlertTriangle className={cls} aria-hidden="true" />
   if (estado === 'estornada_chargeback') return <RotateCcw className={cls} aria-hidden="true" />

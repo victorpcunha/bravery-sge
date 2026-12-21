@@ -25,9 +25,10 @@ export type TipoCobranca = 'curricular' | 'aee_complementar'
 
 export type FiltroTipoCobranca = 'todas' | TipoCobranca
 
-/** Estado de sincronização com o provedor (spec 055). */
+/** Estado de sincronização com o provedor (spec 055/056). */
 export type SincronizacaoAsaas =
   | 'nao_enviada'
+  | 'preparando'
   | 'enviada'
   | 'paga'
   | 'estornada_chargeback'
@@ -67,6 +68,7 @@ export type OperacaoAsaasPendente = {
   situacao: 'pendente' | 'processando' | 'erro'
   erro: string | null
   tentativas: number
+  origem?: 'automatica' | 'manual'
   created_at: string
 }
 
@@ -277,4 +279,65 @@ export interface VisaoGeral {
   emAberto: number
   vencido: number
   pendencias: PendenciaGeral[]
+}
+
+/** Resumo retornado ao salvar configuração/gerar planos automaticamente (spec 056). */
+export type ResumoGeracaoAutomatica = {
+  planosCriados: number
+  mensalidadesCriadas: number
+  preservados: number
+  naoAfetadas: number
+  semResponsavel: number
+  inconsistencias: InconsistenciaGeracao[]
+  cobrancasEnfileiradas: number
+  falha?: string
+}
+
+/** Resultado de um ciclo de varredura/processamento da fila Asaas (spec 056). */
+export type ResultadoCicloFilaAsaas = {
+  enfileiradas: number
+  processadas: number
+  sucesso: number
+  falhas: number
+  restantes: number
+}
+
+export type EstadoFaturaPortal =
+  | 'disponivel'
+  | 'preparando'
+  | 'sob_demanda'
+  | 'indisponivel_cadastro'
+  | 'nao_aplicavel'
+
+export type MensalidadeFinanceiraPortal = {
+  id: string
+  competencia: string
+  vencimento: string
+  valor: number
+  situacao: SituacaoMensalidade
+  derivada: SituacaoMensalidadeDerivada
+  pagoEm: string | null
+  formaBaixa: string | null
+  fatura: {
+    estado: EstadoFaturaPortal
+    invoiceUrl: string | null
+  }
+}
+
+export type PlanoFinanceiroPortal = {
+  id: string
+  anoLetivoId: string
+  anoLetivoDescricao: string
+  ativoNoAno: boolean
+  origem: 'padrao' | 'individual'
+  valorMensalidade: number
+  situacao: SituacaoPlano
+  totais: { previsto: number; pago: number; emAberto: number }
+  mensalidades: MensalidadeFinanceiraPortal[]
+}
+
+export type FinanceiroAlunoPortal = {
+  aluno: { id: string; nome: string; turmaNome: string | null }
+  planos: PlanoFinanceiroPortal[]
+  temPreparoEmAndamento: boolean
 }

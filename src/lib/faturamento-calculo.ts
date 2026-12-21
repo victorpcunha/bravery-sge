@@ -56,6 +56,28 @@ export function hojeISO(): string {
   return `${ano}-${mes}-${dia}`
 }
 
+/** Último dia do mês de referência em ISO (YYYY-MM-DD). */
+export function ultimoDiaDoMesISO(referencia: string = hojeISO()): string {
+  const data = textoDataISO(referencia)
+  const [ano, mes] = data.split('-').map(Number)
+  if (!ano || !mes || mes < 1 || mes > 12) return data
+  const ultimo = new Date(ano, mes, 0).getDate()
+  return `${ano}-${String(mes).padStart(2, '0')}-${String(ultimo).padStart(2, '0')}`
+}
+
+/**
+ * Elegibilidade automática de emissão (spec 056): vencidas + mês corrente.
+ * Mensalidades futuras entram sob demanda no portal ou ao alcançarem a janela.
+ */
+export function estaNaJanelaAutomatica(
+  vencimento: string,
+  hoje: string = hojeISO()
+): boolean {
+  const data = textoDataISO(vencimento)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return false
+  return data <= ultimoDiaDoMesISO(hoje)
+}
+
 function somenteData(iso: string): string {
   return iso.slice(0, 10)
 }

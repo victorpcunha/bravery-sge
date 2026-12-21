@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Bell, ArrowLeftRight, CalendarCheck, CalendarDays, CalendarX, FolderOpen, GraduationCap, Megaphone, Star } from 'lucide-react'
+import { Bell, ArrowLeftRight, CalendarCheck, CalendarDays, CalendarX, FolderOpen, GraduationCap, Megaphone, Star, Wallet } from 'lucide-react'
 import { PageContainer } from '@/components/layout/page-container'
 import { Button } from '@/components/ui/button'
 import { StatCard } from '@/components/ui/stat-card'
@@ -92,6 +92,7 @@ export default function PortalInicioPage() {
     { href: `${base}/aluno/ocorrencias`, label: 'Ocorrências', Icon: Bell, modulo: 'ocorrencias' as const },
     { href: `${base}/aluno/comunicados`, label: 'Comunicados', Icon: Megaphone, modulo: 'comunicados' as const },
     { href: `${base}/aluno/documentos`, label: 'Documentos', Icon: FolderOpen, modulo: 'documentos' as const },
+    { href: `${base}/aluno/financeiro`, label: 'Financeiro', Icon: Wallet, modulo: 'financeiro' as const },
   ].filter(a => vis?.[a.modulo] !== false)
   const algumModuloVisivel = acessosRapidos.length > 0
 

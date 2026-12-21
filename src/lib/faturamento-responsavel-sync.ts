@@ -4,12 +4,14 @@
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoria } from '@/lib/auditoria'
 import { enfileirarOperacaoAsaas, executarOperacaoAsaas } from '@/lib/asaas-integracao'
+import { enfileirarCobrancasAutomaticasDoAluno } from '@/lib/asaas-fila'
 import { obterConfigAsaas } from '@/lib/asaas'
 import { statusPermiteAtualizarOuCancelar } from '@/lib/asaas-status'
 
 const supabase = getSupabaseAdmin()
 
 export type DadosSyncResponsavelFinanceiro = {
+  alunoId: string
   planos: any[]
   alunoNome: string | null
 }
@@ -102,6 +104,7 @@ export async function carregarDadosSyncResponsavelFinanceiro(
   }
 
   return {
+    alunoId,
     planos,
     alunoNome: (aluno as { nome_completo?: string | null } | null)?.nome_completo ?? null,
   }
@@ -212,6 +215,16 @@ export async function aplicarSincronizacaoResponsavelFinanceiro(
     pessoaId || null,
     alunoNome || null
   )
+
+  if (novoResponsavelId && dados.alunoId) {
+    try {
+      await enfileirarCobrancasAutomaticasDoAluno(dados.alunoId, {
+        origemAuditoria: 'troca_responsavel_financeiro',
+      })
+    } catch {
+      // A emissão externa é retomada pela varredura/cron.
+    }
+  }
 
   return {
     auditar: async () => {

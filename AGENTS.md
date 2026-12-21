@@ -642,13 +642,23 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
   - **Verificado**: `npx tsc --noEmit` limpo + `npx next build` verde (rota `/api/webhooks/asaas` presente); eslint tem apenas achados basais de `any`/`set-state-in-effect` (projeto sem suíte automatizada); QA manual do quickstart §1–§7 no Sandbox (incl. túnel de webhook) e migrations pendentes de ambiente.
   - Notas: 2 migrations (a aplicar); 0 novas deps npm; 0 novos recursos de permissão.
 
+- **Faturamento Automático e Financeiro no Portal do Responsável (spec 056, implementada 2026-12-20)**:
+  - Spec + plan + research + data-model + contracts + quickstart + tasks em `specs/056-faturamento-automatico-portal/`.
+  - **Geração automática de planos**: `src/lib/faturamento-automatico.ts` extrai resolução/inserção em lote; `salvarConfiguracao` gera automaticamente planos/mensalidades das matrículas ativas elegíveis sem plano e retorna `geracao_automatica`; `createMatricula` gera o plano da matrícula nova no mês de entrada; regras existentes preservadas (etapa específica > geral, ambiguidade, AEE/complementar excluídos, plano existente preservado, sem responsável vira pendência); `gerarPlanosEmMassa` reutiliza o helper.
+  - **Fila automática Asaas**: `src/lib/asaas-fila.ts` enfileira mensalidades pendentes elegíveis (vencidas/mês corrente; futuras sob demanda no portal) no outbox existente com `payload.origem='automatica'`, claim condicional, retry/backoff (até 5 tentativas), varredura e processamento em lotes limitados; `processarFilaAsaasAutomatica` em `faturamento-asaas.ts` + `GET/POST /api/cron/asaas` autenticado por `CRON_SECRET` (`.env.example`, `vercel.json` diário) + disparo oportunista nas telas de Configuração/Cobranças/Visão Geral; `SincronizacaoAsaas` ganhou `preparando` ("Preparando fatura"); hooks automáticos em `salvarConfiguracao`, `gerarPlanosEmMassa`, `criarPlanoIndividual`, `atualizarPlano`, matrícula/plano individual e responsável financeiro.
+  - **Portal Financeiro**: `src/lib/actions/portal-financeiro.ts` (`getFinanceiroPortal`/`prepararFaturaPortal`) valida `validarVinculoPortal` + `exigirModuloVisivel('financeiro')`, retorna todos os planos/mensalidades do aluno na escola (incluindo AEE/complementar) com estado de fatura (`disponivel`/`preparando`/`sob_demanda`/`indisponivel_cadastro`); `FinanceiroPortal` em `src/components/portal/financeiro-portal.tsx` + página `src/app/portal/[slug]/aluno/financeiro/page.tsx`, item no sidebar e acesso rápido no Início, "Abrir fatura"/"Copiar link"/"Preparar fatura" com polling e estados vazios/erro; pagamento segue no Asaas e webhook atualiza Paga.
+  - **Visibilidade por escola**: coluna `schools.portal_vis_financeiro BOOLEAN DEFAULT TRUE` + índice `idx_fat_asaas_ops_fila` (`supabase-migrations/patch_faturamento_automatico_portal.sql`, **aplicar via SQL Editor**); módulo no catálogo `portal-modulos.ts`/`portal-escola.ts`; pill "Financeiro" no card Portal do Responsável de `escola-form.tsx` com confirmação ao desativar e modo somente leitura.
+  - **Baixa manual**: `baixarMensalidades` mantém baixa local e cancelamento externo via outbox, retorna `comCobrancaExterna`; feedback em `cobrancas-client.tsx` indica cancelamento em processamento; envio automático nunca enfileira itens pagos/isentos/cancelados.
+  - **Verificado**: `npx tsc --noEmit` limpo, `npx next build` verde (rota `/api/cron/asaas` e `/portal/[slug]/aluno/financeiro` presentes), smoke Node dos helpers puros de janela/estado de sincronização OK; eslint sem novos achados nos arquivos novos (baseline pré-existente de `any`/`set-state-in-effect`). **Pendências de ambiente**: homologar `quickstart.md` A–G no Asaas Sandbox após deploy (migration aplicada e `CRON_SECRET` configurado pelo usuário em 2026-12-20).
+  - Notas: 1 migration (aplicada pelo usuário em 2026-12-20); 0 novas deps npm; 0 novos recursos de permissão.
+
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/055-responsavel-financeiro-asaas/plan.md
-Feature: Responsável Financeiro do Aluno e Integração de Cobranças com Asaas (Sandbox)
-Spec: specs/055-responsavel-financeiro-asaas/spec.md
-Data model: specs/055-responsavel-financeiro-asaas/data-model.md
-Quickstart: specs/055-responsavel-financeiro-asaas/quickstart.md
-Contracts: specs/055-responsavel-financeiro-asaas/contracts/
+Current plan: specs/056-faturamento-automatico-portal/plan.md
+Feature: Faturamento Automático e Financeiro no Portal do Responsável
+Spec: specs/056-faturamento-automatico-portal/spec.md
+Data model: specs/056-faturamento-automatico-portal/data-model.md
+Quickstart: specs/056-faturamento-automatico-portal/quickstart.md
+Contracts: specs/056-faturamento-automatico-portal/contracts/
 <!-- SPECKIT END -->

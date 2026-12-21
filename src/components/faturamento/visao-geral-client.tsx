@@ -16,6 +16,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { StatCard } from '@/components/ui/stat-card'
 import { LayoutDashboard, Loader2, ShieldAlert, ArrowRight, Wallet } from 'lucide-react'
 import { getVisaoGeral } from '@/lib/actions/faturamento'
+import { processarFilaAsaasAutomatica } from '@/lib/actions/faturamento-asaas'
 import { getTurmasAtivas } from '@/lib/actions/matriculas'
 import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
 import { useTabActive, useTabSearchParams } from '@/lib/tab-params'
@@ -62,6 +63,16 @@ export default function VisaoGeralClient() {
   const effectiveSchoolId = selectedSchoolId || schoolId
   const podeGerar = pode.criar('faturamento.cobrancas')
   const podeEditarUsuarios = pode.editar('gestao-usuarios.usuarios')
+  const podeDispararFila = pode.visualizar('faturamento.cobrancas') || pode.visualizar('faturamento.visao-geral')
+
+  useEffect(() => {
+    if (!effectiveSchoolId || !podeDispararFila) return
+    void processarFilaAsaasAutomatica(effectiveSchoolId, pessoaId || null, {
+      limite: 5,
+      orcamentoMs: 12000,
+      varrer: true,
+    }).catch(() => undefined)
+  }, [effectiveSchoolId, pessoaId, podeDispararFila])
 
   useEffect(() => { if (!authLoading && !user) router.push('/login') }, [user, authLoading, router])
 
@@ -230,6 +241,10 @@ export default function VisaoGeralClient() {
                       </Button>
                     ) : p.tipo === 'sync_asaas' ? (
                       <Button variant="outline" size="sm" onClick={abrirPendenciasSincronizacao}>
+                        {p.acao}<ArrowRight className="h-4 w-4" />
+                      </Button>
+                    ) : p.tipo === 'sem_plano' ? (
+                      <Button variant="outline" size="sm" onClick={() => setWizardOpen(true)}>
                         {p.acao}<ArrowRight className="h-4 w-4" />
                       </Button>
                     ) : (

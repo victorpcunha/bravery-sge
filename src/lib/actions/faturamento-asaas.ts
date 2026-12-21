@@ -12,9 +12,11 @@ import {
 import type {
   EventoWebhookComErro,
   OperacaoAsaasPendente,
+  ResultadoCicloFilaAsaas,
   ResultadoEnvioAsaas,
 } from '@/lib/faturamento-tipos'
 import { processarEventoWebhookAsaas } from '@/lib/asaas-webhook'
+import { processarFilaAsaas, varreduraEmissoesPendentes } from '@/lib/asaas-fila'
 
 const supabase = getSupabaseAdmin()
 
@@ -300,6 +302,7 @@ export async function listarOperacoesPendentesAsaas(
     situacao: r.situacao,
     erro: r.erro || null,
     tentativas: Number(r.tentativas) || 0,
+    origem: r.payload?.origem === 'automatica' ? 'automatica' : 'manual',
     created_at: r.created_at,
   }))
 }
@@ -389,6 +392,48 @@ async function buscarOperacaoParaReprocessar(
     return []
   }
   return []
+}
+
+export async function processarFilaAsaasAutomatica(
+  schoolId: string | null,
+  pessoaId?: string | null,
+  opts?: { limite?: number; orcamentoMs?: number; varrer?: boolean }
+): Promise<ResultadoCicloFilaAsaas> {
+  await exigirAcessoLeituraFaturamento(pessoaId)
+  if (schoolId) {
+    await validarEscolaDoItem(pessoaId, schoolId)
+  } else {
+    const superAdmin = await validarSuperAdmin(pessoaId || '')
+    if (!superAdmin) throw new Error('Acesso negado: permissão insuficiente')
+  }
+
+  let enfileiradas = 0
+  if (opts?.varrer !== false) {
+    try {
+      const varredura = await varreduraEmissoesPendentes({
+        schoolId: schoolId || undefined,
+        limitePlanos: 1000,
+      })
+      enfileiradas = varredura.enfileiradas
+    } catch {
+      enfileiradas = 0
+    }
+  }
+
+  const ciclo = await processarFilaAsaas({
+    schoolId: schoolId || undefined,
+    limiteItens: opts?.limite ?? 5,
+    orcamentoMs: opts?.orcamentoMs ?? 12000,
+    origemAuditoria: 'processamento_oportunista',
+  })
+
+  return {
+    enfileiradas,
+    processadas: ciclo.processadas,
+    sucesso: ciclo.sucesso,
+    falhas: ciclo.falhas,
+    restantes: ciclo.restantes,
+  }
 }
 
 export async function reprocessarSincronizacaoAsaas(

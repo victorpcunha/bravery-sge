@@ -15,6 +15,7 @@ import {
   Menu,
   Star,
   User,
+  Wallet,
   X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -33,6 +34,7 @@ const ITENS: Array<{ href: string; label: string; icon: typeof Home; modulo?: Mo
   { href: '/aluno/ocorrencias', label: 'Ocorrências', icon: Bell, modulo: 'ocorrencias' },
   { href: '/aluno/comunicados', label: 'Comunicados', icon: Megaphone, modulo: 'comunicados' },
   { href: '/aluno/documentos', label: 'Documentos', icon: FolderOpen, modulo: 'documentos' },
+  { href: '/aluno/financeiro', label: 'Financeiro', icon: Wallet, modulo: 'financeiro' },
 ]
 
 function ConteudoSidebar({ aoNavegar }: { aoNavegar?: () => void }) {

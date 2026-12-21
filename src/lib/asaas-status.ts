@@ -44,6 +44,7 @@ export function statusPermiteAtualizarOuCancelar(status: StatusAsaas): boolean {
 
 export const ROTULOS_SINCRONIZACAO_ASAAS: Record<SincronizacaoAsaas, string> = {
   nao_enviada: 'Não enviada',
+  preparando: 'Preparando fatura',
   enviada: 'Enviada ao Asaas',
   paga: 'Paga no Asaas',
   estornada_chargeback: 'Estornada/Chargeback',
@@ -83,7 +84,12 @@ export function derivarSincronizacaoAsaas(
   if (opAberta?.situacao === 'erro') {
     estado = 'erro_sincronizacao'
   } else if (!paymentId) {
-    estado = 'nao_enviada'
+    estado =
+      opAberta &&
+      opAberta.acao === 'enviar' &&
+      (opAberta.situacao === 'pendente' || opAberta.situacao === 'processando')
+        ? 'preparando'
+        : 'nao_enviada'
   } else if (statusProblematicoEstornoChargeback(status)) {
     estado = 'estornada_chargeback'
   } else if (mensalidade.situacao === 'pago') {

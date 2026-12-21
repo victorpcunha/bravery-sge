@@ -12,6 +12,7 @@ import {
   type VinculoAtivoAluno,
 } from '@/lib/matriculas-regras'
 import { garantirTurmaAberta } from './garantir-turma-aberta'
+import { gerarPlanoAutomaticoDaMatricula } from '@/lib/faturamento-automatico'
 
 const supabase = getSupabaseAdmin()
 
@@ -406,6 +407,20 @@ export async function createMatricula(data: {
     .eq('id', data.aluno_id)
     .maybeSingle()
   await registrarMatricula('criar', 'academico_matriculas', matricula.id, pessoaId, matricula.school_id, aluno?.nome_completo || null, null, matricula)
+
+  // Geração automática do plano de cobrança (spec 056): best-effort, idempotente e
+  // restrita a matrículas curriculares ativas (AEE/complementar seguem plano individual).
+  try {
+    await gerarPlanoAutomaticoDaMatricula({
+      schoolId: matricula.school_id || schoolId,
+      anoLetivoId: matricula.ano_letivo_id || data.ano_letivo_id,
+      matriculaId: matricula.id,
+      pessoaId,
+    })
+  } catch {
+    // A matrícula permanece salva; a pendência de matrícula sem plano/varredura retoma a geração.
+  }
+
   return matricula
 }
 

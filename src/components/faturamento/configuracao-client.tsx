@@ -29,6 +29,7 @@ import {
   type ConfiguracaoRow,
 } from '@/lib/actions/faturamento'
 import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
+import { processarFilaAsaasAutomatica } from '@/lib/actions/faturamento-asaas'
 import { useListagem } from '@/hooks/use-listagem'
 import {
   formatarMoeda,
@@ -76,6 +77,16 @@ export default function ConfiguracaoClient() {
 
   const effectiveSchoolId = selectedSchoolId || schoolId
   const podeEditar = pode.criar('faturamento.configuracao') || pode.editar('faturamento.configuracao')
+  const podeDispararFila = pode.visualizar('faturamento.cobrancas') || pode.visualizar('faturamento.visao-geral')
+
+  useEffect(() => {
+    if (!effectiveSchoolId || !podeDispararFila) return
+    void processarFilaAsaasAutomatica(effectiveSchoolId, pessoaId || null, {
+      limite: 3,
+      orcamentoMs: 8000,
+      varrer: true,
+    }).catch(() => undefined)
+  }, [effectiveSchoolId, pessoaId, podeDispararFila])
 
   useEffect(() => { if (!authLoading && !user) router.push('/login') }, [user, authLoading, router])
 
@@ -145,15 +156,41 @@ export default function ConfiguracaoClient() {
     if (!effectiveSchoolId || !anoId) return
     setSaving(true)
     try {
-      await salvarConfiguracao(effectiveSchoolId, {
+      const salva = await salvarConfiguracao(effectiveSchoolId, {
         id: editingId || undefined,
         ano_letivo_id: anoId,
         etapa_ids: etapasSel.length > 0 ? etapasSel : null,
         ...values,
       }, pessoaId || null)
-      toast.success(editingId ? 'Configuração atualizada' : 'Configuração salva')
+      const g = salva.geracao_automatica
+      if (g?.falha) {
+        toast.warning(`Configuração salva, mas a geração automática falhou: ${g.falha}`)
+      } else if (g && (g.planosCriados > 0 || g.inconsistencias.length > 0)) {
+        const partes: string[] = []
+        if (g.planosCriados > 0) {
+          partes.push(`${g.planosCriados} plano(s) e ${g.mensalidadesCriadas} mensalidade(s) gerados`)
+        }
+        if (g.preservados > 0) partes.push(`${g.preservados} preservado(s)`)
+        if (g.semResponsavel > 0) partes.push(`${g.semResponsavel} sem responsável financeiro`)
+        if (g.cobrancasEnfileiradas > 0) partes.push(`${g.cobrancasEnfileiradas} cobrança(s) em preparo`)
+        const texto = partes.length > 0 ? partes.join(' · ') : 'Configuração salva'
+        if (g.inconsistencias.length > 0) {
+          toast.warning(`${texto}. ${g.inconsistencias.length} inconsistência(s) impediram a geração — verifique as configurações/etapas.`)
+        } else {
+          toast.success(texto)
+        }
+      } else {
+        toast.success(editingId ? 'Configuração atualizada' : 'Configuração salva')
+      }
       closeModal()
       void recarregar()
+      if (podeDispararFila) {
+        void processarFilaAsaasAutomatica(effectiveSchoolId, pessoaId || null, {
+          limite: 5,
+          orcamentoMs: 12000,
+          varrer: true,
+        }).catch(() => undefined)
+      }
     } catch (e: any) { toast.error(e.message || 'Erro ao salvar configuração') }
     finally { setSaving(false) }
   }
