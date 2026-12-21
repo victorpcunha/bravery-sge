@@ -64,6 +64,7 @@ export function PlanoCobrancaCard({
   const { pessoaId } = useAuth()
   const [confirmarRemocao, setConfirmarRemocao] = useState(false)
   const [planoLocal, setPlanoLocal] = useState<PlanoDetalhado | null | undefined>(planoExistente)
+  const [personalizandoPadrao, setPersonalizandoPadrao] = useState(false)
   const [enviandoId, setEnviandoId] = useState<string | null>(null)
   const [reprocessandoId, setReprocessandoId] = useState<string | null>(null)
 
@@ -121,6 +122,8 @@ export function PlanoCobrancaCard({
   const permiteIndividual = permitePlanoIndividual(tipoTurma)
   const temParcelaPaga = !!planoAtual?.mensalidades.some((m) => m.situacao === 'pago')
   const configurado = value.configurar
+  const planoEhPadrao = !!planoAtual?.config_origem_id
+  const mostrarCampos = configurado && (!planoEhPadrao || personalizandoPadrao)
 
   const atualizar = (campo: keyof PlanoCobrancaInput, valor: string | number | boolean) => {
     onChange({ ...value, [campo]: valor })
@@ -148,41 +151,84 @@ export function PlanoCobrancaCard({
     >
       <div className="space-y-3">
         <div>
-          <p className="mb-2 text-[14px] font-medium text-foreground">
-            Configurar faturamento para esta matrícula
-          </p>
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Configurar faturamento">
-            <ClickablePill
-              label="Sim"
-              active={configurado}
-              onClick={() => onChange({ ...value, configurar: true })}
-              disabled={readOnly}
-              className="h-11 min-h-[44px]"
-            />
-            <ClickablePill
-              label="Não"
-              active={!configurado}
-              onClick={escolherNao}
-              disabled={readOnly || temParcelaPaga}
-              title={temParcelaPaga ? 'O plano possui mensalidades pagas e não pode ser removido' : undefined}
-              className="h-11 min-h-[44px]"
-            />
-          </div>
-          {temParcelaPaga && (
-            <p className="mt-2 flex items-start gap-1.5 text-[13px] text-muted-foreground">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
-              Este plano possui mensalidades pagas; a remoção está bloqueada.
-            </p>
-          )}
-          {!planoAtual && !configurado && !permiteIndividual && (
-            <p className="mt-2 text-[13px] text-muted-foreground">
-              Ao salvar com &quot;Não&quot;, o plano será gerado automaticamente conforme a configuração de faturamento da escola.
-              Selecione &quot;Sim&quot; apenas para criar/ajustar manualmente um plano individual.
-            </p>
+          {planoEhPadrao ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-[14px] font-medium text-foreground">Plano de cobrança</p>
+                <StatusBadge status="primary">Plano padrão</StatusBadge>
+                <span className="text-[13px] text-muted-foreground">
+                  Gerado automaticamente pela configuração de faturamento da escola.
+                </span>
+              </div>
+              {!readOnly && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="min-h-[44px]"
+                    onClick={() => setPersonalizandoPadrao((v) => !v)}
+                  >
+                    {personalizandoPadrao ? 'Cancelar ajuste' : 'Ajustar plano individualmente'}
+                  </Button>
+                  {!temParcelaPaga && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="min-h-[44px] text-destructive hover:text-destructive"
+                      onClick={() => setConfirmarRemocao(true)}
+                    >
+                      Remover plano
+                    </Button>
+                  )}
+                </div>
+              )}
+              {personalizandoPadrao && (
+                <p className="mt-2 text-[13px] text-muted-foreground">
+                  Ao salvar alterações nos campos abaixo, este plano passa a ser uma exceção individual da configuração padrão.
+                </p>
+              )}
+            </>
+          ) : (
+            <>
+              <p className="mb-2 text-[14px] font-medium text-foreground">
+                Configurar faturamento para esta matrícula
+              </p>
+              <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Configurar faturamento">
+                <ClickablePill
+                  label="Sim"
+                  active={configurado}
+                  onClick={() => onChange({ ...value, configurar: true })}
+                  disabled={readOnly}
+                  className="h-11 min-h-[44px]"
+                />
+                <ClickablePill
+                  label="Não"
+                  active={!configurado}
+                  onClick={escolherNao}
+                  disabled={readOnly || temParcelaPaga}
+                  title={temParcelaPaga ? 'O plano possui mensalidades pagas e não pode ser removido' : undefined}
+                  className="h-11 min-h-[44px]"
+                />
+              </div>
+              {temParcelaPaga && (
+                <p className="mt-2 flex items-start gap-1.5 text-[13px] text-muted-foreground">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
+                  Este plano possui mensalidades pagas; a remoção está bloqueada.
+                </p>
+              )}
+              {!planoAtual && !configurado && !permiteIndividual && (
+                <p className="mt-2 text-[13px] text-muted-foreground">
+                  Ao salvar com &quot;Não&quot;, o plano será gerado automaticamente conforme a configuração de faturamento da escola.
+                  Selecione &quot;Sim&quot; apenas para criar/ajustar manualmente um plano individual.
+                </p>
+              )}
+            </>
           )}
         </div>
 
-        {configurado && (
+        {mostrarCampos && (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="plano-valor" className="text-[14px] font-medium">

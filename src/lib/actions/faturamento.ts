@@ -282,6 +282,29 @@ export async function salvarConfiguracao(
   await exigirPermissao(pessoaId, FAT_RECURSO_CONFIG, input.id ? 'editar' : 'criar')
   validarConfigInput(input)
 
+  const novasEtapas = input.etapa_ids && input.etapa_ids.length > 0 ? input.etapa_ids : null
+  const { data: outrasConfigs } = await supabase
+    .from('faturamento_configuracoes')
+    .select('id, titulo, etapa_ids')
+    .eq('school_id', schoolId)
+    .eq('ano_letivo_id', input.ano_letivo_id)
+    .eq('ativo', true)
+  for (const outra of (outrasConfigs || []) as Array<{ id: string; titulo?: string | null; etapa_ids?: string[] | null }>) {
+    if (input.id && outra.id === input.id) continue
+    const etapasOutra = outra.etapa_ids && outra.etapa_ids.length > 0 ? outra.etapa_ids : null
+    if (novasEtapas === null && etapasOutra === null) {
+      throw new Error('Já existe uma configuração Padrão geral para este ano letivo. Edite-a ou selecione etapas específicas.')
+    }
+    if (novasEtapas && etapasOutra) {
+      const conflito = novasEtapas.filter((id) => etapasOutra.includes(id))
+      if (conflito.length > 0) {
+        throw new Error(
+          `As etapas selecionadas já possuem configuração de faturamento neste ano letivo${outra.titulo ? ` (${outra.titulo})` : ''}. Remova essas etapas ou edite a configuração existente.`
+        )
+      }
+    }
+  }
+
   const payload = {
     school_id: schoolId,
     ano_letivo_id: input.ano_letivo_id,
@@ -1660,7 +1683,10 @@ export async function criarPlanoIndividual(
       valor: input.valor_mensalidade,
       vencimento:
         idx === 0
-          ? ajustarVencimentoPrimeiraParcela(vencimentoBase, (mat as any).data_matricula)
+          ? ajustarVencimentoPrimeiraParcela(
+              vencimentoBase,
+              (mat as { data_matricula?: string | null }).data_matricula
+            )
           : vencimentoBase,
       situacao: 'pendente',
     }

@@ -117,6 +117,18 @@ export default function ConfiguracaoClient() {
     if (!porCodigo.has(e.etapa_codigo)) porCodigo.set(e.etapa_codigo, e)
   }
 
+  const etapasBloqueadas = new Map<string, string>()
+  for (const c of configs) {
+    if (editingId && c.id === editingId) continue
+    for (const etapaId of c.etapa_ids || []) {
+      if (!etapasBloqueadas.has(etapaId)) {
+        etapasBloqueadas.set(etapaId, c.titulo || 'outra configuração')
+      }
+    }
+  }
+  const jaExistePadraoGeral = configs.some((c) => !c.etapa_ids && c.id !== editingId)
+  const bloqueioPadraoGeral = modalOpen && etapasSel.length === 0 && jaExistePadraoGeral
+
   const nomeEtapas = (ids: string[] | null) => {
     if (!ids || ids.length === 0) return 'Todas as etapas (padrão geral)'
     const oficial = (id: string) => {
@@ -356,6 +368,14 @@ export default function ConfiguracaoClient() {
               </div>
               <div className="space-y-2">
                 <Label className="text-[14px] font-medium">Etapas de ensino (vazio = padrão geral)</Label>
+                <p className="text-[13px] text-muted-foreground">
+                  Etapas já usadas em outra configuração ficam bloqueadas. Para alterar uma etapa existente, edite a configuração dela.
+                </p>
+                {bloqueioPadraoGeral && (
+                  <p role="alert" className="text-[13px] text-destructive">
+                    Já existe uma configuração Padrão geral neste ano letivo. Selecione etapas específicas ou edite a configuração existente.
+                  </p>
+                )}
                 {etapas.length === 0 ? (
                   <p className="text-[13px] text-muted-foreground">Nenhuma etapa ativa neste ano letivo. Configure as etapas em Estrutura Acadêmica.</p>
                 ) : (
@@ -368,12 +388,18 @@ export default function ConfiguracaoClient() {
                         <div className="flex flex-wrap gap-2">
                           {itens.map(item => {
                             const row = porCodigo.get(item.codigo)!
+                            const bloqueadaPor = etapasBloqueadas.get(row.id)
                             return (
                               <ClickablePill
                                 key={row.id}
                                 label={item.nome}
                                 active={etapasSel.includes(row.id)}
-                                onClick={() => setEtapasSel(prev => prev.includes(row.id) ? prev.filter(x => x !== row.id) : [...prev, row.id])}
+                                disabled={!!bloqueadaPor}
+                                title={bloqueadaPor ? `Já configurada em "${bloqueadaPor}"` : undefined}
+                                onClick={() => {
+                                  if (bloqueadaPor) return
+                                  setEtapasSel(prev => prev.includes(row.id) ? prev.filter(x => x !== row.id) : [...prev, row.id])
+                                }}
                               />
                             )
                           })}
@@ -387,7 +413,7 @@ export default function ConfiguracaoClient() {
             </div>
             <div className="shrink-0 border-t border-border px-6 py-3 flex justify-end gap-2 bg-muted/30">
               <Button type="button" variant="outline" onClick={closeModal}>Cancelar</Button>
-              <Button type="submit" disabled={saving}>{saving ? 'Salvando...' : 'Salvar'}</Button>
+              <Button type="submit" disabled={saving || bloqueioPadraoGeral}>{saving ? 'Salvando...' : 'Salvar'}</Button>
             </div>
           </form>
         </DialogContent>
