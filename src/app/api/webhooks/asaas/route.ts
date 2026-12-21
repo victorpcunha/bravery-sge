@@ -1,5 +1,4 @@
 import { timingSafeEqual } from 'node:crypto'
-import { after } from 'next/server'
 import { getSupabaseAdmin } from '@/lib/auth'
 import { obterWebhookTokenAsaas } from '@/lib/asaas'
 import { processarEventoWebhookAsaas } from '@/lib/asaas-webhook'
@@ -61,9 +60,13 @@ export async function POST(request: Request) {
 
   if (!erroInsert && inserido?.id) {
     const eventoId = inserido.id as string
-    after(() => {
-      processarEventoWebhookAsaas(eventoId).catch(() => undefined)
-    })
+    try {
+      // Processa antes de responder: em produção o callback agendado via after()
+      // não foi executado e o evento ficava preso em "recebido".
+      await processarEventoWebhookAsaas(eventoId)
+    } catch {
+      return Response.json({ error: 'Falha ao processar evento' }, { status: 500 })
+    }
     return Response.json({ received: true })
   }
 
@@ -95,8 +98,10 @@ export async function POST(request: Request) {
   }
 
   const eventoId = existente.id as string
-  after(() => {
-    processarEventoWebhookAsaas(eventoId).catch(() => undefined)
-  })
+  try {
+    await processarEventoWebhookAsaas(eventoId)
+  } catch {
+    return Response.json({ error: 'Falha ao processar evento' }, { status: 500 })
+  }
   return Response.json({ received: true, reprocessando: true })
 }
