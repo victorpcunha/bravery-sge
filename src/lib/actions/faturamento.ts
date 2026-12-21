@@ -3,6 +3,7 @@
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoria, registrarAuditoriaAgregada } from '@/lib/auditoria'
 import {
+  ajustarVencimentoPrimeiraParcela,
   anoDeDataISO,
   calcularVencimento,
   classificarTipoCobranca,
@@ -1605,7 +1606,7 @@ export async function criarPlanoIndividual(
 
   const { data: mat } = await supabase
     .from('academico_matriculas')
-    .select('id, school_id, ano_letivo_id, aluno_id, ano:ano_letivo_id(data_inicio)')
+    .select('id, school_id, ano_letivo_id, aluno_id, data_matricula, ano:ano_letivo_id(data_inicio)')
     .eq('id', input.matricula_id)
     .eq('school_id', schoolId)
     .maybeSingle()
@@ -1651,12 +1652,16 @@ export async function criarPlanoIndividual(
 
   const mensalidades = gerarCompetencias(anoRef, input.mes_inicial, input.mes_final).map((comp, idx) => {
     const [a, m] = comp.split('-').map(Number)
+    const vencimentoBase = calcularVencimento(a, m, input.dia_vencimento)
     return {
       plano_id: plano.id,
       competencia: comp,
       numero_parcela: idx + 1,
       valor: input.valor_mensalidade,
-      vencimento: calcularVencimento(a, m, input.dia_vencimento),
+      vencimento:
+        idx === 0
+          ? ajustarVencimentoPrimeiraParcela(vencimentoBase, (mat as any).data_matricula)
+          : vencimentoBase,
       situacao: 'pendente',
     }
   })
@@ -1698,27 +1703,28 @@ export async function atualizarPlano(
 
   const { data: matInfo } = await supabase
     .from('academico_matriculas')
-    .select('aluno_id, ano:ano_letivo_id(data_inicio)')
+    .select('aluno_id, data_matricula, ano:ano_letivo_id(data_inicio)')
     .eq('id', anterior.matricula_id)
     .maybeSingle()
   const dataInicio = (matInfo as any)?.ano?.data_inicio
     ? String((matInfo as any).ano.data_inicio).slice(0, 10)
+    : null
+  const dataMatricula = (matInfo as any)?.data_matricula
+    ? String((matInfo as any).data_matricula).slice(0, 10)
     : null
   const anoRef = dataInicio ? anoDeDataISO(dataInicio) : new Date().getFullYear()
 
   const responsavel = matInfo?.aluno_id
     ? await obterResponsavelFinanceiroAtivo(matInfo.aluno_id)
     : null
-  if (!responsavel || !responsavel.ativo) {
-    throw new Error('Defina o responsável financeiro do aluno antes de atualizar o plano')
-  }
+  const responsavelAtivo = responsavel && responsavel.ativo ? responsavel : null
 
   const novo = {
     valor_mensalidade: patch.valor_mensalidade ?? Number(anterior.valor_mensalidade),
     dia_vencimento: patch.dia_vencimento ?? anterior.dia_vencimento,
     mes_inicial: patch.mes_inicial ?? anterior.mes_inicial,
     mes_final: patch.mes_final ?? anterior.mes_final,
-    responsavel_id: responsavel.id,
+    responsavel_id: responsavelAtivo?.id || null,
   }
   validarPlanoInput(novo, dataInicio)
 
@@ -1770,7 +1776,11 @@ export async function atualizarPlano(
 
       if (desejadas.has(m.competencia)) {
         const [ano, mes] = m.competencia.split('-').map(Number)
-        const novoVencimento = calcularVencimento(ano, mes, novo.dia_vencimento)
+        const vencimentoBase = calcularVencimento(ano, mes, novo.dia_vencimento)
+        const novoVencimento =
+          m.competencia === competenciasDesejadas[0]
+            ? ajustarVencimentoPrimeiraParcela(vencimentoBase, dataMatricula)
+            : vencimentoBase
         const { error } = await supabase
           .from('faturamento_mensalidades')
           .update({
@@ -1826,12 +1836,16 @@ export async function atualizarPlano(
       .map((competencia) => {
         const [ano, mes] = competencia.split('-').map(Number)
         maiorNumero += 1
+        const vencimentoBase = calcularVencimento(ano, mes, novo.dia_vencimento)
         return {
           plano_id: planoId,
           competencia,
           numero_parcela: maiorNumero,
           valor: novo.valor_mensalidade,
-          vencimento: calcularVencimento(ano, mes, novo.dia_vencimento),
+          vencimento:
+            competencia === competenciasDesejadas[0]
+              ? ajustarVencimentoPrimeiraParcela(vencimentoBase, dataMatricula)
+              : vencimentoBase,
           situacao: 'pendente',
         }
       })

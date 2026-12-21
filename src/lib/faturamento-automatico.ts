@@ -4,6 +4,7 @@
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoriaAgregada } from '@/lib/auditoria'
 import {
+  ajustarVencimentoPrimeiraParcela,
   anoDeDataISO,
   calcularVencimento,
   gerarCompetencias,
@@ -323,12 +324,16 @@ export async function gerarPlanosAutomaticos(input: {
       })
       for (const [idx, comp] of gerarCompetencias(anoRef, s.mesInicial, s.mesFinal).entries()) {
         const [a, m] = comp.split('-').map(Number)
+        const vencimentoBase = calcularVencimento(a, m, s.dia)
         mensalidades.push({
           plano_id: planoId,
           competencia: comp,
           numero_parcela: idx + 1,
           valor: s.valor,
-          vencimento: calcularVencimento(a, m, s.dia),
+          vencimento:
+            idx === 0
+              ? ajustarVencimentoPrimeiraParcela(vencimentoBase, s.matricula.data_matricula)
+              : vencimentoBase,
           situacao: 'pendente',
         })
       }

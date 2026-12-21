@@ -16,7 +16,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { StatCard } from '@/components/ui/stat-card'
 import { LayoutDashboard, Loader2, ShieldAlert, ArrowRight, Wallet } from 'lucide-react'
 import { getVisaoGeral } from '@/lib/actions/faturamento'
-import { processarFilaAsaasAutomatica } from '@/lib/actions/faturamento-asaas'
+import { dispararProcessamentoFilaAsaas } from '@/lib/asaas-fila-client'
 import { getTurmasAtivas } from '@/lib/actions/matriculas'
 import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
 import { useTabActive, useTabSearchParams } from '@/lib/tab-params'
@@ -67,12 +67,8 @@ export default function VisaoGeralClient() {
 
   useEffect(() => {
     if (!effectiveSchoolId || !podeDispararFila) return
-    void processarFilaAsaasAutomatica(effectiveSchoolId, pessoaId || null, {
-      limite: 5,
-      orcamentoMs: 12000,
-      varrer: true,
-    }).catch(() => undefined)
-  }, [effectiveSchoolId, pessoaId, podeDispararFila])
+    void dispararProcessamentoFilaAsaas(effectiveSchoolId)
+  }, [effectiveSchoolId, podeDispararFila])
 
   useEffect(() => { if (!authLoading && !user) router.push('/login') }, [user, authLoading, router])
 

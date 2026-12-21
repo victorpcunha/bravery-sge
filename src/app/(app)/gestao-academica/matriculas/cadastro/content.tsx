@@ -44,7 +44,6 @@ import { labelTipoMovimentacao, variantTipoMovimentacao } from '@/lib/situacoes-
 import {
   descreverConflito,
   exigeEtapa,
-  permitePlanoIndividual,
   validarPlanoMatricula,
   type PlanoCobrancaInput,
   type VinculoAtivoAluno,
@@ -667,7 +666,7 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
 
   const turmaSelecionada = turmas.find((t: any) => t.id === form.turma_id)
   const etapaObrigatoria = exigeEtapa(turmaSelecionada?.tipos_turma)
-  const planoVisivel = podeVisualizarFaturamento && permitePlanoIndividual(turmaSelecionada?.tipos_turma)
+  const planoVisivel = podeVisualizarFaturamento && (!!turmaSelecionada || !!planoExistente)
 
   const conflitoSelecionado = (() => {
     if (!turmaSelecionada) return null
@@ -707,6 +706,10 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
     if (!planoVisivel || !podeEditarFaturamento || !plano.configurar) {
       setPlanoErrors({})
       return true
+    }
+    if (!planoExistente && (!responsavelFinanceiro || !responsavelFinanceiro.ativo)) {
+      toast.error('Defina o responsável financeiro do aluno na aba Responsáveis do cadastro de usuários para configurar este plano.')
+      return false
     }
     const erros = validarPlanoMatricula(plano, anoLetivo?.data_inicio || null)
     setPlanoErrors(erros)

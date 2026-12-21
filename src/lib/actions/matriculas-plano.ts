@@ -11,6 +11,7 @@ import {
 } from './faturamento'
 import { validarPermissaoEstrita } from './perfis'
 import { obterResponsavelFinanceiroAtivo } from '@/lib/asaas-integracao'
+import { MESES_PT, mesDeDataISO, resolverConfiguracao } from '@/lib/faturamento-calculo'
 import {
   permitePlanoIndividual,
   validarPlanoMatricula,
@@ -69,10 +70,13 @@ export type SalvarMatriculaComPlanoResult = {
 }
 
 function primeiroErroPlano(
-  plano: PlanoCobrancaInput & { responsavel_id: string },
-  dataInicio: string | null
+  plano: PlanoCobrancaInput & { responsavel_id: string | null },
+  dataInicio: string | null,
+  opts: { exigirResponsavel?: boolean } = { exigirResponsavel: true }
 ): string | null {
-  const erros = validarPlanoMatricula(plano, dataInicio, { exigirResponsavel: true })
+  const erros = validarPlanoMatricula(plano, dataInicio, {
+    exigirResponsavel: opts.exigirResponsavel !== false,
+  })
   return [
     erros.valor_mensalidade,
     erros.dia_vencimento,
@@ -107,6 +111,62 @@ async function dataInicioDoAno(anoLetivoId: string): Promise<string | null> {
     .eq('id', anoLetivoId)
     .maybeSingle()
   return data?.data_inicio ? String(data.data_inicio).slice(0, 10) : null
+}
+
+/**
+ * Alerta quando a matrícula (nova ou com data alterada) não gera/ corresponde
+ * ao plano automático, orientando o ajuste manual no card Plano de Cobrança.
+ */
+async function calcularAvisoFaturamento(params: {
+  schoolId: string
+  anoLetivoId: string
+  etapaEnsinoId: string | null
+  dataMatricula: string
+  turmaIndividual: boolean
+  planoFinal: PlanoDetalhado | null
+  planoManualConfigurado: boolean
+}): Promise<string | undefined> {
+  if (params.turmaIndividual) return undefined
+  const mesEntrada = mesDeDataISO(params.dataMatricula)
+  if (!mesEntrada || mesEntrada < 1 || mesEntrada > 12) return undefined
+
+  const { data: configsData } = await supabase
+    .from('faturamento_configuracoes')
+    .select('id, etapa_ids, mes_inicial, mes_final')
+    .eq('school_id', params.schoolId)
+    .eq('ano_letivo_id', params.anoLetivoId)
+    .eq('ativo', true)
+  const configs = (configsData || []) as Array<{
+    id: string
+    etapa_ids: string[] | null
+    mes_inicial: number
+    mes_final: number
+  }>
+  const resolvida = resolverConfiguracao(params.etapaEnsinoId || '', configs)
+  const cfg = resolvida.configId
+    ? configs.find((c) => c.id === resolvida.configId) || null
+    : null
+  const expectedStart = cfg ? Math.max(Number(cfg.mes_inicial), mesEntrada) : null
+  const configFim = cfg ? Number(cfg.mes_final) : null
+
+  if (!params.planoFinal) {
+    if (params.planoManualConfigurado) return undefined
+    if (resolvida.ambigua) {
+      return 'Não foi possível gerar o plano automaticamente porque há mais de uma configuração de faturamento cobrindo a etapa desta matrícula. Ajuste a configuração ou configure o plano manualmente no card Plano de Cobrança.'
+    }
+    if (!cfg) {
+      return 'Nenhum plano de cobrança foi gerado automaticamente porque não há configuração de faturamento para a etapa desta matrícula. Cadastre a configuração ou configure o plano manualmente no card Plano de Cobrança.'
+    }
+    if (expectedStart !== null && configFim !== null && expectedStart > configFim) {
+      return `Nenhum plano de cobrança foi gerado automaticamente porque o mês de entrada (${MESES_PT[mesEntrada - 1]}) é posterior ao mês final da configuração (${MESES_PT[configFim - 1]}). Configure o plano manualmente no card Plano de Cobrança.`
+    }
+    return undefined
+  }
+
+  if (expectedStart !== null && params.planoFinal.mes_inicial !== expectedStart) {
+    return `A data de matrícula (${MESES_PT[mesEntrada - 1]}) não corresponde ao período do plano de cobrança existente (${MESES_PT[params.planoFinal.mes_inicial - 1]} a ${MESES_PT[params.planoFinal.mes_final - 1]}). As mensalidades não são recalculadas automaticamente; revise o mês inicial/final no card Plano de Cobrança.`
+  }
+  return undefined
 }
 
 function planoParaCriacao(
@@ -145,28 +205,29 @@ export async function salvarMatriculaComPlano(
 
   const plano = input.plano
   const planoExistente = matriculaId ? await getPlanoPorMatricula(matriculaId) : null
+  const tiposTurma = await tipoDaTurma(input.matricula.turma_id || '')
+  const turmaIndividual = permitePlanoIndividual(tiposTurma)
+  const anoLetivoId = editar ? matriculaAtual!.ano_letivo_id : input.matricula.ano_letivo_id
 
   let responsavelFinanceiroId: string | null = null
   if (plano?.configurar) {
-    const turmaId = input.matricula.turma_id || ''
-    const tipos = await tipoDaTurma(turmaId)
-    if (!permitePlanoIndividual(tipos)) {
-      throw new Error('Plano de cobrança individual disponível apenas para AEE ou Atividade Complementar')
-    }
-
     const responsavel = await obterResponsavelFinanceiroAtivo(input.matricula.aluno_id)
     if (!responsavel || !responsavel.ativo) {
-      throw new Error(
-        'Defina o responsável financeiro do aluno antes de configurar o plano (aba Responsáveis do cadastro do aluno)'
-      )
+      if (!planoExistente) {
+        throw new Error(
+          'Defina o responsável financeiro do aluno antes de configurar o plano (aba Responsáveis do cadastro do aluno)'
+        )
+      }
+    } else {
+      responsavelFinanceiroId = responsavel.id
     }
-    responsavelFinanceiroId = responsavel.id
 
-    const anoLetivoId = editar
-      ? matriculaAtual!.ano_letivo_id
-      : input.matricula.ano_letivo_id
     const dataInicio = await dataInicioDoAno(anoLetivoId)
-    const erro = primeiroErroPlano({ ...plano, responsavel_id: responsavel.id }, dataInicio)
+    const erro = primeiroErroPlano(
+      { ...plano, responsavel_id: responsavelFinanceiroId },
+      dataInicio,
+      { exigirResponsavel: !planoExistente }
+    )
     if (erro) throw new Error(erro)
 
     await validarPermissaoEstrita(
@@ -192,12 +253,26 @@ export async function salvarMatriculaComPlano(
 
   const idFinal = editar ? matriculaId! : matricula!.id
   const schoolId = editar ? matriculaAtual!.school_id : matricula!.school_id
+  const planoAposCriacao = !editar ? await getPlanoPorMatricula(idFinal) : null
+  const planoBase = planoExistente || planoAposCriacao
 
   if (!plano) {
-    return { matriculaId: idFinal, plano: await getPlanoPorMatricula(idFinal) }
+    const planoFinal = await getPlanoPorMatricula(idFinal)
+    const aviso = await calcularAvisoFaturamento({
+      schoolId,
+      anoLetivoId,
+      etapaEnsinoId: input.matricula.etapa_ensino_id ?? null,
+      dataMatricula: input.matricula.data_matricula,
+      turmaIndividual,
+      planoFinal,
+      planoManualConfigurado: false,
+    })
+    return { matriculaId: idFinal, plano: planoFinal, aviso }
   }
 
   if (!plano.configurar) {
+    // Em matrícula nova, o "Não" no card não remove o plano gerado automaticamente
+    // pela configuração da escola (spec 056); apenas permite configurá-lo manualmente.
     if (planoExistente) {
       try {
         await excluirPlano(planoExistente.id, pessoaId)
@@ -210,13 +285,24 @@ export async function salvarMatriculaComPlano(
             : 'Matrícula criada, mas o plano não pôde ser salvo. Abra o card e tente novamente.',
         }
       }
+      return { matriculaId: idFinal, plano: null }
     }
-    return { matriculaId: idFinal, plano: null }
+    const planoFinal = await getPlanoPorMatricula(idFinal)
+    const aviso = await calcularAvisoFaturamento({
+      schoolId,
+      anoLetivoId,
+      etapaEnsinoId: input.matricula.etapa_ensino_id ?? null,
+      dataMatricula: input.matricula.data_matricula,
+      turmaIndividual,
+      planoFinal,
+      planoManualConfigurado: false,
+    })
+    return { matriculaId: idFinal, plano: planoFinal, aviso }
   }
 
   try {
-    if (planoExistente) {
-      await atualizarPlano(planoExistente.id, {
+    if (planoBase) {
+      await atualizarPlano(planoBase.id, {
         valor_mensalidade: plano.valor_mensalidade,
         dia_vencimento: plano.dia_vencimento,
         mes_inicial: plano.mes_inicial,
@@ -255,5 +341,15 @@ export async function salvarMatriculaComPlano(
     throw erro
   }
 
-  return { matriculaId: idFinal, plano: await getPlanoPorMatricula(idFinal) }
+  const planoFinal = await getPlanoPorMatricula(idFinal)
+  const aviso = await calcularAvisoFaturamento({
+    schoolId,
+    anoLetivoId,
+    etapaEnsinoId: input.matricula.etapa_ensino_id ?? null,
+    dataMatricula: input.matricula.data_matricula,
+    turmaIndividual,
+    planoFinal,
+    planoManualConfigurado: true,
+  })
+  return { matriculaId: idFinal, plano: planoFinal, aviso }
 }

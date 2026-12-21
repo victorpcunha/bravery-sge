@@ -31,9 +31,9 @@ import {
 } from '@/lib/actions/faturamento'
 import {
   enviarMensalidadesAsaas,
-  processarFilaAsaasAutomatica,
   reprocessarSincronizacaoAsaas,
 } from '@/lib/actions/faturamento-asaas'
+import { dispararProcessamentoFilaAsaas } from '@/lib/asaas-fila-client'
 import { getTurmasAtivas } from '@/lib/actions/matriculas'
 import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
 import { useListagem } from '@/hooks/use-listagem'
@@ -122,12 +122,8 @@ export default function CobrancasClient() {
 
   useEffect(() => {
     if (!effectiveSchoolId || !podeDispararFila) return
-    void processarFilaAsaasAutomatica(effectiveSchoolId, pessoaId || null, {
-      limite: 5,
-      orcamentoMs: 12000,
-      varrer: true,
-    }).catch(() => undefined)
-  }, [effectiveSchoolId, pessoaId, podeDispararFila])
+    void dispararProcessamentoFilaAsaas(effectiveSchoolId)
+  }, [effectiveSchoolId, podeDispararFila])
 
   useEffect(() => { if (!authLoading && !user) router.push('/login') }, [user, authLoading, router])
 

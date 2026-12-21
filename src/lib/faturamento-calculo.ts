@@ -66,6 +66,23 @@ export function ultimoDiaDoMesISO(referencia: string = hojeISO()): string {
 }
 
 /**
+ * Evita que a primeira parcela nasça vencida quando o aluno se matricula
+ * depois do dia de vencimento no próprio mês de entrada (ex.: matrícula 20/12,
+ * vencimento dia 10 → primeira parcela vence em 20/12). Só se aplica quando a
+ * competência é o próprio mês da matrícula.
+ */
+export function ajustarVencimentoPrimeiraParcela(
+  vencimento: string,
+  dataMatricula?: string | null
+): string {
+  const venc = textoDataISO(vencimento)
+  const mat = textoDataISO(dataMatricula || '')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(venc) || !/^\d{4}-\d{2}-\d{2}$/.test(mat)) return venc
+  if (venc.slice(0, 7) !== mat.slice(0, 7)) return venc
+  return venc < mat ? mat : venc
+}
+
+/**
  * Elegibilidade automática de emissão (spec 056): vencidas + mês corrente.
  * Mensalidades futuras entram sob demanda no portal ou ao alcançarem a janela.
  */

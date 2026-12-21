@@ -101,14 +101,37 @@ export function PlanoDialog({
       setErroValor('Informe um valor maior que zero')
       return
     }
+    const diaNum = Number(dia)
+    const mesIniNum = Number(mesIni)
+    const mesFimNum = Number(mesFim)
+    if (!Number.isInteger(diaNum) || diaNum < 1 || diaNum > 31) {
+      toast.error('Dia de vencimento deve estar entre 1 e 31')
+      return
+    }
+    if (!Number.isInteger(mesIniNum) || mesIniNum < 1 || mesIniNum > 12) {
+      toast.error('Mês inicial inválido')
+      return
+    }
+    if (!Number.isInteger(mesFimNum) || mesFimNum < 1 || mesFimNum > 12) {
+      toast.error('Mês final inválido')
+      return
+    }
+    if (mesFimNum < mesIniNum) {
+      toast.error('Mês final deve ser maior ou igual ao mês inicial')
+      return
+    }
+    if (!plano && (!responsavelFinanceiro || !responsavelFinanceiro.ativo)) {
+      toast.error('Defina o responsável financeiro do aluno na aba Responsáveis do cadastro de usuários para criar este plano.')
+      return
+    }
     setErroValor('')
     setSaving(true)
     try {
       const payload = {
         valor_mensalidade: valorNumerico,
-        dia_vencimento: Number(dia),
-        mes_inicial: Number(mesIni),
-        mes_final: Number(mesFim),
+        dia_vencimento: diaNum,
+        mes_inicial: mesIniNum,
+        mes_final: mesFimNum,
       }
       if (plano) {
         await atualizarPlano(plano.id, payload, pessoaId)

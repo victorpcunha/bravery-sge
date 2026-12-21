@@ -29,7 +29,7 @@ import {
   type ConfiguracaoRow,
 } from '@/lib/actions/faturamento'
 import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
-import { processarFilaAsaasAutomatica } from '@/lib/actions/faturamento-asaas'
+import { dispararProcessamentoFilaAsaas } from '@/lib/asaas-fila-client'
 import { useListagem } from '@/hooks/use-listagem'
 import {
   formatarMoeda,
@@ -81,12 +81,8 @@ export default function ConfiguracaoClient() {
 
   useEffect(() => {
     if (!effectiveSchoolId || !podeDispararFila) return
-    void processarFilaAsaasAutomatica(effectiveSchoolId, pessoaId || null, {
-      limite: 3,
-      orcamentoMs: 8000,
-      varrer: true,
-    }).catch(() => undefined)
-  }, [effectiveSchoolId, pessoaId, podeDispararFila])
+    void dispararProcessamentoFilaAsaas(effectiveSchoolId)
+  }, [effectiveSchoolId, podeDispararFila])
 
   useEffect(() => { if (!authLoading && !user) router.push('/login') }, [user, authLoading, router])
 
@@ -185,11 +181,7 @@ export default function ConfiguracaoClient() {
       closeModal()
       void recarregar()
       if (podeDispararFila) {
-        void processarFilaAsaasAutomatica(effectiveSchoolId, pessoaId || null, {
-          limite: 5,
-          orcamentoMs: 12000,
-          varrer: true,
-        }).catch(() => undefined)
+        void dispararProcessamentoFilaAsaas(effectiveSchoolId)
       }
     } catch (e: any) { toast.error(e.message || 'Erro ao salvar configuração') }
     finally { setSaving(false) }

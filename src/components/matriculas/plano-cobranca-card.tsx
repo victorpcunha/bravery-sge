@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AlertTriangle, CircleDollarSign, Copy, ExternalLink, Loader2, ReceiptText, RefreshCw, Send } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuth } from '@/components/providers/auth-provider'
@@ -118,9 +118,7 @@ export function PlanoCobrancaCard({
     }
   }
 
-  const elegivel = useMemo(() => permitePlanoIndividual(tipoTurma), [tipoTurma])
-  if (!elegivel) return null
-
+  const permiteIndividual = permitePlanoIndividual(tipoTurma)
   const temParcelaPaga = !!planoAtual?.mensalidades.some((m) => m.situacao === 'pago')
   const configurado = value.configurar
 
@@ -174,6 +172,12 @@ export function PlanoCobrancaCard({
             <p className="mt-2 flex items-start gap-1.5 text-[13px] text-muted-foreground">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
               Este plano possui mensalidades pagas; a remoção está bloqueada.
+            </p>
+          )}
+          {!planoAtual && !configurado && !permiteIndividual && (
+            <p className="mt-2 text-[13px] text-muted-foreground">
+              Ao salvar com &quot;Não&quot;, o plano será gerado automaticamente conforme a configuração de faturamento da escola.
+              Selecione &quot;Sim&quot; apenas para criar/ajustar manualmente um plano individual.
             </p>
           )}
         </div>
