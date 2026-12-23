@@ -28,6 +28,8 @@ const ROTULO_ACAO: Record<OperacaoAsaasPendente['acao'], string> = {
   enviar: 'Envio ao Asaas',
   atualizar: 'Atualização no Asaas',
   cancelar: 'Cancelamento no Asaas',
+  enviar_antecipada: 'Envio de cobrança antecipada',
+  cancelar_antecipada: 'Cancelamento de cobrança antecipada',
 }
 
 export function PendenciasSincronizacaoDialog({

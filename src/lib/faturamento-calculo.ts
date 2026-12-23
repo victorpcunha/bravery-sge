@@ -97,17 +97,50 @@ export function ajustarVencimentoPrimeiraParcela(
   return proximoDiaUtilISO(alvo)
 }
 
+/** Antecedência (dias corridos) para enviar automaticamente a fatura antes do vencimento (spec 057). */
+export const DIAS_ANTECEDENCIA_ENVIO = 15
+
 /**
- * Elegibilidade automática de emissão (spec 056): vencidas + mês corrente.
- * Mensalidades futuras entram sob demanda no portal ou ao alcançarem a janela.
+ * Data (ISO) a partir da qual a fatura pode ser enviada automaticamente:
+ * vencimento − 15 dias corridos.
+ */
+export function dataDisponibilidadeEnvio(vencimento: string): string {
+  const data = textoDataISO(vencimento)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return data
+  return somarDiasISO(data, -DIAS_ANTECEDENCIA_ENVIO)
+}
+
+/**
+ * Elegibilidade automática de emissão (spec 057): a partir de 15 dias antes do vencimento
+ * (inclui vencidas). Mensalidades futuras fora da janela ficam "Programada".
  */
 export function estaNaJanelaAutomatica(
   vencimento: string,
   hoje: string = hojeISO()
 ): boolean {
   const data = textoDataISO(vencimento)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return false
-  return data <= ultimoDiaDoMesISO(hoje)
+  const ref = textoDataISO(hoje)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || !/^\d{4}-\d{2}-\d{2}$/.test(ref)) return false
+  return ref >= dataDisponibilidadeEnvio(data)
+}
+
+/** Mensalidade pendente ainda fora da janela de envio (hoje < vencimento − 15 dias). */
+export function estaProgramada(
+  vencimento: string,
+  hoje: string = hojeISO()
+): boolean {
+  const data = textoDataISO(vencimento)
+  const ref = textoDataISO(hoje)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || !/^\d{4}-\d{2}-\d{2}$/.test(ref)) return false
+  return ref < dataDisponibilidadeEnvio(data)
+}
+
+/** Primeiro dia do mês de referência em ISO (YYYY-MM-DD). */
+export function primeiroDiaDoMesISO(referencia: string = hojeISO()): string {
+  const data = textoDataISO(referencia)
+  const [ano, mes] = data.split('-')
+  if (!ano || !mes) return data
+  return `${ano}-${mes}-01`
 }
 
 function somenteData(iso: string): string {

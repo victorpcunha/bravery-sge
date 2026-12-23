@@ -19,6 +19,7 @@ import {
 } from '@/lib/asaas'
 import { derivarSincronizacaoAsaas } from '@/lib/asaas-status'
 import { hojeISO } from '@/lib/faturamento-calculo'
+import { descreverCobrancaConsolidada } from '@/lib/faturamento-descontos-calculo'
 import type { StatusSincronizacaoAsaas } from '@/lib/faturamento-tipos'
 
 const supabase = getSupabaseAdmin()
@@ -329,12 +330,6 @@ export function adequarVencimentoAsaas(vencimento: string, hoje: string = hojeIS
   return data < hoje ? hoje : data
 }
 
-function formatarDataBR(iso: string): string {
-  const [a, m, d] = String(iso || '').slice(0, 10).split('-')
-  if (!a || !m || !d) return String(iso || '')
-  return `${d}/${m}/${a}`
-}
-
 export function montarPayloadCobranca(
   mensalidade: { id: string; competencia: string; valor: number; vencimento: string },
   nomes: { aluno: string; escola: string },
@@ -343,11 +338,7 @@ export function montarPayloadCobranca(
 ): PayloadEnvioCobranca {
   const vencimentoOriginal = String(mensalidade.vencimento || '').slice(0, 10)
   const dueDate = adequarVencimentoAsaas(vencimentoOriginal, hoje)
-  const descricaoBase = `Mensalidade ${formatarCompetencia(mensalidade.competencia)} - ${nomes.escola} - ${nomes.aluno}`
-  const descricao =
-    dueDate !== vencimentoOriginal && /^\d{4}-\d{2}-\d{2}$/.test(vencimentoOriginal)
-      ? `${descricaoBase} (vencimento original: ${formatarDataBR(vencimentoOriginal)})`
-      : descricaoBase
+  const descricao = `Mensalidade ${formatarCompetencia(mensalidade.competencia)} - ${nomes.escola} - ${nomes.aluno}`
   return {
     customer: customerId,
     billingType: 'UNDEFINED',
@@ -358,13 +349,23 @@ export function montarPayloadCobranca(
   }
 }
 
+export type AcaoOperacaoAsaas =
+  | 'enviar'
+  | 'atualizar'
+  | 'cancelar'
+  | 'enviar_antecipada'
+  | 'cancelar_antecipada'
+
 export type OperacaoAsaasRow = {
   id: string
   school_id: string
   mensalidade_id: string | null
   plano_id: string | null
+  cobranca_antecipada_id?: string | null
+  prioridade?: number
+  vencimento?: string | null
   ambiente: 'sandbox' | 'producao'
-  acao: 'enviar' | 'atualizar' | 'cancelar'
+  acao: AcaoOperacaoAsaas
   situacao: 'pendente' | 'processando' | 'concluida' | 'erro'
   payload: Record<string, any>
   erro: string | null
@@ -378,18 +379,29 @@ export async function enfileirarOperacaoAsaas(input: {
   schoolId: string
   mensalidadeId?: string | null
   planoId?: string | null
+  cobrancaAntecipadaId?: string | null
+  prioridade?: number
+  vencimento?: string | null
   ambiente: 'sandbox' | 'producao'
-  acao: 'enviar' | 'atualizar' | 'cancelar'
+  acao: AcaoOperacaoAsaas
   payload: Record<string, unknown>
   situacaoInicial?: 'pendente' | 'erro'
   erro?: string | null
 }): Promise<OperacaoAsaasRow> {
+  const prioridade =
+    input.prioridade === 0 || input.prioridade === 1 || input.prioridade === 2
+      ? input.prioridade
+      : 0
+  const vencimento = input.vencimento ? String(input.vencimento).slice(0, 10) : null
   const { data, error } = await supabase
     .from('faturamento_asaas_operacoes')
     .insert({
       school_id: input.schoolId,
       mensalidade_id: input.mensalidadeId || null,
       plano_id: input.planoId || null,
+      cobranca_antecipada_id: input.cobrancaAntecipadaId || null,
+      prioridade,
+      vencimento,
       ambiente: input.ambiente,
       acao: input.acao,
       situacao: input.situacaoInicial || 'pendente',
@@ -401,18 +413,33 @@ export async function enfileirarOperacaoAsaas(input: {
 
   if (!error && data) return data as OperacaoAsaasRow
 
-  if ((error as { code?: string } | null)?.code === '23505' && input.mensalidadeId) {
-    const { data: aberta } = await supabase
-      .from('faturamento_asaas_operacoes')
-      .select('*')
-      .eq('mensalidade_id', input.mensalidadeId)
-      .eq('acao', input.acao)
-      .eq('ambiente', input.ambiente)
-      .in('situacao', ['pendente', 'processando'])
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-    if (aberta) return aberta as OperacaoAsaasRow
+  if ((error as { code?: string } | null)?.code === '23505') {
+    if (input.mensalidadeId) {
+      const { data: aberta } = await supabase
+        .from('faturamento_asaas_operacoes')
+        .select('*')
+        .eq('mensalidade_id', input.mensalidadeId)
+        .eq('acao', input.acao)
+        .eq('ambiente', input.ambiente)
+        .in('situacao', ['pendente', 'processando'])
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      if (aberta) return aberta as OperacaoAsaasRow
+    }
+    if (input.cobrancaAntecipadaId) {
+      const { data: aberta } = await supabase
+        .from('faturamento_asaas_operacoes')
+        .select('*')
+        .eq('cobranca_antecipada_id', input.cobrancaAntecipadaId)
+        .eq('acao', input.acao)
+        .eq('ambiente', input.ambiente)
+        .in('situacao', ['pendente', 'processando'])
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      if (aberta) return aberta as OperacaoAsaasRow
+    }
   }
 
   throw new Error('Não foi possível registrar a operação de sincronização com o Asaas')
@@ -732,6 +759,244 @@ async function executarCancelamento(
   return { ok: true }
 }
 
+type CobrancaAntecipadaRow = {
+  id: string
+  school_id: string
+  plano_id: string
+  situacao: string
+  asaas_payment_id: string | null
+  asaas_status: string | null
+  invoice_url: string | null
+  ambiente: 'sandbox' | 'producao' | null
+  valor_final: number | string
+  desconto_valor: number | string | null
+  vencimento: string
+  competencia_inicial: string
+  competencia_final: string
+}
+
+async function executarEnvioAntecipada(
+  operacao: OperacaoAsaasRow,
+  pessoaId?: string | null
+): Promise<{ ok: boolean; proximoPasso?: string }> {
+  const grupoId =
+    operacao.cobranca_antecipada_id ||
+    (operacao.payload?.cobranca_antecipada_id as string | undefined) ||
+    null
+  if (!grupoId) throw new Error('Operação de cobrança antecipada sem grupo')
+
+  const { data: grupoRaw } = await supabase
+    .from('faturamento_cobrancas_antecipadas')
+    .select('*')
+    .eq('id', grupoId)
+    .maybeSingle()
+  const grupo = grupoRaw as CobrancaAntecipadaRow | null
+  if (!grupo) throw new Error('Cobrança antecipada não encontrada')
+  if (grupo.situacao === 'paga') {
+    await marcarOperacao(operacao.id, { situacao: 'concluida', erro: null, processado_em: agoraISO() })
+    return { ok: true }
+  }
+  if (grupo.situacao === 'cancelada') {
+    throw new Error('Cobrança antecipada cancelada — envio não pode ser realizado')
+  }
+  if (
+    grupo.asaas_payment_id &&
+    grupo.asaas_status !== 'DELETED' &&
+    grupo.ambiente === operacao.ambiente
+  ) {
+    if (grupo.situacao !== 'enviada' && grupo.situacao !== 'paga') {
+      await supabase
+        .from('faturamento_cobrancas_antecipadas')
+        .update({ situacao: 'enviada', erro: null, updated_at: agoraISO() })
+        .eq('id', grupoId)
+    }
+    await marcarOperacao(operacao.id, { situacao: 'concluida', erro: null, processado_em: agoraISO() })
+    return { ok: true }
+  }
+
+  const { data: mensalidadesRaw } = await supabase
+    .from('faturamento_mensalidades')
+    .select('id, competencia, situacao, valor, vencimento')
+    .eq('cobranca_antecipada_id', grupoId)
+    .order('competencia', { ascending: true })
+  const mensalidades = (mensalidadesRaw || []) as Array<{
+    id: string
+    competencia: string
+    situacao: string
+    valor: number | string
+    vencimento: string
+  }>
+  if (mensalidades.length === 0) throw new Error('Cobrança antecipada sem mensalidades vinculadas')
+  if (mensalidades.some((m) => m.situacao !== 'pendente')) {
+    throw new Error('Mensalidades do bloco não estão mais pendentes — cobrança antecipada não enviada')
+  }
+
+  const { data: plano } = await supabase
+    .from('faturamento_planos')
+    .select('id, school_id, matricula_id')
+    .eq('id', grupo.plano_id)
+    .maybeSingle()
+  if (!plano) throw new Error('Plano da cobrança antecipada não encontrado')
+
+  const [{ data: matricula }, { data: escola }] = await Promise.all([
+    supabase
+      .from('academico_matriculas')
+      .select('aluno_id, aluno:aluno_id(nome_completo)')
+      .eq('id', plano.matricula_id)
+      .maybeSingle(),
+    supabase.from('schools').select('nome_escola').eq('id', plano.school_id).maybeSingle(),
+  ])
+  if (!matricula?.aluno_id) throw new Error('Matrícula da cobrança antecipada não encontrada')
+  const aluno = (matricula as unknown as { aluno?: { nome_completo?: string } | null }).aluno
+
+  const responsavel = await obterResponsavelFinanceiroAtivo(matricula.aluno_id)
+  const validacao = validarResponsavelParaCobranca(responsavel)
+  if (!validacao.ok || !responsavel) {
+    const err = new Error(validacao.motivo || 'Responsável financeiro inválido')
+    ;(err as Error & { proximoPasso?: string }).proximoPasso = validacao.proximoPasso
+    throw err
+  }
+
+  const config = obterConfigAsaas(plano.school_id)
+  if (config.ambiente !== operacao.ambiente) {
+    throw new Error('Ambiente do Asaas alterado desde o enfileiramento — solicite novo envio')
+  }
+
+  const [cliente, existentes] = await Promise.all([
+    garantirClienteAsaas(plano.school_id, responsavel, config, pessoaId || null),
+    buscarCobrancasPorExternalReference(config, grupoId),
+  ])
+  const existente = existentes.find((p) => !p.deleted && p.id)
+  const dueDate = adequarVencimentoAsaas(String(grupo.vencimento || '').slice(0, 10))
+  const descricao = descreverCobrancaConsolidada({
+    competenciaInicial: String(mensalidades[0].competencia || '').slice(0, 10),
+    competenciaFinal: String(mensalidades[mensalidades.length - 1].competencia || '').slice(0, 10),
+    escola: escola?.nome_escola || 'Escola',
+    aluno: aluno?.nome_completo || 'Aluno',
+    comDesconto: Number(grupo.desconto_valor) > 0,
+  })
+
+  const payment: AsaasPayment = existente
+    ? existente
+    : await criarCobrancaAsaas(config, {
+        customer: cliente.customerId,
+        billingType: 'UNDEFINED',
+        value: Number(grupo.valor_final) || 0,
+        dueDate,
+        description: descricao,
+        externalReference: grupoId,
+      })
+
+  const agora = agoraISO()
+  const { error: erroGrupo } = await supabase
+    .from('faturamento_cobrancas_antecipadas')
+    .update({
+      situacao: 'enviada',
+      asaas_payment_id: payment.id,
+      asaas_status: payment.status || 'PENDING',
+      asaas_billing_type: payment.billingType || 'UNDEFINED',
+      invoice_url: payment.invoiceUrl || null,
+      ambiente: config.ambiente,
+      sincronizado_em: agora,
+      erro: null,
+      updated_at: agora,
+    })
+    .eq('id', grupoId)
+  if (erroGrupo) {
+    throw new Error('Cobrança criada no Asaas, mas não foi possível salvar os dados locais')
+  }
+
+  await marcarOperacao(operacao.id, {
+    situacao: 'concluida',
+    erro: null,
+    processado_em: agora,
+    payload: {
+      ...(operacao.payload || {}),
+      asaas_payment_id: payment.id,
+      asaas_customer_id: cliente.customerId,
+    },
+  })
+
+  await registrarAuditoriaFramework({
+    school_id: plano.school_id,
+    pessoa_id: pessoaId || null,
+    modulo: 'Faturamento',
+    entidade: 'faturamento_cobrancas_antecipadas',
+    entidade_id: grupoId,
+    registro_nome: aluno?.nome_completo || null,
+    acao: existente ? 'editar' : 'criar',
+    dados_novos: {
+      operacao: existente ? 'cobranca_antecipada_reconciliada' : 'cobranca_antecipada_enviada',
+      asaas_payment_id: payment.id,
+      valor: Number(grupo.valor_final) || 0,
+      vencimento: dueDate,
+      quantidade_mensalidades: mensalidades.length,
+      desconto_valor: Number(grupo.desconto_valor) || 0,
+      cliente_criado: cliente.criado,
+    },
+  })
+  return { ok: true }
+}
+
+async function executarCancelamentoAntecipada(
+  operacao: OperacaoAsaasRow,
+  pessoaId?: string | null
+): Promise<{ ok: boolean; proximoPasso?: string }> {
+  const payload = operacao.payload || {}
+  const grupoId =
+    operacao.cobranca_antecipada_id ||
+    payload.cobranca_antecipada_id ||
+    null
+  if (!grupoId) throw new Error('Operação de cancelamento antecipado sem grupo')
+  const { data: grupoRaw } = await supabase
+    .from('faturamento_cobrancas_antecipadas')
+    .select('*')
+    .eq('id', grupoId)
+    .maybeSingle()
+  const grupo = grupoRaw as CobrancaAntecipadaRow | null
+  if (!grupo) {
+    await marcarOperacao(operacao.id, { situacao: 'concluida', erro: null, processado_em: agoraISO() })
+    return { ok: true }
+  }
+  if (grupo.situacao === 'paga') {
+    throw new Error('Cobrança antecipada paga não pode ser cancelada no Asaas')
+  }
+  const paymentId: string | null = payload.asaas_payment_id || grupo.asaas_payment_id || null
+  const config = obterConfigAsaas(operacao.school_id)
+
+  if (paymentId && grupo.asaas_status !== 'DELETED') {
+    await cancelarCobrancaAsaas(config, paymentId)
+  }
+
+  const agora = agoraISO()
+  await supabase
+    .from('faturamento_cobrancas_antecipadas')
+    .update({
+      situacao: 'cancelada',
+      asaas_status: paymentId ? 'DELETED' : grupo.asaas_status || null,
+      erro: null,
+      sincronizado_em: agora,
+      updated_at: agora,
+    })
+    .eq('id', grupoId)
+
+  await marcarOperacao(operacao.id, { situacao: 'concluida', erro: null, processado_em: agora })
+  await registrarAuditoriaFramework({
+    school_id: operacao.school_id,
+    pessoa_id: pessoaId || null,
+    modulo: 'Faturamento',
+    entidade: 'faturamento_cobrancas_antecipadas',
+    entidade_id: grupoId,
+    registro_nome: null,
+    acao: 'excluir',
+    dados_novos: {
+      operacao: 'cobranca_antecipada_cancelada_asaas',
+      asaas_payment_id: paymentId,
+    },
+  })
+  return { ok: true }
+}
+
 export async function executarOperacaoAsaas(
   operacao: OperacaoAsaasRow,
   pessoaId?: string | null
@@ -742,7 +1007,10 @@ export async function executarOperacaoAsaas(
     let resultado: { ok: boolean; proximoPasso?: string }
     if (operacao.acao === 'enviar') resultado = await executarEnvio(operacao, pessoaId)
     else if (operacao.acao === 'atualizar') resultado = await executarAtualizacao(operacao, pessoaId)
-    else resultado = await executarCancelamento(operacao, pessoaId)
+    else if (operacao.acao === 'cancelar') resultado = await executarCancelamento(operacao, pessoaId)
+    else if (operacao.acao === 'enviar_antecipada') {
+      resultado = await executarEnvioAntecipada(operacao, pessoaId)
+    } else resultado = await executarCancelamentoAntecipada(operacao, pessoaId)
 
     if (resultado.ok) {
       const mensalidadeId =
@@ -761,6 +1029,25 @@ export async function executarOperacaoAsaas(
             updated_at: agoraISO(),
           })
           .eq('mensalidade_id', mensalidadeId)
+          .eq('acao', operacao.acao)
+          .eq('ambiente', operacao.ambiente)
+          .eq('situacao', 'erro')
+          .neq('id', operacao.id)
+      }
+      const grupoId =
+        operacao.cobranca_antecipada_id ||
+        (operacao.payload?.cobranca_antecipada_id as string | undefined) ||
+        null
+      if (grupoId) {
+        await supabase
+          .from('faturamento_asaas_operacoes')
+          .update({
+            situacao: 'concluida',
+            erro: null,
+            processado_em: agoraISO(),
+            updated_at: agoraISO(),
+          })
+          .eq('cobranca_antecipada_id', grupoId)
           .eq('acao', operacao.acao)
           .eq('ambiente', operacao.ambiente)
           .eq('situacao', 'erro')
@@ -789,6 +1076,19 @@ export async function executarOperacaoAsaas(
       erro: erroSanitizado,
       tentativas: (Number(operacao.tentativas) || 0) + 1,
     })
+    if (operacao.acao === 'enviar_antecipada') {
+      const grupoId =
+        operacao.cobranca_antecipada_id ||
+        (operacao.payload?.cobranca_antecipada_id as string | undefined) ||
+        null
+      if (grupoId) {
+        await supabase
+          .from('faturamento_cobrancas_antecipadas')
+          .update({ situacao: 'erro', erro: erroSanitizado, updated_at: agoraISO() })
+          .eq('id', grupoId)
+          .neq('situacao', 'paga')
+      }
+    }
     const { data: atualizada } = await supabase
       .from('faturamento_asaas_operacoes')
       .select('*')
@@ -818,10 +1118,11 @@ export async function obterEstadosSincronizacaoAsaas(
     invoice_url: string | null
     sincronizado_em: string | null
     asaas_ambiente: string | null
+    vencimento: string | null
   }
   type OperacaoSyncRow = {
     mensalidade_id: string | null
-    acao: 'enviar' | 'atualizar' | 'cancelar'
+    acao: AcaoOperacaoAsaas
     situacao: 'pendente' | 'processando' | 'erro'
     erro: string | null
     created_at: string
@@ -835,7 +1136,7 @@ export async function obterEstadosSincronizacaoAsaas(
       lotes.map(async (lote) => {
         const { data } = await supabase
           .from('faturamento_mensalidades')
-          .select('id, situacao, asaas_payment_id, asaas_status, invoice_url, sincronizado_em, asaas_ambiente')
+          .select('id, situacao, asaas_payment_id, asaas_status, invoice_url, sincronizado_em, asaas_ambiente, vencimento')
           .in('id', lote)
         return (data || []) as MensalidadeSyncRow[]
       })
@@ -857,7 +1158,7 @@ export async function obterEstadosSincronizacaoAsaas(
 
   const operacoesPorMensalidade = new Map<
     string,
-    { acao: 'enviar' | 'atualizar' | 'cancelar'; situacao: 'pendente' | 'processando' | 'erro'; erro: string | null }
+    { acao: AcaoOperacaoAsaas; situacao: 'pendente' | 'processando' | 'erro'; erro: string | null }
   >()
   for (const op of lotesOperacoes.flat()) {
     if (!op.mensalidade_id) continue
@@ -881,6 +1182,7 @@ export async function obterEstadosSincronizacaoAsaas(
           invoice_url: m.invoice_url,
           sincronizado_em: m.sincronizado_em,
           asaas_ambiente: m.asaas_ambiente,
+          vencimento: m.vencimento ? String(m.vencimento).slice(0, 10) : null,
         },
         operacoesPorMensalidade.get(m.id) || null
       )

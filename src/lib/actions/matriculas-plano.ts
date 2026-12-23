@@ -146,6 +146,17 @@ async function tentarRecalcularPlanoPadrao(params: {
   if (mensalidades.some((m) => Boolean(m.asaas_payment_id || m.sincronizacao?.asaas_payment_id))) {
     return false
   }
+  // Desconto manual ou cobrança antecipada vinculada nunca são sobrescritos pelo recálculo.
+  if (
+    mensalidades.some(
+      (m) =>
+        (Number(m.desconto_valor) || 0) > 0 ||
+        (m.valor_original !== null && m.valor_original !== undefined) ||
+        Boolean(m.cobranca_antecipada_id)
+    )
+  ) {
+    return false
+  }
   const mensIds = mensalidades.map((m) => m.id)
   if (mensIds.length > 0) {
     const { data: ops } = await supabase

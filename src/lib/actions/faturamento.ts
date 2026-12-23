@@ -18,7 +18,9 @@ import { classificarTurma, validarPlanoMatricula } from '@/lib/matriculas-regras
 import type {
   Abrangencia,
   AlunoSemResponsavelFinanceiro,
+  CobrancaAntecipadaResumo,
   ConfigInput,
+  DescontoInfo,
   FiltroAsaasSituacao,
   FiltroSituacaoCobranca,
   FiltroTipoCobranca,
@@ -31,6 +33,11 @@ import type {
 } from '@/lib/faturamento-tipos'
 import { gerarPlanosAutomaticos } from '@/lib/faturamento-automatico'
 import { enfileirarCobrancasAutomaticas } from '@/lib/asaas-fila'
+import {
+  cancelarGruposAtivosDasMensalidades,
+  cancelarGruposAtivosDoPlano,
+  listarGruposAtivosDoPlano,
+} from '@/lib/faturamento-grupos'
 import {
   obterResponsavelFinanceiroAtivo,
   obterEstadosSincronizacaoAsaas,
@@ -965,6 +972,8 @@ export type CobrancaItem = {
   responsavel_nome: string | null
   tipo_cobranca: TipoCobranca
   sincronizacao: StatusSincronizacaoAsaas
+  desconto: DescontoInfo | null
+  cobrancaAntecipada: CobrancaAntecipadaResumo | null
 }
 
 const PAGE_SIZE = 10
@@ -1068,6 +1077,13 @@ type MensalidadeCobrancaRow = {
   competencia: string
   numero_parcela: number
   valor: number | string
+  valor_original?: number | string | null
+  desconto_valor?: number | string | null
+  desconto_percentual?: number | string | null
+  desconto_motivo?: string | null
+  desconto_aplicado_por?: string | null
+  desconto_aplicado_em?: string | null
+  cobranca_antecipada_id?: string | null
   vencimento: string
   situacao: 'pendente' | 'pago' | 'cancelado' | 'isento'
   pago_em: string | null
@@ -1077,6 +1093,118 @@ type MensalidadeCobrancaRow = {
   asaas_ambiente: string | null
   invoice_url: string | null
   sincronizado_em: string | null
+}
+
+async function carregarNomesPessoas(ids: string[]): Promise<Map<string, string>> {
+  const mapa = new Map<string, string>()
+  const unicos = [...new Set((ids || []).filter(Boolean))]
+  for (const lote of chunksCobrancas(unicos, 200)) {
+    const { data } = await supabase.from('people').select('id, nome_completo').in('id', lote)
+    for (const p of (data || []) as Array<{ id: string; nome_completo: string | null }>) {
+      if (p.id) mapa.set(String(p.id), p.nome_completo || '')
+    }
+  }
+  return mapa
+}
+
+function montarDescontoInfo(
+  m: MensalidadeCobrancaRow | undefined,
+  nomes: Map<string, string>
+): DescontoInfo | null {
+  if (!m) return null
+  const descontoValor = Number(m.desconto_valor) || 0
+  const temDesconto =
+    descontoValor > 0 ||
+    (m.valor_original !== null && m.valor_original !== undefined)
+  if (!temDesconto) return null
+  return {
+    valor_original:
+      m.valor_original === null || m.valor_original === undefined
+        ? Number(m.valor) || 0
+        : Number(m.valor_original) || 0,
+    desconto_valor: descontoValor,
+    desconto_percentual:
+      m.desconto_percentual === null || m.desconto_percentual === undefined
+        ? null
+        : Number(m.desconto_percentual) || null,
+    valor_final: Number(m.valor) || 0,
+    motivo: m.desconto_motivo ?? null,
+    aplicado_por_nome: m.desconto_aplicado_por
+      ? nomes.get(m.desconto_aplicado_por) || null
+      : null,
+    aplicado_em: m.desconto_aplicado_em
+      ? String(m.desconto_aplicado_em)
+      : null,
+  }
+}
+
+type CobrancaAntecipadaDbRow = {
+  id: string
+  plano_id: string
+  valor_original: number | string
+  desconto_valor: number | string | null
+  desconto_percentual: number | string | null
+  valor_final: number | string
+  quantidade_mensalidades: number
+  competencia_inicial: string
+  competencia_final: string
+  vencimento: string
+  motivo: string
+  situacao: CobrancaAntecipadaResumo['situacao']
+  asaas_status: string | null
+  invoice_url: string | null
+  erro: string | null
+  criado_por: string | null
+  created_at: string
+}
+
+async function carregarGruposAntecipadosPorIds(
+  ids: string[]
+): Promise<{
+  grupos: Map<string, CobrancaAntecipadaResumo>
+  pessoas: Map<string, string>
+}> {
+  const grupos = new Map<string, CobrancaAntecipadaResumo>()
+  const unicos = [...new Set((ids || []).filter(Boolean))]
+  const rows: CobrancaAntecipadaDbRow[] = []
+  for (const lote of chunksCobrancas(unicos, 200)) {
+    const { data } = await supabase
+      .from('faturamento_cobrancas_antecipadas')
+      .select(
+        'id, plano_id, valor_original, desconto_valor, desconto_percentual, valor_final, quantidade_mensalidades, competencia_inicial, competencia_final, vencimento, motivo, situacao, asaas_status, invoice_url, erro, criado_por, created_at'
+      )
+      .in('id', lote)
+    rows.push(...((data || []) as CobrancaAntecipadaDbRow[]))
+  }
+  const pessoas = await carregarNomesPessoas(
+    rows.map((g) => g.criado_por || '').filter(Boolean)
+  )
+  for (const g of rows) {
+    const criadoPorNome = g.criado_por ? pessoas.get(g.criado_por) || null : null
+    grupos.set(String(g.id), {
+      id: String(g.id),
+      plano_id: String(g.plano_id),
+      valor_original: Number(g.valor_original) || 0,
+      desconto_valor: Number(g.desconto_valor) || 0,
+      desconto_percentual:
+        g.desconto_percentual === null || g.desconto_percentual === undefined
+          ? null
+          : Number(g.desconto_percentual) || null,
+      valor_final: Number(g.valor_final) || 0,
+      quantidade_mensalidades: Number(g.quantidade_mensalidades) || 0,
+      competencia_inicial: String(g.competencia_inicial || '').slice(0, 10),
+      competencia_final: String(g.competencia_final || '').slice(0, 10),
+      vencimento: String(g.vencimento || '').slice(0, 10),
+      motivo: g.motivo || '',
+      situacao: g.situacao,
+      asaas_status: g.asaas_status ?? null,
+      invoice_url: g.invoice_url ?? null,
+      erro: g.erro ?? null,
+      criado_por_nome: criadoPorNome,
+      created_at: String(g.created_at || ''),
+    })
+  }
+  return { grupos, pessoas }
 }
 
 async function executarListagemCobrancas(
@@ -1181,7 +1309,7 @@ async function executarListagemCobrancas(
           let q = supabase
             .from('faturamento_mensalidades')
             .select(
-              'id, plano_id, competencia, numero_parcela, valor, vencimento, situacao, pago_em, forma_baixa, asaas_status, asaas_payment_id, asaas_ambiente, invoice_url, sincronizado_em'
+              'id, plano_id, competencia, numero_parcela, valor, valor_original, desconto_valor, desconto_percentual, desconto_motivo, desconto_aplicado_por, desconto_aplicado_em, cobranca_antecipada_id, vencimento, situacao, pago_em, forma_baixa, asaas_status, asaas_payment_id, asaas_ambiente, invoice_url, sincronizado_em'
             )
             .in('plano_id', lote)
             .order('vencimento', { ascending: true })
@@ -1274,6 +1402,23 @@ async function executarListagemCobrancas(
   const inicio = (Math.max(1, filtros.page) - 1) * PAGE_SIZE
   const pagina = filtradas.slice(inicio, inicio + PAGE_SIZE)
   const sincronizacaoPorId = await obterEstadosSincronizacaoAsaas(pagina.map((p) => p.id))
+  const pessoasDesconto = await carregarNomesPessoas(
+    pagina
+      .map((p) => mensDe.get(p.id)?.desconto_aplicado_por || '')
+      .filter(Boolean)
+  )
+  const grupoIdsPagina = [
+    ...new Set(
+      pagina
+        .map((p) => mensDe.get(p.id)?.cobranca_antecipada_id || '')
+        .filter(Boolean)
+    ),
+  ]
+  const { grupos: gruposPorId, pessoas: pessoasGrupo } =
+    await carregarGruposAntecipadosPorIds(grupoIdsPagina)
+  for (const [id, nome] of pessoasGrupo.entries()) {
+    if (!pessoasDesconto.has(id)) pessoasDesconto.set(id, nome)
+  }
 
   const itens: CobrancaItem[] = pagina.map((p) => {
     const sincronizacao =
@@ -1287,7 +1432,11 @@ async function executarListagemCobrancas(
         sincronizado_em: null,
         erro: null,
         acao_pendente: null,
+        disponivel_em: null,
       } as StatusSincronizacaoAsaas)
+    const raw = mensDe.get(p.id)
+    const grupoId = raw?.cobranca_antecipada_id || null
+    const grupo = grupoId ? gruposPorId.get(grupoId) || null : null
     return {
       id: p.id,
       plano_id: p.plano_id,
@@ -1305,6 +1454,8 @@ async function executarListagemCobrancas(
       responsavel_nome: p.responsavel_nome ?? null,
       tipo_cobranca: p.tipo_cobranca,
       sincronizacao,
+      desconto: montarDescontoInfo(raw, pessoasDesconto),
+      cobrancaAntecipada: grupo,
     }
   })
 
@@ -1351,6 +1502,16 @@ export async function baixarMensalidades(
       .select('id, school_id')
       .in('id', planoIds)
     for (const p of ((planos || []) as any[])) planosDe.set(p.id, p)
+  }
+
+  // Mês de cobrança antecipada pendente: cancela a fatura consolidada e desagrupa os meses
+  // antes de registrar a baixa manual (o mês pago segue pago; os demais voltam a pendentes).
+  if (pendentes.length > 0) {
+    await cancelarGruposAtivosDasMensalidades(
+      pendentes.map((m: any) => m.id),
+      'baixa_manual',
+      pessoaId
+    )
   }
 
   let baixadas = 0
@@ -1440,6 +1601,14 @@ async function alterarSituacaoMensalidades(
     for (const p of ((planos || []) as any[])) planosDe.set(p.id, p)
   }
 
+  if (pendentes.length > 0) {
+    await cancelarGruposAtivosDasMensalidades(
+      pendentes.map((m: any) => m.id),
+      operacao,
+      pessoaId
+    )
+  }
+
   let alteradas = 0
   let schoolId: string | null = null
   const alteradasComSync: Array<{ mensalidade: any; schoolId: string; planoId: string }> = []
@@ -1496,11 +1665,18 @@ export type PlanoDetalhado = {
   qtd_mensalidades: number
   config_origem_id: string | null
   situacao: string
+  cobrancasAntecipadas: CobrancaAntecipadaResumo[]
   mensalidades: {
     id: string
     competencia: string
     numero_parcela: number
     valor: number
+    valor_original: number | null
+    desconto_valor: number
+    desconto_percentual: number | null
+    desconto_motivo: string | null
+    cobranca_antecipada_id: string | null
+    desconto: DescontoInfo | null
     vencimento: string
     situacao: 'pendente' | 'pago' | 'cancelado' | 'isento'
     pago_em: string | null
@@ -1522,7 +1698,7 @@ export async function getPlanoPorMatricula(matriculaId: string): Promise<PlanoDe
   const [{ data: mensalidades }, mat] = await Promise.all([
     supabase
       .from('faturamento_mensalidades')
-      .select('id, competencia, numero_parcela, valor, vencimento, situacao, pago_em, forma_baixa, asaas_payment_id, asaas_ambiente, asaas_status, invoice_url, sincronizado_em')
+      .select('id, competencia, numero_parcela, valor, valor_original, desconto_valor, desconto_percentual, desconto_motivo, desconto_aplicado_por, desconto_aplicado_em, cobranca_antecipada_id, vencimento, situacao, pago_em, forma_baixa, asaas_payment_id, asaas_ambiente, asaas_status, invoice_url, sincronizado_em')
       .eq('plano_id', plano.id)
       .order('competencia', { ascending: true }),
     nomeMatricula(matriculaId),
@@ -1530,6 +1706,22 @@ export async function getPlanoPorMatricula(matriculaId: string): Promise<PlanoDe
 
   const listaMens = (mensalidades || []) as any[]
   const sincronizacaoPorId = await obterEstadosSincronizacaoAsaas(listaMens.map((m) => m.id))
+  const pessoasDesconto = await carregarNomesPessoas(
+    listaMens.map((m) => m.desconto_aplicado_por || '').filter(Boolean)
+  )
+  const { data: gruposRaw } = await supabase
+    .from('faturamento_cobrancas_antecipadas')
+    .select('id')
+    .eq('plano_id', plano.id)
+  const gruposPlano = await carregarGruposAntecipadosPorIds(
+    ((gruposRaw || []) as Array<{ id: string }>).map((g) => g.id)
+  )
+  for (const [id, nome] of gruposPlano.pessoas.entries()) {
+    if (!pessoasDesconto.has(id)) pessoasDesconto.set(id, nome)
+  }
+  const cobrancasAntecipadas = [...gruposPlano.grupos.values()].sort((a, b) =>
+    a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0
+  )
 
   let responsavelNome: string | null = null
   if (plano.responsavel_id) {
@@ -1563,11 +1755,24 @@ export async function getPlanoPorMatricula(matriculaId: string): Promise<PlanoDe
     qtd_mensalidades: plano.qtd_mensalidades,
     config_origem_id: plano.config_origem_id,
     situacao: plano.situacao,
+    cobrancasAntecipadas,
     mensalidades: listaMens.map(m => ({
       id: m.id,
       competencia: String(m.competencia).slice(0, 10),
       numero_parcela: Number(m.numero_parcela) || 0,
       valor: Number(m.valor),
+      valor_original:
+        m.valor_original === null || m.valor_original === undefined
+          ? null
+          : Number(m.valor_original) || 0,
+      desconto_valor: Number(m.desconto_valor) || 0,
+      desconto_percentual:
+        m.desconto_percentual === null || m.desconto_percentual === undefined
+          ? null
+          : Number(m.desconto_percentual) || null,
+      desconto_motivo: m.desconto_motivo ?? null,
+      cobranca_antecipada_id: m.cobranca_antecipada_id || null,
+      desconto: montarDescontoInfo(m as MensalidadeCobrancaRow, pessoasDesconto),
       vencimento: String(m.vencimento).slice(0, 10),
       situacao: m.situacao,
       pago_em: m.pago_em ? String(m.pago_em).slice(0, 10) : null,
@@ -1585,6 +1790,7 @@ export async function getPlanoPorMatricula(matriculaId: string): Promise<PlanoDe
           sincronizado_em: m.sincronizado_em || null,
           erro: null,
           acao_pendente: null,
+          disponivel_em: null,
         } as StatusSincronizacaoAsaas),
     })),
   }
@@ -1761,6 +1967,15 @@ export async function atualizarPlano(
     novo.mes_inicial !== anterior.mes_inicial ||
     novo.mes_final !== anterior.mes_final
 
+  if (mudouFinanceiro) {
+    const gruposAtivos = await listarGruposAtivosDoPlano(planoId)
+    if (gruposAtivos.length > 0) {
+      throw new Error(
+        'Cancele a cobrança antecipada antes de alterar o valor ou os meses do plano'
+      )
+    }
+  }
+
   const { error: erroUpdate } = await supabase
     .from('faturamento_planos')
     .update({
@@ -1778,7 +1993,7 @@ export async function atualizarPlano(
 
     const { data: mensalidades } = await supabase
       .from('faturamento_mensalidades')
-      .select('id, competencia, numero_parcela, situacao, valor, vencimento, asaas_payment_id, asaas_ambiente, asaas_status, asaas_billing_type')
+      .select('id, competencia, numero_parcela, situacao, valor, valor_original, desconto_valor, vencimento, asaas_payment_id, asaas_ambiente, asaas_status, asaas_billing_type')
       .eq('plano_id', planoId)
       .order('numero_parcela', { ascending: true })
 
@@ -1803,6 +2018,12 @@ export async function atualizarPlano(
       if (m.situacao === 'isento' || m.situacao === 'cancelado') continue
 
       if (desejadas.has(m.competencia)) {
+        // Meses com desconto manual preservam valor/vencimento atuais (spec 057).
+        const temDesconto =
+          (Number(m.desconto_valor) || 0) > 0 ||
+          (m.valor_original !== null && m.valor_original !== undefined)
+        if (temDesconto) continue
+
         const [ano, mes] = m.competencia.split('-').map(Number)
         const vencimentoBase = calcularVencimento(ano, mes, novo.dia_vencimento)
         const novoVencimento =
@@ -1922,6 +2143,8 @@ export async function excluirPlano(planoId: string, pessoaId?: string | null) {
     .filter((m) => m.situacao === 'pendente' && m.asaas_payment_id && statusPermiteAtualizarOuCancelar(m.asaas_status))
     .map((m) => ({ ...m, __removida: true }))
 
+  await cancelarGruposAtivosDoPlano(planoId, 'exclusao_plano', pessoaId)
+
   const { error } = await supabase.from('faturamento_planos').delete().eq('id', planoId)
   if (error) throw new Error('Não foi possível excluir o plano')
 
@@ -1968,6 +2191,13 @@ export async function tratarSaidaMatricula(
     .eq('situacao', 'pendente')
   if (corte) query = query.gt('vencimento', corte)
   const { data: futuras } = await query
+  if (Array.isArray(futuras) && futuras.length > 0) {
+    await cancelarGruposAtivosDasMensalidades(
+      (futuras as Array<{ id: string }>).map((f) => f.id),
+      'saida_matricula',
+      pessoaId
+    )
+  }
 
   const infoSaida = await nomeMatricula(matriculaId)
   let canceladas = 0

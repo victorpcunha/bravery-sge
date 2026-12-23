@@ -28,6 +28,7 @@ export type FiltroTipoCobranca = 'todas' | TipoCobranca
 /** Estado de sincronização com o provedor (spec 055/056). */
 export type SincronizacaoAsaas =
   | 'nao_enviada'
+  | 'programada'
   | 'preparando'
   | 'enviada'
   | 'paga'
@@ -43,7 +44,15 @@ export type StatusSincronizacaoAsaas = {
   asaas_status: string | null
   sincronizado_em: string | null
   erro: string | null
-  acao_pendente: 'enviar' | 'atualizar' | 'cancelar' | null
+  acao_pendente:
+    | 'enviar'
+    | 'atualizar'
+    | 'cancelar'
+    | 'enviar_antecipada'
+    | 'cancelar_antecipada'
+    | null
+  /** Data (ISO) a partir da qual a fatura será enviada automaticamente (estado "programada"). */
+  disponivel_em: string | null
 }
 
 export type ResponsavelFinanceiroResumo = {
@@ -64,7 +73,7 @@ export type OperacaoAsaasPendente = {
   mensalidade_id: string | null
   aluno_nome: string | null
   plano_id: string | null
-  acao: 'enviar' | 'atualizar' | 'cancelar'
+  acao: 'enviar' | 'atualizar' | 'cancelar' | 'enviar_antecipada' | 'cancelar_antecipada'
   situacao: 'pendente' | 'processando' | 'erro'
   erro: string | null
   tentativas: number
@@ -305,6 +314,8 @@ export type ResultadoCicloFilaAsaas = {
 export type EstadoFaturaPortal =
   | 'disponivel'
   | 'preparando'
+  | 'programada'
+  | 'cobranca_antecipada'
   | 'sob_demanda'
   | 'indisponivel_cadastro'
   | 'nao_aplicavel'
@@ -314,14 +325,34 @@ export type MensalidadeFinanceiraPortal = {
   competencia: string
   vencimento: string
   valor: number
+  valorOriginal: number | null
+  descontoValor: number
+  descontoPercentual: number | null
   situacao: SituacaoMensalidade
   derivada: SituacaoMensalidadeDerivada
   pagoEm: string | null
   formaBaixa: string | null
+  /** Preenchido quando fatura.estado = 'programada'. */
+  disponivelEm: string | null
   fatura: {
     estado: EstadoFaturaPortal
     invoiceUrl: string | null
   }
+}
+
+export type CobrancaAntecipadaPortal = {
+  id: string
+  valorOriginal: number
+  descontoValor: number
+  valorFinal: number
+  quantidadeMensalidades: number
+  competenciaInicial: string
+  competenciaFinal: string
+  vencimento: string
+  situacao: 'pendente' | 'preparando' | 'enviada' | 'paga' | 'cancelada' | 'erro'
+  invoiceUrl: string | null
+  erro: string | null
+  mensalidadeIds: string[]
 }
 
 export type PlanoFinanceiroPortal = {
@@ -334,10 +365,110 @@ export type PlanoFinanceiroPortal = {
   situacao: SituacaoPlano
   totais: { previsto: number; pago: number; emAberto: number }
   mensalidades: MensalidadeFinanceiraPortal[]
+  cobrancasAntecipadas: CobrancaAntecipadaPortal[]
 }
 
 export type FinanceiroAlunoPortal = {
   aluno: { id: string; nome: string; turmaNome: string | null }
   planos: PlanoFinanceiroPortal[]
   temPreparoEmAndamento: boolean
+}
+
+// ------- Desconto manual e cobrança antecipada (spec 057) -------
+
+export type ModoDesconto = 'percentual' | 'valor'
+
+export type FormatoCobranca = 'mensal' | 'consolidada'
+
+export type DescontoInfo = {
+  valor_original: number
+  desconto_valor: number
+  desconto_percentual: number | null
+  valor_final: number
+  motivo: string | null
+  aplicado_por_nome: string | null
+  aplicado_em: string | null
+}
+
+export type SituacaoCobrancaAntecipada =
+  | 'pendente'
+  | 'preparando'
+  | 'enviada'
+  | 'paga'
+  | 'cancelada'
+  | 'erro'
+
+export type CobrancaAntecipadaResumo = {
+  id: string
+  plano_id: string
+  valor_original: number
+  desconto_valor: number
+  desconto_percentual: number | null
+  valor_final: number
+  quantidade_mensalidades: number
+  competencia_inicial: string
+  competencia_final: string
+  vencimento: string
+  motivo: string
+  situacao: SituacaoCobrancaAntecipada
+  asaas_status: string | null
+  invoice_url: string | null
+  erro: string | null
+  criado_por_nome: string | null
+  created_at: string
+  mensalidade_ids?: string[]
+}
+
+export type MensalidadeElegivelAjuste = {
+  id: string
+  competencia: string
+  vencimento: string
+  valor: number
+  valor_original: number | null
+  desconto_valor: number
+  situacao: SituacaoMensalidade
+  derivada: SituacaoMensalidadeDerivada
+  programada: boolean
+  disponivel_em: string | null
+  elegivel_desconto: boolean
+  motivo_inelegivel: string | null
+  cobranca_antecipada_id: string | null
+}
+
+export type PreviaDesconto = {
+  total_original: number
+  desconto_total: number
+  total_final: number
+  itens: Array<{
+    mensalidade_id: string
+    competencia: string
+    valor_original: number
+    desconto_valor: number
+    valor_final: number
+    percentual: number | null
+  }>
+  vencimento_sugerido: string | null
+}
+
+export type ResultadoDesconto = {
+  ok: boolean
+  formato: FormatoCobranca
+  atualizadas: number
+  desconto_total: number
+  valor_final_total: number
+  falhas_sincronizacao: Array<{ mensalidade_id: string; motivo: string }>
+  cobranca?: CobrancaAntecipadaResumo
+  erro?: string
+}
+
+export type ResultadoAntecipacao = {
+  ok: boolean
+  itens: Array<{
+    mensalidade_id: string
+    ok: boolean
+    estado: 'enviada' | 'preparando' | 'erro'
+    invoice_url: string | null
+    motivo?: string
+    proximoPasso?: string
+  }>
 }

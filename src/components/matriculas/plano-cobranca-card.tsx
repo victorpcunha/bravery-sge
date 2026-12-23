@@ -4,7 +4,10 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, CircleDollarSign, Copy, ExternalLink, Loader2, ReceiptText, RefreshCw, Send } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuth } from '@/components/providers/auth-provider'
-import { SincronizacaoAsaasBadge } from '@/components/faturamento/situacao-badge'
+import {
+  CobrancaAntecipadaBadge,
+  SincronizacaoAsaasBadge,
+} from '@/components/faturamento/situacao-badge'
 import { FormCard } from '@/components/layout/form-card'
 import { Button } from '@/components/ui/button'
 import { ClickablePill } from '@/components/ui/clickable-pill'
@@ -358,30 +361,56 @@ export function PlanoCobrancaCard({
                     </tr>
                   </thead>
                   <tbody>
-                    {planoAtual.mensalidades.map((m) => (
+                    {planoAtual.mensalidades.map((m) => {
+                      const grupo = m.cobranca_antecipada_id
+                        ? planoAtual.cobrancasAntecipadas.find(
+                            (g) => g.id === m.cobranca_antecipada_id && g.situacao !== 'cancelada'
+                          ) || null
+                        : null
+                      const grupoAtivo =
+                        Boolean(grupo) &&
+                        grupo!.situacao !== 'paga' &&
+                        grupo!.situacao !== 'cancelada'
+                      const linkFatura =
+                        m.sincronizacao.invoice_url ||
+                        (grupoAtivo ? grupo?.invoice_url || null : null)
+                      return (
                       <tr key={m.id} className="border-b border-border/60 last:border-0">
                         <td className="py-1.5 pr-3 tabular-nums">{formatarCompetencia(m.competencia)}</td>
                         <td className="py-1.5 pr-3 font-mono tabular-nums">
                           {m.vencimento.split('-').reverse().join('/')}
                         </td>
                         <td className="py-1.5 pr-3 text-right tabular-nums">
-                          {formatarMoeda(m.valor)}
-                          <span className="ml-2 text-muted-foreground">{m.situacao}</span>
-                        </td>
-                        <td className="py-1.5 pr-3">
-                          <div className="flex flex-col items-start gap-1">
-                            <SincronizacaoAsaasBadge sincronizacao={m.sincronizacao} />
-                            {m.sincronizacao.erro && (
-                              <span className="text-[12px] text-destructive">{m.sincronizacao.erro}</span>
+                          <div className="flex flex-col items-end gap-0.5">
+                            <span>
+                              {formatarMoeda(m.valor)}
+                              <span className="ml-2 text-muted-foreground">{m.situacao}</span>
+                            </span>
+                            {m.desconto && m.desconto.desconto_valor > 0 && (
+                              <span className="text-[12px] text-muted-foreground">
+                                De {formatarMoeda(m.desconto.valor_original)} · desconto {formatarMoeda(m.desconto.desconto_valor)}
+                              </span>
                             )}
                           </div>
                         </td>
+                        <td className="py-1.5 pr-3">
+                          {grupoAtivo ? (
+                            <CobrancaAntecipadaBadge />
+                          ) : (
+                            <div className="flex flex-col items-start gap-1">
+                              <SincronizacaoAsaasBadge sincronizacao={m.sincronizacao} />
+                              {m.sincronizacao.erro && (
+                                <span className="text-[12px] text-destructive">{m.sincronizacao.erro}</span>
+                              )}
+                            </div>
+                          )}
+                        </td>
                         <td className="py-1.5">
                           <div className="flex flex-wrap items-center justify-end gap-1">
-                            {m.sincronizacao.invoice_url && (
+                            {linkFatura && (
                               <>
                                 <Button asChild size="sm" variant="outline" className="h-7 px-2">
-                                  <a href={m.sincronizacao.invoice_url} target="_blank" rel="noopener noreferrer">
+                                  <a href={linkFatura} target="_blank" rel="noopener noreferrer">
                                     <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                                     Abrir
                                   </a>
@@ -390,7 +419,7 @@ export function PlanoCobrancaCard({
                                   type="button"
                                   size="icon-sm"
                                   variant="ghost"
-                                  onClick={() => void copiarLink(m.sincronizacao.invoice_url!)}
+                                  onClick={() => void copiarLink(linkFatura)}
                                   aria-label="Copiar link da fatura"
                                   title="Copiar link da fatura"
                                 >
@@ -398,7 +427,7 @@ export function PlanoCobrancaCard({
                                 </Button>
                               </>
                             )}
-                            {!readOnly && m.situacao === 'pendente' && m.sincronizacao.estado === 'nao_enviada' && (
+                            {!readOnly && !grupoAtivo && m.situacao === 'pendente' && m.sincronizacao.estado === 'nao_enviada' && (
                               <Button
                                 type="button"
                                 size="sm"
@@ -413,7 +442,7 @@ export function PlanoCobrancaCard({
                                 Enviar
                               </Button>
                             )}
-                            {(m.sincronizacao.estado === 'erro_sincronizacao' || m.sincronizacao.acao_pendente) && (
+                            {!grupoAtivo && (m.sincronizacao.estado === 'erro_sincronizacao' || m.sincronizacao.acao_pendente) && (
                               <Button
                                 type="button"
                                 size="sm"
@@ -431,7 +460,8 @@ export function PlanoCobrancaCard({
                           </div>
                         </td>
                       </tr>
-                    ))}
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>

@@ -8,7 +8,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { StatusBadge } from '@/components/feedback/status-badge'
-import { MensalidadeBadge, SincronizacaoAsaasBadge } from '@/components/faturamento/situacao-badge'
+import {
+  CobrancaAntecipadaBadge,
+  MensalidadeBadge,
+  SincronizacaoAsaasBadge,
+} from '@/components/faturamento/situacao-badge'
 import {
   getPlanoPorMatricula,
   criarPlanoIndividual,
@@ -329,26 +333,59 @@ export function PlanoDialog({
                     <TableBody>
                       {plano.mensalidades.map(m => {
                         const derivada = derivarSituacaoMensalidade(m.situacao, m.vencimento, hoje)
+                        const grupo = m.cobranca_antecipada_id
+                          ? plano.cobrancasAntecipadas.find(
+                              (g) => g.id === m.cobranca_antecipada_id && g.situacao !== 'cancelada'
+                            ) || null
+                          : null
+                        const grupoAtivo =
+                          Boolean(grupo) &&
+                          grupo!.situacao !== 'paga' &&
+                          grupo!.situacao !== 'cancelada'
+                        const linkFatura =
+                          m.sincronizacao.invoice_url ||
+                          (grupoAtivo ? grupo?.invoice_url || null : null)
                         return (
                           <TableRow key={m.id}>
                             <TableCell className="tabular-nums">{formatarCompetencia(m.competencia)}</TableCell>
                             <TableCell className="tabular-nums font-mono">{dataBR(m.vencimento)}</TableCell>
-                            <TableCell className="text-right tabular-nums">{formatarMoeda(m.valor)}</TableCell>
-                            <TableCell><MensalidadeBadge situacao={derivada} /></TableCell>
-                            <TableCell>
-                              <div className="flex flex-col items-start gap-1">
-                                <SincronizacaoAsaasBadge sincronizacao={m.sincronizacao} />
-                                {m.sincronizacao.erro && (
-                                  <span className="text-[12px] text-destructive">{m.sincronizacao.erro}</span>
+                            <TableCell className="text-right tabular-nums">
+                              <div className="flex flex-col items-end gap-0.5">
+                                <span>{formatarMoeda(m.valor)}</span>
+                                {m.desconto && m.desconto.desconto_valor > 0 && (
+                                  <span className="text-[12px] font-normal text-muted-foreground">
+                                    De {formatarMoeda(m.desconto.valor_original)} · desconto {formatarMoeda(m.desconto.desconto_valor)}
+                                  </span>
                                 )}
                               </div>
                             </TableCell>
                             <TableCell>
+                              {grupoAtivo ? (
+                                <CobrancaAntecipadaBadge />
+                              ) : (
+                                <MensalidadeBadge situacao={derivada} />
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              {grupoAtivo ? (
+                                <span className="text-[12px] text-muted-foreground">
+                                  Vinculada à cobrança antecipada
+                                </span>
+                              ) : (
+                                <div className="flex flex-col items-start gap-1">
+                                  <SincronizacaoAsaasBadge sincronizacao={m.sincronizacao} />
+                                  {m.sincronizacao.erro && (
+                                    <span className="text-[12px] text-destructive">{m.sincronizacao.erro}</span>
+                                  )}
+                                </div>
+                              )}
+                            </TableCell>
+                            <TableCell>
                               <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                {m.sincronizacao.invoice_url && (
+                                {linkFatura && (
                                   <>
                                     <Button asChild size="sm" variant="outline" className="h-8">
-                                      <a href={m.sincronizacao.invoice_url} target="_blank" rel="noopener noreferrer">
+                                      <a href={linkFatura} target="_blank" rel="noopener noreferrer">
                                         <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                                         Abrir fatura
                                       </a>
@@ -357,7 +394,7 @@ export function PlanoDialog({
                                       type="button"
                                       size="icon-sm"
                                       variant="ghost"
-                                      onClick={() => void copiarLink(m.sincronizacao.invoice_url!)}
+                                      onClick={() => void copiarLink(linkFatura)}
                                       aria-label="Copiar link da fatura"
                                       title="Copiar link da fatura"
                                     >
@@ -365,7 +402,7 @@ export function PlanoDialog({
                                     </Button>
                                   </>
                                 )}
-                                {m.situacao === 'pendente' && m.sincronizacao.estado === 'nao_enviada' && (
+                                {!grupoAtivo && m.situacao === 'pendente' && m.sincronizacao.estado === 'nao_enviada' && (
                                   <Button
                                     type="button"
                                     size="sm"
@@ -380,7 +417,7 @@ export function PlanoDialog({
                                     Enviar ao Asaas
                                   </Button>
                                 )}
-                                {(m.sincronizacao.estado === 'erro_sincronizacao' || m.sincronizacao.acao_pendente) && (
+                                {!grupoAtivo && (m.sincronizacao.estado === 'erro_sincronizacao' || m.sincronizacao.acao_pendente) && (
                                   <Button
                                     type="button"
                                     size="sm"

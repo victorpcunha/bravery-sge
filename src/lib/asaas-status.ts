@@ -1,6 +1,7 @@
 // Helpers puros do domínio de sincronização Asaas (spec 055).
 // Módulo neutro: sem 'use server' — apenas funções síncronas testáveis.
 
+import { dataDisponibilidadeEnvio, estaProgramada, hojeISO } from './faturamento-calculo'
 import type { SincronizacaoAsaas, StatusSincronizacaoAsaas } from './faturamento-tipos'
 
 export const STATUS_ASAAS_PAGO = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'] as const
@@ -44,6 +45,7 @@ export function statusPermiteAtualizarOuCancelar(status: StatusAsaas): boolean {
 
 export const ROTULOS_SINCRONIZACAO_ASAAS: Record<SincronizacaoAsaas, string> = {
   nao_enviada: 'Não enviada',
+  programada: 'Programada',
   preparando: 'Preparando fatura',
   enviada: 'Enviada ao Asaas',
   paga: 'Paga no Asaas',
@@ -63,17 +65,19 @@ export type MensalidadeSincronizacaoInput = {
   invoice_url?: string | null
   sincronizado_em?: string | null
   asaas_ambiente?: string | null
+  vencimento?: string | null
 }
 
 export type OperacaoAbertaSincronizacao = {
-  acao: 'enviar' | 'atualizar' | 'cancelar'
+  acao: 'enviar' | 'atualizar' | 'cancelar' | 'enviar_antecipada' | 'cancelar_antecipada'
   situacao: 'pendente' | 'processando' | 'erro' | 'concluida'
   erro?: string | null
 }
 
 export function derivarSincronizacaoAsaas(
   mensalidade: MensalidadeSincronizacaoInput,
-  operacaoAberta?: OperacaoAbertaSincronizacao | null
+  operacaoAberta?: OperacaoAbertaSincronizacao | null,
+  hoje: string = hojeISO()
 ): StatusSincronizacaoAsaas {
   const paymentId = mensalidade.asaas_payment_id || null
   const status = mensalidade.asaas_status || null
@@ -81,15 +85,29 @@ export function derivarSincronizacaoAsaas(
     operacaoAberta && operacaoAberta.situacao !== 'concluida' ? operacaoAberta : null
 
   let estado: SincronizacaoAsaas
+  let disponivelEm: string | null = null
   if (opAberta?.situacao === 'erro') {
     estado = 'erro_sincronizacao'
   } else if (!paymentId) {
-    estado =
+    if (
       opAberta &&
       opAberta.acao === 'enviar' &&
       (opAberta.situacao === 'pendente' || opAberta.situacao === 'processando')
-        ? 'preparando'
-        : 'nao_enviada'
+    ) {
+      estado = 'preparando'
+    } else if (mensalidade.situacao === 'pago') {
+      // Mensalidade paga por cobrança antecipada consolidada (sem payment_id individual).
+      estado = 'paga'
+    } else if (
+      mensalidade.situacao === 'pendente' &&
+      mensalidade.vencimento &&
+      estaProgramada(String(mensalidade.vencimento).slice(0, 10), hoje)
+    ) {
+      estado = 'programada'
+      disponivelEm = dataDisponibilidadeEnvio(String(mensalidade.vencimento).slice(0, 10))
+    } else {
+      estado = 'nao_enviada'
+    }
   } else if (statusProblematicoEstornoChargeback(status)) {
     estado = 'estornada_chargeback'
   } else if (mensalidade.situacao === 'pago') {
@@ -109,7 +127,9 @@ export function derivarSincronizacaoAsaas(
     sincronizado_em: mensalidade.sincronizado_em || null,
     erro: opAberta?.situacao === 'erro' ? opAberta.erro || 'Erro de sincronização' : null,
     // Em "preparando" a fila está trabalhando normalmente; não exibir ação manual de reprocessar.
-    acao_pendente: opAberta && estado !== 'preparando' ? opAberta.acao : null,
+    acao_pendente:
+      opAberta && estado !== 'preparando' && estado !== 'programada' ? opAberta.acao : null,
+    disponivel_em: disponivelEm,
   }
 }
 

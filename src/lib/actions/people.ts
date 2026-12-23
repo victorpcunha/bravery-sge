@@ -14,6 +14,7 @@ import {
   sincronizarResponsavelFinanceiroDoAluno,
 } from '@/lib/faturamento-responsavel-sync'
 import { enfileirarCobrancasAutomaticasDoAluno } from '@/lib/asaas-fila'
+import { cancelarGruposAtivosDoAluno } from '@/lib/faturamento-grupos'
 
 const supabase = getSupabaseAdmin()
 
@@ -890,6 +891,11 @@ export async function definirResponsavelFinanceiro(
     const pendentes = Array.isArray(resposta.cobrancas_asaas_pendentes)
       ? resposta.cobrancas_asaas_pendentes
       : []
+    await cancelarGruposAtivosDoAluno(
+      alunoId,
+      'troca_responsavel_financeiro',
+      pessoaId || null
+    ).catch(() => undefined)
     if (pendentes.length > 0) {
       await cancelarCobrancasAsaasPendentes(
         pendentes,

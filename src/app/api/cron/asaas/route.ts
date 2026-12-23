@@ -29,10 +29,10 @@ async function executarCiclo(request: Request) {
   }
 
   try {
-    const varredura = await varreduraEmissoesPendentes({ limitePlanos: 1000 })
+    const varredura = await varreduraEmissoesPendentes({ limitePlanos: 2000 })
     const ciclo = await processarFilaAsaas({
-      limiteItens: 5,
-      orcamentoMs: 12000,
+      limiteItens: 30,
+      orcamentoMs: 50000,
       origemAuditoria: 'cron',
     })
     return Response.json({

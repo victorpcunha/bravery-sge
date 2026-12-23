@@ -4,7 +4,13 @@
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoriaAgregada } from '@/lib/auditoria'
 import { obterConfigAsaas } from '@/lib/asaas'
-import { estaNaJanelaAutomatica, ultimoDiaDoMesISO } from '@/lib/faturamento-calculo'
+import {
+  DIAS_ANTECEDENCIA_ENVIO,
+  estaNaJanelaAutomatica,
+  hojeISO,
+  primeiroDiaDoMesISO,
+  somarDiasISO,
+} from '@/lib/faturamento-calculo'
 import {
   enfileirarOperacaoAsaas,
   executarOperacaoAsaas,
@@ -18,6 +24,7 @@ const CHUNK = 200
 const MAX_TENTATIVAS = 5
 const BACKOFF_MINUTOS = [1, 5, 30, 120, 360]
 const STALE_PROCESSANDO_MS = 5 * 60 * 1000
+const LIMITE_VENCIDAS_ANTIGAS_POR_CICLO = 5
 
 function chunks<T>(lista: T[], tamanho = CHUNK): T[][] {
   const out: T[][] = []
@@ -38,7 +45,13 @@ function podeRetentarAutomatica(op: {
   if (op.situacao === 'pendente') return true
   if (op.situacao !== 'erro') return false
   const payload = op.payload || {}
-  if (payload.origem !== 'automatica') return false
+  if (
+    payload.origem !== 'automatica' &&
+    payload.origem !== 'antecipada' &&
+    payload.origem !== 'manual_antecipada'
+  ) {
+    return false
+  }
   const tentativas = Number(op.tentativas) || 0
   if (tentativas >= MAX_TENTATIVAS) return false
   const indice = Math.min(Math.max(tentativas - 1, 0), BACKOFF_MINUTOS.length - 1)
@@ -231,7 +244,7 @@ async function carregarMensalidadesPorPlanos(
   opts: { incluirForaDaJanela?: boolean } = {}
 ): Promise<MensalidadeFila[]> {
   const todas: MensalidadeFila[] = []
-  const ultimoDia = ultimoDiaDoMesISO()
+  const limiteVencimento = somarDiasISO(hojeISO(), DIAS_ANTECEDENCIA_ENVIO)
   for (const lote of chunks(planoIds)) {
     let from = 0
     for (;;) {
@@ -240,7 +253,7 @@ async function carregarMensalidadesPorPlanos(
         .select('id, plano_id, competencia, valor, vencimento, situacao, asaas_payment_id, asaas_ambiente, asaas_status')
         .in('plano_id', lote)
         .eq('situacao', 'pendente')
-      if (!opts.incluirForaDaJanela) q = q.lte('vencimento', ultimoDia)
+      if (!opts.incluirForaDaJanela) q = q.lte('vencimento', limiteVencimento)
       const { data, error } = await q
         .order('id')
         .range(from, from + 999)
@@ -252,7 +265,7 @@ async function carregarMensalidadesPorPlanos(
       if (from > 500000) break
     }
   }
-  // A janela considera o último dia do mês corrente, não apenas hoje.
+  // Janela por vencimento: a partir de 15 dias antes do vencimento (inclui vencidas).
   return todas.filter((m) => opts.incluirForaDaJanela || estaNaJanelaAutomatica(String(m.vencimento || '')))
 }
 
@@ -345,6 +358,7 @@ export async function enfileirarCobrancasAutomaticas(input: {
 
   const paraInserir: Array<Record<string, unknown>> = []
   let ignoradas = 0
+  const inicioMesCorrente = primeiroDiaDoMesISO()
 
   for (const mens of mensalidadesValidas) {
     const plano = planosPorId.get(mens.plano_id)
@@ -381,6 +395,8 @@ export async function enfileirarCobrancasAutomaticas(input: {
       continue
     }
     operacoesAbertas.add(`${mens.id}:enviar:${ambiente}`)
+    const vencimento = String(mens.vencimento || '').slice(0, 10)
+    const prioridade = explicitas ? 0 : vencimento >= inicioMesCorrente ? 1 : 2
     paraInserir.push({
       school_id: plano.school_id,
       mensalidade_id: mens.id,
@@ -388,13 +404,15 @@ export async function enfileirarCobrancasAutomaticas(input: {
       ambiente,
       acao: 'enviar',
       situacao: 'pendente',
+      prioridade,
+      vencimento,
       payload: {
         mensalidade_id: mens.id,
         plano_id: plano.id,
         aluno_nome: matricula.aluno?.nome_completo || 'Aluno',
         valor: Number(mens.valor) || 0,
-        vencimento: String(mens.vencimento || '').slice(0, 10),
-        origem: 'automatica',
+        vencimento,
+        origem: explicitas ? 'manual_antecipada' : 'automatica',
       },
     })
   }
@@ -413,6 +431,8 @@ export async function enfileirarCobrancasAutomaticas(input: {
             schoolId: String(row.school_id),
             mensalidadeId: String(row.mensalidade_id),
             planoId: String(row.plano_id),
+            prioridade: row.prioridade as number,
+            vencimento: row.vencimento as string,
             ambiente: row.ambiente as 'sandbox' | 'producao',
             acao: 'enviar',
             payload: row.payload as Record<string, unknown>,
@@ -446,6 +466,22 @@ export async function enfileirarCobrancasAutomaticas(input: {
   }
 
   return { enfileiradas, ignoradas }
+}
+
+export async function enfileirarAntecipacaoIndividual(input: {
+  schoolId: string
+  mensalidadeIds: string[]
+  pessoaId?: string | null
+  origemAuditoria?: string
+}): Promise<{ enfileiradas: number; ignoradas: number }> {
+  if (!input.mensalidadeIds || input.mensalidadeIds.length === 0) {
+    return { enfileiradas: 0, ignoradas: 0 }
+  }
+  return enfileirarCobrancasAutomaticas({
+    schoolId: input.schoolId,
+    mensalidadeIds: input.mensalidadeIds,
+    origemAuditoria: input.origemAuditoria || 'antecipacao_manual',
+  })
 }
 
 export async function enfileirarCobrancasAutomaticasDoAluno(
@@ -513,11 +549,12 @@ async function selecionarCandidatas(input: {
   const [pendentesRes, errosRes, staleRes] = await Promise.all([
     base()
       .eq('situacao', 'pendente')
+      .order('prioridade', { ascending: true })
+      .order('vencimento', { ascending: true, nullsFirst: false })
       .order('created_at', { ascending: true })
       .limit(limit),
     base()
       .eq('situacao', 'erro')
-      .contains('payload', { origem: 'automatica' })
       .order('updated_at', { ascending: true })
       .limit(limit),
     base()
@@ -529,13 +566,29 @@ async function selecionarCandidatas(input: {
 
   const candidatas: OperacaoAsaasRow[] = []
   const vistos = new Set<string>()
+  let antigasAdicionadas = 0
   const adicionar = (op: OperacaoAsaasRow, checarRetry: boolean) => {
     if (vistos.has(op.id)) return
     if (checarRetry && op.situacao === 'erro' && !podeRetentarAutomatica(op, agora)) return
+    // Vencidas de meses anteriores entram em lote controlado para não atrasar a janela atual.
+    if (Number(op.prioridade) === 2) {
+      if (antigasAdicionadas >= LIMITE_VENCIDAS_ANTIGAS_POR_CICLO) return
+      antigasAdicionadas++
+    }
     vistos.add(op.id)
     candidatas.push(op)
   }
-  for (const op of (pendentesRes.data || []) as OperacaoAsaasRow[]) adicionar(op, false)
+
+  const pendentes = ((pendentesRes.data || []) as OperacaoAsaasRow[]).sort((a, b) => {
+    const pa = Number(a.prioridade) || 0
+    const pb = Number(b.prioridade) || 0
+    if (pa !== pb) return pa - pb
+    const va = a.vencimento ? String(a.vencimento) : ''
+    const vb = b.vencimento ? String(b.vencimento) : ''
+    if (va !== vb) return va < vb ? -1 : 1
+    return String(a.created_at).localeCompare(String(b.created_at))
+  })
+  for (const op of pendentes) adicionar(op, false)
   for (const op of (errosRes.data || []) as OperacaoAsaasRow[]) adicionar(op, true)
   for (const op of (staleRes.data || []) as OperacaoAsaasRow[]) adicionar(op, false)
   return candidatas

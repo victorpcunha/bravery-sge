@@ -16,6 +16,7 @@ import {
 } from '@/lib/actions/portal-financeiro'
 import { formatarCompetencia, formatarMoeda } from '@/lib/faturamento-calculo'
 import type {
+  CobrancaAntecipadaPortal,
   EstadoFaturaPortal,
   FinanceiroAlunoPortal,
   MensalidadeFinanceiraPortal,
@@ -35,6 +36,8 @@ function rotuloEstadoFatura(estado: EstadoFaturaPortal): {
 } | null {
   if (estado === 'disponivel') return { label: 'Fatura disponível', status: 'success' }
   if (estado === 'preparando') return { label: 'Preparando fatura', status: 'info' }
+  if (estado === 'programada') return { label: 'Programada', status: 'muted' }
+  if (estado === 'cobranca_antecipada') return { label: 'Em cobrança antecipada', status: 'info' }
   if (estado === 'indisponivel_cadastro') return { label: 'Fatura indisponível', status: 'warning' }
   return null
 }
@@ -118,6 +121,14 @@ export function FinanceiroPortal() {
         toast.success('Fatura disponível para pagamento')
       } else if (r.estado === 'preparando') {
         toast.info('Preparando sua fatura. Atualizaremos automaticamente em instantes.')
+      } else if (r.estado === 'programada') {
+        toast.info(
+          r.disponivelEm
+            ? `Esta fatura estará disponível para pagamento a partir de ${dataBR(r.disponivelEm)}.`
+            : 'Esta fatura ainda está programada para pagamento.'
+        )
+      } else if (r.estado === 'cobranca_antecipada') {
+        toast.info('Esta mensalidade faz parte de uma cobrança antecipada.')
       } else if (r.estado === 'indisponivel_cadastro') {
         toast.warning('Fatura indisponível. Procure a secretaria da escola.')
       } else {
@@ -187,6 +198,18 @@ export function FinanceiroPortal() {
             </div>
           }
         >
+          {plano.cobrancasAntecipadas.length > 0 && (
+            <div className="mb-4 space-y-2">
+              {plano.cobrancasAntecipadas.map((grupo) => (
+                <CobrancaAntecipadaPortalCard
+                  key={grupo.id}
+                  grupo={grupo}
+                  onCopiar={copiarLink}
+                />
+              ))}
+            </div>
+          )}
+
           {/* Desktop */}
           <div className="hidden md:block overflow-x-auto">
             <Table>
@@ -205,13 +228,29 @@ export function FinanceiroPortal() {
                   <TableRow key={m.id}>
                     <TableCell className="tabular-nums">{formatarCompetencia(m.competencia)}</TableCell>
                     <TableCell className="tabular-nums font-mono">{dataBR(m.vencimento)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatarMoeda(m.valor)}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      <div className="flex flex-col items-end gap-0.5">
+                        <span>{formatarMoeda(m.valor)}</span>
+                        {m.descontoValor > 0 && m.valorOriginal !== null && (
+                          <span className="text-[12px] text-muted-foreground">
+                            De {formatarMoeda(m.valorOriginal)} por {formatarMoeda(m.valor)}
+                          </span>
+                        )}
+                      </div>
+                    </TableCell>
                     <TableCell>
                       <div className="flex flex-col items-start gap-1">
                         <MensalidadeBadge situacao={m.derivada} />
                         {m.situacao === 'pendente' && (
                           <EstadoFaturaBadge estado={m.fatura.estado} />
                         )}
+                        {m.situacao === 'pendente' &&
+                          m.fatura.estado === 'programada' &&
+                          m.disponivelEm && (
+                            <span className="text-[12px] text-muted-foreground">
+                              Disponível para pagamento a partir de {dataBR(m.disponivelEm)}
+                            </span>
+                          )}
                       </div>
                     </TableCell>
                     <TableCell className="text-muted-foreground text-[13px]">
@@ -248,14 +287,28 @@ export function FinanceiroPortal() {
                       Vencimento <span className="font-mono tabular-nums">{dataBR(m.vencimento)}</span>
                     </p>
                   </div>
-                  <p className="text-[16px] font-semibold tabular-nums text-foreground">
-                    {formatarMoeda(m.valor)}
-                  </p>
+                  <div className="text-right">
+                    <p className="text-[16px] font-semibold tabular-nums text-foreground">
+                      {formatarMoeda(m.valor)}
+                    </p>
+                    {m.descontoValor > 0 && m.valorOriginal !== null && (
+                      <p className="text-[12px] text-muted-foreground">
+                        De {formatarMoeda(m.valorOriginal)} por {formatarMoeda(m.valor)}
+                      </p>
+                    )}
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <MensalidadeBadge situacao={m.derivada} />
                   {m.situacao === 'pendente' && <EstadoFaturaBadge estado={m.fatura.estado} />}
                 </div>
+                {m.situacao === 'pendente' &&
+                  m.fatura.estado === 'programada' &&
+                  m.disponivelEm && (
+                    <p className="text-[13px] text-muted-foreground">
+                      Disponível para pagamento a partir de {dataBR(m.disponivelEm)}
+                    </p>
+                  )}
                 {(m.situacao === 'pago' || m.situacao === 'pendente') && (
                   <p className="text-[13px] text-muted-foreground">
                     {m.situacao === 'pago' && m.pagoEm
@@ -283,6 +336,80 @@ export function FinanceiroPortal() {
   )
 }
 
+function CobrancaAntecipadaPortalCard({
+  grupo,
+  onCopiar,
+}: {
+  grupo: CobrancaAntecipadaPortal
+  onCopiar: (url: string) => Promise<void>
+}) {
+  const statusInfo: Record<
+    CobrancaAntecipadaPortal['situacao'],
+    { label: string; status: 'success' | 'warning' | 'destructive' | 'info' | 'primary' | 'muted' }
+  > = {
+    pendente: { label: 'Aguardando envio', status: 'muted' },
+    preparando: { label: 'Preparando fatura', status: 'info' },
+    enviada: { label: 'Disponível para pagamento', status: 'success' },
+    paga: { label: 'Paga', status: 'success' },
+    erro: { label: 'Indisponível', status: 'warning' },
+    cancelada: { label: 'Cancelada', status: 'muted' },
+  }
+  const info = statusInfo[grupo.situacao] || { label: 'Aguardando envio', status: 'muted' as const }
+  return (
+    <div className="rounded-lg border border-border bg-muted/20 p-4 space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Receipt className="h-4 w-4 text-primary" aria-hidden="true" />
+            <p className="text-[15px] font-semibold text-foreground">
+              Cobrança antecipada — {grupo.quantidadeMensalidades} mensalidade(s)
+            </p>
+            <StatusBadge status={info.status}>{info.label}</StatusBadge>
+          </div>
+          <p className="text-[13px] text-muted-foreground">
+            Competências {formatarCompetencia(grupo.competenciaInicial)} a{' '}
+            {formatarCompetencia(grupo.competenciaFinal)} · Vencimento{' '}
+            <span className="font-mono tabular-nums">{dataBR(grupo.vencimento)}</span>
+          </p>
+          <p className="text-[13px] text-muted-foreground">
+            Valor original <span className="tabular-nums">{formatarMoeda(grupo.valorOriginal)}</span>
+            {grupo.descontoValor > 0 ? (
+              <>
+                {' '}· Desconto{' '}
+                <span className="tabular-nums text-primary">{formatarMoeda(grupo.descontoValor)}</span>
+              </>
+            ) : null}
+            {' '}· Total{' '}
+            <strong className="tabular-nums text-foreground">{formatarMoeda(grupo.valorFinal)}</strong>
+          </p>
+          {grupo.erro && (
+            <p className="text-[13px] text-muted-foreground">{grupo.erro}</p>
+          )}
+        </div>
+        {grupo.invoiceUrl && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline" className="min-h-[44px]">
+              <a href={grupo.invoiceUrl} target="_blank" rel="noopener noreferrer">
+                <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                Abrir fatura
+              </a>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-[44px]"
+              onClick={() => void onCopiar(grupo.invoiceUrl!)}
+            >
+              <Copy className="h-4 w-4" aria-hidden="true" />
+              Copiar link
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function EstadoFaturaBadge({ estado }: { estado: EstadoFaturaPortal }) {
   const info = rotuloEstadoFatura(estado)
   if (!info) return null
@@ -301,6 +428,7 @@ function AcoesMensalidadePortal({
   onPreparar: (id: string) => Promise<void>
 }) {
   if (m.situacao !== 'pendente') return null
+  if (m.fatura.estado === 'programada' || m.fatura.estado === 'cobranca_antecipada') return null
 
   if (m.fatura.estado === 'disponivel' && m.fatura.invoiceUrl) {
     return (

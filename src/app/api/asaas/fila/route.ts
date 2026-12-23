@@ -65,7 +65,7 @@ export async function POST(request: Request) {
       try {
         const varredura = await varreduraEmissoesPendentes({
           schoolId: schoolId || undefined,
-          limitePlanos: 1000,
+          limitePlanos: 2000,
         })
         enfileiradas = varredura.enfileiradas
       } catch {

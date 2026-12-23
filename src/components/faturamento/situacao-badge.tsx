@@ -9,8 +9,10 @@ import { cn } from '@/lib/utils'
 import {
   AlertTriangle,
   Ban,
+  CalendarClock,
   CheckCircle2,
   CircleDashed,
+  Layers,
   Loader2,
   RotateCcw,
   Send,
@@ -85,6 +87,7 @@ const STATUS_SINCRONIZACAO_ASAAS: Record<
   'success' | 'warning' | 'destructive' | 'info' | 'primary' | 'muted'
 > = {
   nao_enviada: 'muted',
+  programada: 'muted',
   preparando: 'info',
   enviada: 'info',
   paga: 'success',
@@ -96,6 +99,7 @@ const STATUS_SINCRONIZACAO_ASAAS: Record<
 function IconeSincronizacao({ estado }: { estado: SincronizacaoAsaas }) {
   const cls = 'h-3.5 w-3.5 shrink-0'
   if (estado === 'paga') return <CheckCircle2 className={cls} aria-hidden="true" />
+  if (estado === 'programada') return <CalendarClock className={cls} aria-hidden="true" />
   if (estado === 'preparando') return <Loader2 className={`${cls} animate-spin`} aria-hidden="true" />
   if (estado === 'enviada') return <Send className={cls} aria-hidden="true" />
   if (estado === 'erro_sincronizacao') return <AlertTriangle className={cls} aria-hidden="true" />
@@ -116,6 +120,15 @@ export function SincronizacaoAsaasBadge({
     <StatusBadge status={STATUS_SINCRONIZACAO_ASAAS[estado]} className={cn('gap-1', className)}>
       <IconeSincronizacao estado={estado} />
       {sincronizacao.rotulo}
+    </StatusBadge>
+  )
+}
+
+export function CobrancaAntecipadaBadge({ className }: { className?: string }) {
+  return (
+    <StatusBadge status="info" className={cn('gap-1', className)}>
+      <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      Em cobrança antecipada
     </StatusBadge>
   )
 }

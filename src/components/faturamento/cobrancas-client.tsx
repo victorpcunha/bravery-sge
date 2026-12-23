@@ -18,10 +18,16 @@ import { PageSection } from '@/components/layout/page-section'
 import { FilterBar, FilterField } from '@/components/layout/filter-bar'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Pagination } from '@/components/ui/pagination'
-import { MensalidadeBadge, SincronizacaoAsaasBadge } from '@/components/faturamento/situacao-badge'
+import {
+  CobrancaAntecipadaBadge,
+  MensalidadeBadge,
+  SincronizacaoAsaasBadge,
+} from '@/components/faturamento/situacao-badge'
 import { GeracaoWizard } from '@/components/faturamento/geracao-wizard'
+import { DescontoAntecipacaoDialog } from '@/components/faturamento/desconto-antecipacao-dialog'
+import { CobrancaAntecipadaCard } from '@/components/faturamento/cobranca-antecipada-card'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
-import { Loader2, Receipt, ShieldAlert, Wallet, CheckCircle2, Send, Copy, ExternalLink, RefreshCw, AlertTriangle } from 'lucide-react'
+import { Loader2, Receipt, ShieldAlert, Wallet, CheckCircle2, Send, Copy, ExternalLink, RefreshCw, AlertTriangle, Percent, CalendarClock } from 'lucide-react'
 import {
   listarCobrancas,
   baixarMensalidades,
@@ -33,6 +39,11 @@ import {
   enviarMensalidadesAsaas,
   reprocessarSincronizacaoAsaas,
 } from '@/lib/actions/faturamento-asaas'
+import {
+  cancelarCobrancaAntecipada,
+  removerDesconto,
+  reprocessarCobrancaAntecipada,
+} from '@/lib/actions/faturamento-descontos'
 import { dispararProcessamentoFilaAsaas } from '@/lib/asaas-fila-client'
 import { getTurmasAtivas } from '@/lib/actions/matriculas'
 import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
@@ -40,6 +51,7 @@ import { useListagem } from '@/hooks/use-listagem'
 import { useTabActive, useTabSearchParams } from '@/lib/tab-params'
 import { formatarMoeda, formatarCompetencia } from '@/lib/faturamento-calculo'
 import type {
+  CobrancaAntecipadaResumo,
   FiltroAsaasSituacao,
   FiltroTipoCobranca,
   ResultadoEnvioAsaas,
@@ -111,6 +123,19 @@ export default function CobrancasClient() {
   const [motivoOpen, setMotivoOpen] = useState<'isentar' | 'cancelar' | null>(null)
   const [motivo, setMotivo] = useState('')
   const [wizardOpen, setWizardOpen] = useState(false)
+  const [dialogo, setDialogo] = useState<{
+    modo: 'desconto' | 'antecipacao'
+    planoId: string
+    mensalidadeIds: string[]
+  } | null>(null)
+  const [removerOpen, setRemoverOpen] = useState(false)
+  const [removerAlvo, setRemoverAlvo] = useState<{ planoId: string; mensalidadeIds: string[] } | null>(null)
+  const [removerMotivo, setRemoverMotivo] = useState('')
+  const [removendo, setRemovendo] = useState(false)
+  const [cancelarGrupoAlvo, setCancelarGrupoAlvo] = useState<CobrancaAntecipadaResumo | null>(null)
+  const [cancelarGrupoMotivo, setCancelarGrupoMotivo] = useState('')
+  const [cancelandoGrupo, setCancelandoGrupo] = useState(false)
+  const [reprocessandoGrupoId, setReprocessandoGrupoId] = useState<string | null>(null)
   const escolaParamRef = useRef<string | null>(escolaParam)
   const anoParamRef = useRef<string | null>(anoParam)
 
@@ -118,6 +143,7 @@ export default function CobrancasClient() {
   const podeVisualizar = pode.visualizar('faturamento.cobrancas')
   const podeEditar = pode.editar('faturamento.cobrancas')
   const podeGerar = pode.criar('faturamento.cobrancas')
+  const podeDescontos = pode.editar('faturamento.descontos')
   const podeDispararFila = podeVisualizar || pode.visualizar('faturamento.visao-geral')
   const tabActive = useTabActive()
 
@@ -296,6 +322,106 @@ export default function CobrancasClient() {
     }
   }
 
+  const abrirDialogoSelecao = (modo: 'desconto' | 'antecipacao') => {
+    if (!effectiveSchoolId) return
+    const escolhidos = itens.filter((i) => selecionados.includes(i.id))
+    if (escolhidos.length === 0) {
+      toast.error('Selecione ao menos uma mensalidade')
+      return
+    }
+    const planos = [...new Set(escolhidos.map((i) => i.plano_id))]
+    if (planos.length > 1) {
+      toast.error('Selecione mensalidades de um mesmo plano de cobrança')
+      return
+    }
+    setDialogo({ modo, planoId: planos[0], mensalidadeIds: escolhidos.map((i) => i.id) })
+  }
+
+  const abrirDialogoLinha = (modo: 'desconto' | 'antecipacao', item: CobrancaItem) => {
+    setDialogo({ modo, planoId: item.plano_id, mensalidadeIds: [item.id] })
+  }
+
+  const abrirRemoverDesconto = (item: CobrancaItem) => {
+    setRemoverAlvo({ planoId: item.plano_id, mensalidadeIds: [item.id] })
+    setRemoverMotivo('')
+    setRemoverOpen(true)
+  }
+
+  const handleRemoverDesconto = async () => {
+    if (!effectiveSchoolId || !removerAlvo) return
+    setRemovendo(true)
+    try {
+      const r = await removerDesconto({
+        schoolId: effectiveSchoolId,
+        planoId: removerAlvo.planoId,
+        mensalidadeIds: removerAlvo.mensalidadeIds,
+        motivo: removerMotivo,
+        pessoaId: pessoaId || null,
+      })
+      if (r.falhas_sincronizacao.length > 0) {
+        toast.warning(
+          `Desconto removido, mas ${r.falhas_sincronizacao.length} fatura(s) não foram atualizadas no Asaas. Reprocesse em Cobranças.`
+        )
+      } else {
+        toast.success(`${r.removidas} desconto(s) removido(s)`)
+      }
+      setRemoverOpen(false)
+      setRemoverAlvo(null)
+      setRemoverMotivo('')
+      void recarregar()
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Erro ao remover desconto')
+    } finally {
+      setRemovendo(false)
+    }
+  }
+
+  const handleCancelarGrupo = async () => {
+    if (!cancelarGrupoAlvo) return
+    setCancelandoGrupo(true)
+    try {
+      const r = await cancelarCobrancaAntecipada({
+        id: cancelarGrupoAlvo.id,
+        motivo: cancelarGrupoMotivo,
+        pessoaId: pessoaId || null,
+      })
+      toast.success(
+        `Cobrança antecipada cancelada — ${r.mensalidades_desvinculadas} mensalidade(s) voltaram à programação`
+      )
+      setCancelarGrupoAlvo(null)
+      setCancelarGrupoMotivo('')
+      void recarregar()
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Erro ao cancelar cobrança antecipada')
+    } finally {
+      setCancelandoGrupo(false)
+    }
+  }
+
+  const handleReprocessarGrupo = async (id: string) => {
+    setReprocessandoGrupoId(id)
+    try {
+      const r = await reprocessarCobrancaAntecipada({ id, pessoaId: pessoaId || null })
+      if (r.ok) toast.success('Cobrança antecipada reprocessada com sucesso')
+      else toast.error(r.motivo || 'Não foi possível reprocessar a cobrança antecipada')
+      void recarregar()
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Erro ao reprocessar cobrança antecipada')
+    } finally {
+      setReprocessandoGrupoId(null)
+    }
+  }
+
+  const gruposDaPagina = (() => {
+    const mapa = new Map<string, { cobranca: CobrancaAntecipadaResumo; alunoNome: string }>()
+    for (const item of itens) {
+      const g = item.cobrancaAntecipada
+      if (!g) continue
+      if (!mapa.has(g.id)) mapa.set(g.id, { cobranca: g, alunoNome: item.aluno_nome })
+    }
+    return [...mapa.values()]
+  })()
+
   if (authLoading) {
     return <PageContainer><div className="flex items-center justify-center py-16"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" /></div></PageContainer>
   }
@@ -379,6 +505,16 @@ export default function CobrancasClient() {
             {refreshing && (
               <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Atualizando" />
             )}
+            {podeDescontos && (
+              <>
+                <Button size="sm" variant="outline" disabled={selecionados.length === 0} onClick={() => abrirDialogoSelecao('antecipacao')}>
+                  <CalendarClock className="h-4 w-4" />Antecipar{selecionados.length > 0 ? ` (${selecionados.length})` : ''}
+                </Button>
+                <Button size="sm" variant="outline" disabled={selecionados.length === 0} onClick={() => abrirDialogoSelecao('desconto')}>
+                  <Percent className="h-4 w-4" />Aplicar desconto{selecionados.length > 0 ? ` (${selecionados.length})` : ''}
+                </Button>
+              </>
+            )}
             {podeGerar && (
               <Button size="sm" variant="outline" disabled={selecionados.length === 0} onClick={() => setEnviarOpen(true)}>
                 <Send className="h-4 w-4" />Enviar ao Asaas{selecionados.length > 0 ? ` (${selecionados.length})` : ''}
@@ -395,6 +531,28 @@ export default function CobrancasClient() {
           </div>
         }
       >
+        {gruposDaPagina.length > 0 && (
+          <div className="space-y-2 border-b border-border p-4">
+            <p className="text-[14px] font-semibold text-foreground">Cobranças antecipadas</p>
+            <div className="grid gap-2">
+              {gruposDaPagina.map(({ cobranca, alunoNome }) => (
+                <CobrancaAntecipadaCard
+                  key={cobranca.id}
+                  cobranca={cobranca}
+                  alunoNome={alunoNome}
+                  podeEditar={podeDescontos}
+                  reprocessando={reprocessandoGrupoId === cobranca.id}
+                  onCopiar={(url) => void copiarLink(url)}
+                  onCancelar={(c) => {
+                    setCancelarGrupoAlvo(c)
+                    setCancelarGrupoMotivo('')
+                  }}
+                  onReprocessar={(id) => void handleReprocessarGrupo(id)}
+                />
+              ))}
+            </div>
+          </div>
+        )}
         {!hasLoadedOnce ? (
           <Card><div className="p-6 space-y-3"><div className="h-10 bg-muted rounded-lg animate-pulse" /></div></Card>
         ) : erro && itens.length === 0 ? (
@@ -421,7 +579,15 @@ export default function CobrancasClient() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {itens.map(i => (
+                {itens.map(i => {
+                  const grupoAtivo =
+                    Boolean(i.cobrancaAntecipada) &&
+                    i.cobrancaAntecipada!.situacao !== 'paga' &&
+                    i.cobrancaAntecipada!.situacao !== 'cancelada'
+                  const linkExterno =
+                    i.sincronizacao.invoice_url ||
+                    (grupoAtivo ? i.cobrancaAntecipada?.invoice_url || null : null)
+                  return (
                   <TableRow key={i.id}>
                     <TableCell className="sticky left-0 bg-background z-10">
                       {podeEditar && i.situacao === 'pendente' && (
@@ -437,17 +603,40 @@ export default function CobrancasClient() {
                     <TableCell className="text-muted-foreground">{i.turma_nome}</TableCell>
                     <TableCell className="tabular-nums">{formatarCompetencia(i.competencia)}</TableCell>
                     <TableCell className="tabular-nums font-mono">{dataBR(i.vencimento)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatarMoeda(i.valor)}</TableCell>
-                    <TableCell>
-                      <MensalidadeBadge situacao={i.derivada} />
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-col items-start gap-1">
-                        <SincronizacaoAsaasBadge sincronizacao={i.sincronizacao} />
-                        {i.sincronizacao.erro && (
-                          <span className="text-[12px] text-destructive">{i.sincronizacao.erro}</span>
+                    <TableCell className="text-right tabular-nums">
+                      <div className="flex flex-col items-end gap-0.5">
+                        <span>{formatarMoeda(i.valor)}</span>
+                        {i.desconto && i.desconto.desconto_valor > 0 && (
+                          <span
+                            className="text-[12px] font-normal text-muted-foreground"
+                            title={i.desconto.motivo || undefined}
+                          >
+                            De {formatarMoeda(i.desconto.valor_original)} · desconto {formatarMoeda(i.desconto.desconto_valor)}
+                          </span>
                         )}
                       </div>
+                    </TableCell>
+                    <TableCell>
+                      {grupoAtivo ? <CobrancaAntecipadaBadge /> : <MensalidadeBadge situacao={i.derivada} />}
+                    </TableCell>
+                    <TableCell>
+                      {grupoAtivo ? (
+                        <span className="text-[12px] text-muted-foreground">
+                          Vinculada à cobrança antecipada
+                        </span>
+                      ) : (
+                        <div className="flex flex-col items-start gap-1">
+                          <SincronizacaoAsaasBadge sincronizacao={i.sincronizacao} />
+                          {i.sincronizacao.estado === 'programada' && i.sincronizacao.disponivel_em && (
+                            <span className="text-[12px] text-muted-foreground">
+                              Disponível a partir de {dataBR(i.sincronizacao.disponivel_em)}
+                            </span>
+                          )}
+                          {i.sincronizacao.erro && (
+                            <span className="text-[12px] text-destructive">{i.sincronizacao.erro}</span>
+                          )}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="text-muted-foreground text-[13px]">
                       {i.pago_em
@@ -458,10 +647,10 @@ export default function CobrancasClient() {
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex flex-wrap items-center justify-end gap-1.5">
-                        {i.sincronizacao.invoice_url && (
+                        {linkExterno && (
                           <>
                             <Button asChild size="sm" variant="outline" className="h-8">
-                              <a href={i.sincronizacao.invoice_url} target="_blank" rel="noopener noreferrer">
+                              <a href={linkExterno} target="_blank" rel="noopener noreferrer">
                                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                                 Abrir fatura
                               </a>
@@ -470,7 +659,7 @@ export default function CobrancasClient() {
                               type="button"
                               size="icon-sm"
                               variant="ghost"
-                              onClick={() => void copiarLink(i.sincronizacao.invoice_url!)}
+                              onClick={() => void copiarLink(linkExterno)}
                               aria-label="Copiar link da fatura"
                               title="Copiar link da fatura"
                             >
@@ -478,7 +667,19 @@ export default function CobrancasClient() {
                             </Button>
                           </>
                         )}
-                        {podeGerar && i.situacao === 'pendente' && i.sincronizacao.estado === 'nao_enviada' && (
+                        {podeDescontos && i.situacao === 'pendente' && !grupoAtivo && i.sincronizacao.estado === 'programada' && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-8"
+                            onClick={() => abrirDialogoLinha('antecipacao', i)}
+                          >
+                            <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
+                            Antecipar
+                          </Button>
+                        )}
+                        {podeGerar && i.situacao === 'pendente' && !grupoAtivo && i.sincronizacao.estado === 'nao_enviada' && (
                           <Button
                             type="button"
                             size="sm"
@@ -494,7 +695,30 @@ export default function CobrancasClient() {
                             Enviar
                           </Button>
                         )}
-                        {podeEditar && (i.sincronizacao.estado === 'erro_sincronizacao' || i.sincronizacao.acao_pendente) && (
+                        {podeDescontos && i.situacao === 'pendente' && !grupoAtivo && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-8"
+                            onClick={() => abrirDialogoLinha('desconto', i)}
+                          >
+                            <Percent className="h-3.5 w-3.5" aria-hidden="true" />
+                            Desconto
+                          </Button>
+                        )}
+                        {podeDescontos && i.situacao === 'pendente' && !grupoAtivo && i.desconto && i.desconto.desconto_valor > 0 && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-8"
+                            onClick={() => abrirRemoverDesconto(i)}
+                          >
+                            Remover desconto
+                          </Button>
+                        )}
+                        {podeEditar && !grupoAtivo && (i.sincronizacao.estado === 'erro_sincronizacao' || i.sincronizacao.acao_pendente) && (
                           <Button
                             type="button"
                             size="sm"
@@ -512,7 +736,8 @@ export default function CobrancasClient() {
                       </div>
                     </TableCell>
                   </TableRow>
-                ))}
+                  )
+                })}
               </TableBody>
             </Table>
             <div className="p-4">
@@ -640,6 +865,126 @@ export default function CobrancasClient() {
           </div>
           <div className="shrink-0 border-t border-border px-6 py-3 flex justify-end gap-2 bg-muted/30">
             <Button variant="outline" onClick={() => setResultadoOpen(false)}>Fechar</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {dialogo && (
+        <DescontoAntecipacaoDialog
+          open={Boolean(dialogo)}
+          onOpenChange={(aberto) => {
+            if (!aberto) setDialogo(null)
+          }}
+          modo={dialogo.modo}
+          planoId={dialogo.planoId}
+          escolaId={effectiveSchoolId || null}
+          mensalidadeIdsIniciais={dialogo.mensalidadeIds}
+          pessoaId={pessoaId || null}
+          onConcluido={() => {
+            setSelecionados([])
+            void recarregar()
+          }}
+        />
+      )}
+
+      <Dialog
+        open={removerOpen}
+        onOpenChange={(aberto) => {
+          if (!aberto) {
+            setRemoverOpen(false)
+            setRemoverAlvo(null)
+            setRemoverMotivo('')
+          }
+        }}
+      >
+        <DialogContent className="p-0 gap-0 flex flex-col max-h-[90vh] max-w-lg">
+          <DialogHeader className="shrink-0 border-b border-border px-6 py-4">
+            <DialogTitle className="font-heading text-[20px] font-semibold">Remover desconto</DialogTitle>
+          </DialogHeader>
+          <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+            <p className="text-[14px] text-muted-foreground">
+              O valor da mensalidade voltará ao original e a cobrança pendente no Asaas será atualizada.
+            </p>
+            <div className="space-y-1.5">
+              <Label className="text-[14px] font-medium">Motivo da remoção *</Label>
+              <Input
+                value={removerMotivo}
+                onChange={(e) => setRemoverMotivo(e.target.value)}
+                placeholder="Ex.: Desconto negociado cancelado"
+                aria-required="true"
+              />
+            </div>
+          </div>
+          <div className="shrink-0 border-t border-border px-6 py-3 flex justify-end gap-2 bg-muted/30">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setRemoverOpen(false)
+                setRemoverAlvo(null)
+                setRemoverMotivo('')
+              }}
+            >
+              Voltar
+            </Button>
+            <Button
+              onClick={() => void handleRemoverDesconto()}
+              disabled={removendo || removerMotivo.trim().length < 3}
+            >
+              {removendo && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+              Remover desconto
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(cancelarGrupoAlvo)}
+        onOpenChange={(aberto) => {
+          if (!aberto) {
+            setCancelarGrupoAlvo(null)
+            setCancelarGrupoMotivo('')
+          }
+        }}
+      >
+        <DialogContent className="p-0 gap-0 flex flex-col max-h-[90vh] max-w-lg">
+          <DialogHeader className="shrink-0 border-b border-border px-6 py-4">
+            <DialogTitle className="font-heading text-[20px] font-semibold">
+              Cancelar cobrança antecipada?
+            </DialogTitle>
+          </DialogHeader>
+          <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+            <p className="text-[14px] text-muted-foreground">
+              Se a fatura consolidada já foi enviada ao Asaas, ela será cancelada no provedor. As
+              mensalidades voltam a ficar pendentes/programadas preservando os valores finais.
+            </p>
+            <div className="space-y-1.5">
+              <Label className="text-[14px] font-medium">Motivo do cancelamento *</Label>
+              <Input
+                value={cancelarGrupoMotivo}
+                onChange={(e) => setCancelarGrupoMotivo(e.target.value)}
+                placeholder="Ex.: Responsável voltou ao pagamento mensal"
+                aria-required="true"
+              />
+            </div>
+          </div>
+          <div className="shrink-0 border-t border-border px-6 py-3 flex justify-end gap-2 bg-muted/30">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setCancelarGrupoAlvo(null)
+                setCancelarGrupoMotivo('')
+              }}
+            >
+              Voltar
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => void handleCancelarGrupo()}
+              disabled={cancelandoGrupo || cancelarGrupoMotivo.trim().length < 3}
+            >
+              {cancelandoGrupo && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+              Cancelar cobrança antecipada
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

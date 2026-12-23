@@ -59,6 +59,7 @@ type MensalidadeEnvio = {
   asaas_ambiente: string | null
   asaas_status: string | null
   asaas_lock_em?: string | null
+  cobranca_antecipada_id?: string | null
 }
 
 type PlanoEnvio = {
@@ -90,7 +91,7 @@ export async function enviarMensalidadesAsaas(
 
   const { data: mensData } = await supabase
     .from('faturamento_mensalidades')
-    .select('id, plano_id, competencia, valor, vencimento, situacao, asaas_payment_id, asaas_ambiente, asaas_status, asaas_lock_em')
+    .select('id, plano_id, competencia, valor, vencimento, situacao, asaas_payment_id, asaas_ambiente, asaas_status, asaas_lock_em, cobranca_antecipada_id')
     .in('id', selecionadas)
   const mensalidades = new Map<string, MensalidadeEnvio>(
     ((mensData || []) as any[]).map((m) => [m.id, m as MensalidadeEnvio])
@@ -144,6 +145,14 @@ export async function enviarMensalidadesAsaas(
     }
     if (mensalidade.situacao !== 'pendente') {
       ignoradas.push({ id, nome, motivo: `Mensalidade está "${mensalidade.situacao}"` })
+      continue
+    }
+    if (mensalidade.cobranca_antecipada_id) {
+      ignoradas.push({
+        id,
+        nome,
+        motivo: 'Mensalidade incluída em cobrança antecipada — use as ações do grupo/cartão',
+      })
       continue
     }
     const plano = planos.get(mensalidade.plano_id)

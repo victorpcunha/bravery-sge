@@ -7,6 +7,7 @@ import { enfileirarOperacaoAsaas, executarOperacaoAsaas } from '@/lib/asaas-inte
 import { enfileirarCobrancasAutomaticasDoAluno } from '@/lib/asaas-fila'
 import { obterConfigAsaas } from '@/lib/asaas'
 import { statusPermiteAtualizarOuCancelar } from '@/lib/asaas-status'
+import { cancelarGruposAtivosDoPlano } from '@/lib/faturamento-grupos'
 
 const supabase = getSupabaseAdmin()
 
@@ -186,6 +187,17 @@ export async function aplicarSincronizacaoResponsavelFinanceiro(
         })
       }
     }
+  }
+
+  // Cancela cobranças antecipadas consolidadas pendentes (o bloco volta a mensalidades
+  // individuais, que serão reenviadas ao novo responsável ou bloqueadas quando removido).
+  for (const plano of planos) {
+    if (!plano?.id) continue
+    await cancelarGruposAtivosDoPlano(
+      String(plano.id),
+      novoResponsavelId ? 'troca_responsavel_financeiro' : 'remocao_responsavel_financeiro',
+      pessoaId || null
+    ).catch(() => undefined)
   }
 
   // Cancela cobranças externas pendentes para reenvio ao novo responsável (ou bloqueio quando removido).

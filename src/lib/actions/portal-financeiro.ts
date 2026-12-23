@@ -12,8 +12,13 @@ import {
   enfileirarCobrancasAutomaticas,
   processarFilaAsaas,
 } from '@/lib/asaas-fila'
-import { derivarSituacaoMensalidade } from '@/lib/faturamento-calculo'
+import {
+  dataDisponibilidadeEnvio,
+  derivarSituacaoMensalidade,
+  estaProgramada,
+} from '@/lib/faturamento-calculo'
 import type {
+  CobrancaAntecipadaPortal,
   EstadoFaturaPortal,
   FinanceiroAlunoPortal,
   MensalidadeFinanceiraPortal,
@@ -35,6 +40,10 @@ type MensalidadeRow = {
   plano_id: string
   competencia: string
   valor: number | string
+  valor_original: number | string | null
+  desconto_valor: number | string | null
+  desconto_percentual: number | string | null
+  cobranca_antecipada_id: string | null
   vencimento: string
   situacao: SituacaoMensalidade
   pago_em: string | null
@@ -43,6 +52,21 @@ type MensalidadeRow = {
   asaas_ambiente: string | null
   asaas_status: string | null
   invoice_url: string | null
+}
+
+type GrupoPortalRow = {
+  id: string
+  plano_id: string
+  valor_original: number | string
+  desconto_valor: number | string | null
+  valor_final: number | string
+  quantidade_mensalidades: number
+  competencia_inicial: string
+  competencia_final: string
+  vencimento: string
+  situacao: 'pendente' | 'preparando' | 'enviada' | 'paga' | 'cancelada' | 'erro'
+  invoice_url: string | null
+  erro: string | null
 }
 
 type PlanoRow = {
@@ -120,11 +144,36 @@ export async function getFinanceiroPortal(
     const { data } = await supabase
       .from('faturamento_mensalidades')
       .select(
-        'id, plano_id, competencia, valor, vencimento, situacao, pago_em, forma_baixa, asaas_payment_id, asaas_ambiente, asaas_status, invoice_url'
+        'id, plano_id, competencia, valor, valor_original, desconto_valor, desconto_percentual, cobranca_antecipada_id, vencimento, situacao, pago_em, forma_baixa, asaas_payment_id, asaas_ambiente, asaas_status, invoice_url'
       )
       .in('plano_id', lote)
       .order('vencimento', { ascending: true })
-    mensalidades.push(...((data || []) as MensalidadeRow[]))
+    mensalidades.push(...((data || []) as unknown as MensalidadeRow[]))
+  }
+
+  const gruposTodos: GrupoPortalRow[] = []
+  const gruposPorPlano = new Map<string, GrupoPortalRow[]>()
+  for (const lote of chunks(planIds)) {
+    const { data } = await supabase
+      .from('faturamento_cobrancas_antecipadas')
+      .select(
+        'id, plano_id, valor_original, desconto_valor, valor_final, quantidade_mensalidades, competencia_inicial, competencia_final, vencimento, situacao, invoice_url, erro'
+      )
+      .in('plano_id', lote)
+      .order('created_at', { ascending: false })
+    for (const g of (data || []) as GrupoPortalRow[]) {
+      if (g.situacao === 'cancelada') continue
+      gruposTodos.push(g)
+      const lista = gruposPorPlano.get(String(g.plano_id)) || []
+      lista.push(g)
+      gruposPorPlano.set(String(g.plano_id), lista)
+    }
+  }
+  const gruposAtivosPorId = new Map<string, GrupoPortalRow>()
+  for (const g of gruposTodos) {
+    if (g.situacao === 'pendente' || g.situacao === 'preparando' || g.situacao === 'enviada' || g.situacao === 'erro') {
+      gruposAtivosPorId.set(String(g.id), g)
+    }
   }
 
   const anoIds = [...new Set(matriculas.map((m) => m.ano_letivo_id).filter(Boolean))]
@@ -164,39 +213,59 @@ export async function getFinanceiroPortal(
   })()
 
   const porPlano = new Map<string, MensalidadeFinanceiraPortal[]>()
+  const grupoAtivo = (m0: string | null) => (m0 ? gruposAtivosPorId.get(m0) || null : null)
   for (const m of mensalidades) {
     const vencimento = String(m.vencimento || '').slice(0, 10)
     const derivada = derivarSituacaoMensalidade(m.situacao, vencimento)
     let estado: EstadoFaturaPortal = 'nao_aplicavel'
     let invoiceUrl: string | null = null
+    let disponivelEm: string | null = null
+    const grupo = grupoAtivo(m.cobranca_antecipada_id || null)
 
     if (m.situacao === 'pendente') {
       const faturaDisponivel =
         Boolean(m.invoice_url) &&
         m.asaas_status !== 'DELETED' &&
         (!m.asaas_ambiente || !ambienteAtual || m.asaas_ambiente === ambienteAtual)
-      if (faturaDisponivel) {
+      if (grupo) {
+        estado = 'cobranca_antecipada'
+      } else if (faturaDisponivel) {
         estado = 'disponivel'
         invoiceUrl = m.invoice_url
       } else if (operacoesAbertas.has(m.id)) {
         estado = 'preparando'
       } else if (!responsavelValido) {
         estado = 'indisponivel_cadastro'
+      } else if (estaProgramada(vencimento)) {
+        estado = 'programada'
+        disponivelEm = dataDisponibilidadeEnvio(vencimento)
       } else {
         estado = 'sob_demanda'
       }
     }
 
+    const valorOriginal =
+      m.valor_original === null || m.valor_original === undefined
+        ? null
+        : Number(m.valor_original) || 0
+    const descontoValor = Number(m.desconto_valor) || 0
     const lista = porPlano.get(m.plano_id) || []
     lista.push({
       id: m.id,
       competencia: String(m.competencia || '').slice(0, 10),
       vencimento,
       valor: Number(m.valor) || 0,
+      valorOriginal,
+      descontoValor,
+      descontoPercentual:
+        m.desconto_percentual === null || m.desconto_percentual === undefined
+          ? null
+          : Number(m.desconto_percentual) || null,
       situacao: m.situacao,
       derivada,
       pagoEm: m.pago_em ? String(m.pago_em).slice(0, 10) : null,
       formaBaixa: m.forma_baixa ?? null,
+      disponivelEm,
       fatura: { estado, invoiceUrl },
     })
     porPlano.set(m.plano_id, lista)
@@ -218,6 +287,37 @@ export async function getFinanceiroPortal(
       ? String(ano.descricao)
       : String(p.ano_letivo_id).slice(0, 4)
 
+    const grupos = gruposPorPlano.get(String(p.id)) || []
+    const cobrancasAntecipadas: CobrancaAntecipadaPortal[] = grupos.map((g) => {
+      const estadoAtivo =
+        g.situacao === 'pendente' || g.situacao === 'preparando' || g.situacao === 'erro'
+      return {
+        id: String(g.id),
+        valorOriginal: Number(g.valor_original) || 0,
+        descontoValor: Number(g.desconto_valor) || 0,
+        valorFinal: Number(g.valor_final) || 0,
+        quantidadeMensalidades: Number(g.quantidade_mensalidades) || 0,
+        competenciaInicial: String(g.competencia_inicial || '').slice(0, 10),
+        competenciaFinal: String(g.competencia_final || '').slice(0, 10),
+        vencimento: String(g.vencimento || '').slice(0, 10),
+        situacao: g.situacao,
+        invoiceUrl:
+          g.invoice_url && (g.situacao === 'enviada' || g.situacao === 'paga')
+            ? g.invoice_url
+            : null,
+        erro:
+          g.situacao === 'erro' || estadoAtivo && Boolean(g.erro)
+            ? 'Não foi possível preparar a fatura. Procure a secretaria.'
+            : null,
+        mensalidadeIds: mens
+          .filter((m) => {
+            const raw = mensalidades.find((x) => x.id === m.id)
+            return raw?.cobranca_antecipada_id === g.id
+          })
+          .map((m) => m.id),
+      }
+    })
+
     return {
       id: p.id,
       anoLetivoId: String(p.ano_letivo_id),
@@ -232,6 +332,7 @@ export async function getFinanceiroPortal(
         emAberto: Math.round(emAberto * 100) / 100,
       },
       mensalidades: mens,
+      cobrancasAntecipadas,
     }
   })
 
@@ -246,8 +347,12 @@ export async function getFinanceiroPortal(
   return {
     aluno: { id: alunoId, nome: alunoNome, turmaNome: ctx.turmaNome || null },
     planos,
-    temPreparoEmAndamento: planos.some((p) =>
-      p.mensalidades.some((m) => m.fatura.estado === 'preparando')
+    temPreparoEmAndamento: planos.some(
+      (p) =>
+        p.mensalidades.some((m) => m.fatura.estado === 'preparando') ||
+        p.cobrancasAntecipadas.some(
+          (g) => g.situacao === 'pendente' || g.situacao === 'preparando'
+        )
     ),
   }
 }
@@ -257,7 +362,7 @@ export async function prepararFaturaPortal(
   alunoId: string,
   mensalidadeId: string,
   schoolId?: string
-): Promise<{ estado: EstadoFaturaPortal; invoiceUrl: string | null }> {
+): Promise<{ estado: EstadoFaturaPortal; invoiceUrl: string | null; disponivelEm?: string | null }> {
   const ctx = await validarVinculoPortal(responsavelId, alunoId, schoolId)
   const effectiveSchoolId = schoolId || ctx.schoolId
   await exigirModuloVisivel(effectiveSchoolId, 'financeiro')
@@ -265,7 +370,7 @@ export async function prepararFaturaPortal(
   if (!mensalidadeId) throw new Error('Mensalidade não informada')
   const { data: mensRaw } = await supabase
     .from('faturamento_mensalidades')
-    .select('id, plano_id, competencia, vencimento, valor, situacao, asaas_payment_id, asaas_ambiente, asaas_status, invoice_url')
+    .select('id, plano_id, competencia, vencimento, valor, situacao, asaas_payment_id, asaas_ambiente, asaas_status, invoice_url, cobranca_antecipada_id')
     .eq('id', mensalidadeId)
     .maybeSingle()
   const mens = mensRaw as MensalidadeRow | null
@@ -293,6 +398,20 @@ export async function prepararFaturaPortal(
     return { estado: 'nao_aplicavel', invoiceUrl: null }
   }
 
+  if (mens.cobranca_antecipada_id) {
+    const { data: grupo } = await supabase
+      .from('faturamento_cobrancas_antecipadas')
+      .select('id, situacao')
+      .eq('id', mens.cobranca_antecipada_id)
+      .maybeSingle()
+    if (
+      grupo &&
+      ['pendente', 'preparando', 'enviada', 'erro'].includes(String(grupo.situacao))
+    ) {
+      return { estado: 'cobranca_antecipada', invoiceUrl: null }
+    }
+  }
+
   let ambiente: 'sandbox' | 'producao' | null = null
   try {
     ambiente = obterConfigAsaas(effectiveSchoolId).ambiente
@@ -307,6 +426,15 @@ export async function prepararFaturaPortal(
     (!mens.asaas_ambiente || mens.asaas_ambiente === ambiente)
   if (faturaAtualDisponivel) {
     return { estado: 'disponivel', invoiceUrl: mens.invoice_url }
+  }
+
+  const vencimento = String(mens.vencimento || '').slice(0, 10)
+  if (estaProgramada(vencimento)) {
+    return {
+      estado: 'programada',
+      invoiceUrl: null,
+      disponivelEm: dataDisponibilidadeEnvio(vencimento),
+    }
   }
 
   const responsavel = await obterResponsavelFinanceiroAtivo(alunoId)
