@@ -11,7 +11,7 @@ type RespostaFila = {
   restantes: number
 }
 
-export async function dispararProcessamentoFilaAsaas(
+async function chamarRotaFila(
   schoolId?: string | null
 ): Promise<RespostaFila | null> {
   try {
@@ -32,4 +32,28 @@ export async function dispararProcessamentoFilaAsaas(
   } catch {
     return null
   }
+}
+
+export async function dispararProcessamentoFilaAsaas(
+  schoolId?: string | null,
+  opts?: { ciclos?: number }
+): Promise<RespostaFila | null> {
+  const ciclos = Math.min(Math.max(opts?.ciclos || 3, 1), 5)
+  let ultimo: RespostaFila | null = null
+  for (let i = 0; i < ciclos; i++) {
+    const r = await chamarRotaFila(schoolId)
+    if (!r) return ultimo
+    ultimo = ultimo
+      ? {
+          enfileiradas: ultimo.enfileiradas + r.enfileiradas,
+          processadas: ultimo.processadas + r.processadas,
+          sucesso: ultimo.sucesso + r.sucesso,
+          falhas: ultimo.falhas + r.falhas,
+          restantes: r.restantes,
+        }
+      : r
+    if (r.restantes === 0) break
+    if (r.processadas === 0 && r.enfileiradas === 0) break
+  }
+  return ultimo
 }

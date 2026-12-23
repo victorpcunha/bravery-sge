@@ -69,24 +69,23 @@ Guia de validação ponta a ponta em ambiente local/preview ou produção de tes
 
 ## 4. Cenário C — Emissão automática de cobranças (sem "Enviar ao Asaas")
 
-1. Com planos gerados automaticamente para matrículas com responsável financeiro válido (nome, CPF válido, contato), abrir **Faturamento → Cobranças** (ou aguardar o ciclo do cron).
-   - **Esperado**: sem nenhum clique em "Enviar ao Asaas", as mensalidades pendentes em aberto (vencidas/mês corrente) são enfileiradas automaticamente em `faturamento_asaas_operacoes` com `payload.origem='automatica'`; a interface mostra **"Preparando fatura"** enquanto a operação está aberta e depois **"Enviada ao Asaas"** com "Abrir fatura"/"Copiar link".
+**Objetivo**: validar que a secretaria **não precisa clicar em "Enviar ao Asaas"**: ao gerar planos/matrículas (ou ao definir o responsável financeiro), o sistema enfileira e processa as faturas sozinho em segundo plano.
+
+1. Ter um aluno com **responsável financeiro válido** (nome, CPF válido e e-mail ou telefone) e mensalidades pendentes em aberto (vencidas ou do mês corrente).
+2. Abrir **Faturamento → Cobranças** (ou alternar para a aba caso ela já estivesse aberta) e apenas observar a coluna **Asaas**, sem clicar em "Enviar ao Asaas":
+   - **Esperado**: as mensalidades aparecem primeiro como **"Preparando fatura"** e, conforme o sistema processa em segundo plano, mudam automaticamente para **"Enviada ao Asaas"**, com os botões **"Abrir fatura"** e **"Copiar link"**.
+   - Enquanto estiver como "Preparando fatura", **não** deve aparecer botão "Reprocessar" (a fila está trabalhando normalmente, não é erro). Ao trocar para a aba de Cobranças (ou recarregar), o sistema processa os próximos lotes da fila e atualiza a lista.
+   - Caso a lista ainda mostre algumas como "Preparando fatura" logo depois de abrir, aguarde alguns segundos e atualize a página/aba: o processamento é feito em lotes para não sobrecarregar o Asaas.
    - Mensalidades futuras (meses seguintes) não geram volume antecipado; ficam disponíveis automaticamente quando entrarem na janela ou sob demanda no portal.
-   - Nenhum clique de envio manual é necessário no fluxo padrão.
-2. Validar o cron endpoint:
-   ```bash
-   curl -i "https://<host>/api/cron/asaas"
-   # sem token -> 401 (ou 503 se CRON_SECRET ausente)
-   curl -i -H "Authorization: Bearer $CRON_SECRET" "https://<host>/api/cron/asaas"
-   # -> 200 com { enfileiradas, processadas, sucesso, falhas, restantes }
+3. Abrir uma fatura enviada e conferir que o link leva à página hospedada do Asaas com Pix, boleto e cartão à vista.
+4. (Opcional — teste técnico) Se quiser conferir o processamento em lote pelo agendador, chamar o endereço do cron no PowerShell com o segredo configurado:
+   ```powershell
+   curl.exe -i "https://bravery-gestao-escolar-ntvb.vercel.app/api/cron/asaas"
+   curl.exe -i -H "Authorization: Bearer COLE_AQUI_O_CRON_SECRET" "https://bravery-gestao-escolar-ntvb.vercel.app/api/cron/asaas"
    ```
-   - **Esperado**: `401`/`503` sem segredo; `200` com JSON de contagens e progresso da fila; chamadas repetidas não duplicam cobranças (claim/idempotência).
-3. Simular falha do provedor (ex.: chave inválida/temporariamente indisponível no ambiente de teste):
-   - **Esperado**: mensalidade/plano locais intactos; operação fica em `erro` com motivo sanitizado (visível em Cobranças/diálogo de pendências), tenta novamente com backoff até o teto; ao restaurar o provedor (ou acionar "Reprocessar sincronização"), conclui sem criar cobrança duplicada (reconciliação por `externalReference`).
-4. Reenviar/repetir processamento da mesma mensalidade (chamadas concorrentes ou repetição do ciclo):
-   - **Esperado**: no máximo uma cobrança externa ativa por mensalidade/ambiente; nenhum registro duplicado; badge final coerente.
-5. Mensalidade paga/isentada/cancelada localmente antes do processamento:
-   - **Esperado**: nenhuma cobrança externa é criada; processador ignora/revalida estado local. Para mensalidade já emitida e depois baixada/isentada/cancelada, cobrança externa pendente é cancelada (outbox) e não há nova emissão.
+   - **Esperado**: sem token/segredo → `401`; com o segredo correto → `200` e um JSON com contagens (`enfileiradas`, `processadas`, `sucesso`, `falhas`, `restantes`). Esse passo não é necessário para a secretaria usar o sistema; o próprio cron da Vercel executa isso automaticamente.
+5. (Opcional — tratamento de erro) Se uma cobrança falhar no Asaas (ex.: indisponibilidade momentânea), o plano/mensalidade continuam intactos e o item passa a exibir **"Erro de sincronização"** com o motivo e o botão **"Reprocessar"**; após o provedor normalizar, "Reprocessar" (ou a nova tentativa automática) conclui sem duplicar a cobrança.
+6. Mensalidade paga, isentada ou cancelada localmente antes do envio **não** gera cobrança externa; se já existir cobrança pendente, ela é cancelada automaticamente.
 
 ## 5. Cenário D — Portal do Responsável: Financeiro e pagamento
 
@@ -96,6 +95,7 @@ Guia de validação ponta a ponta em ambiente local/preview ou produção de tes
 3. Abrir **Financeiro** com um aluno vinculado que possua mensalidades pendentes e pagas.
    - **Esperado**: todas as mensalidades dos planos do aluno naquela escola são exibidas agrupadas por plano/ano (incluindo planos de matrículas distintas, como curricular e AEE/complementar), com competência, vencimento, valor e situação textual ("Pendente", "Vencida", "Paga", "Isenta", "Cancelada"); pagas exibem data e forma; ano letivo ativo em destaque.
    - Para mensalidade pendente/vencida com fatura disponível: botões **"Abrir fatura"** e **"Copiar link"**; "Abrir fatura" leva à página hospedada do Asaas com Pix/boleto/cartão à vista habilitados; "Copiar link" copia o endereço da fatura.
+   - **Vencimento exibido na página do Asaas para mensalidades já vencidas**: o Asaas não aceita criar cobrança com data de vencimento no passado, por isso a fatura externa é criada com vencimento na data da emissão (hoje) — ex.: uma mensalidade do SGE vencida em 10/05 pode aparecer no Asaas com vencimento em 21/12 do ano corrente. O vencimento original continua correto no SGE; na descrição da fatura nova deve constar a competência e, quando o vencimento for ajustado, o texto `(vencimento original: dd/mm/aaaa)`. Faturas emitidas antes desse ajuste podem exibir só a competência na descrição.
    - Para mensalidade pendente futura/sob demanda: acionar "Preparar fatura" exibe **"Preparando fatura"**, enfileira/processa somente aquela mensalidade e atualiza para o link quando pronta (polling curto); sem necessidade de ação da secretaria.
 4. Testar acesso com responsável **não financeiro** vinculado ao mesmo aluno:
    - **Esperado**: consegue visualizar o Financeiro do aluno e abrir/copiar a fatura normalmente (a restrição é o vínculo, não a flag financeira).

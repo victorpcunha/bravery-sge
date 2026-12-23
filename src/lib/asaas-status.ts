@@ -108,7 +108,8 @@ export function derivarSincronizacaoAsaas(
     asaas_status: status,
     sincronizado_em: mensalidade.sincronizado_em || null,
     erro: opAberta?.situacao === 'erro' ? opAberta.erro || 'Erro de sincronização' : null,
-    acao_pendente: opAberta ? opAberta.acao : null,
+    // Em "preparando" a fila está trabalhando normalmente; não exibir ação manual de reprocessar.
+    acao_pendente: opAberta && estado !== 'preparando' ? opAberta.acao : null,
   }
 }
 

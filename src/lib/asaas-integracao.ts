@@ -329,19 +329,31 @@ export function adequarVencimentoAsaas(vencimento: string, hoje: string = hojeIS
   return data < hoje ? hoje : data
 }
 
+function formatarDataBR(iso: string): string {
+  const [a, m, d] = String(iso || '').slice(0, 10).split('-')
+  if (!a || !m || !d) return String(iso || '')
+  return `${d}/${m}/${a}`
+}
+
 export function montarPayloadCobranca(
   mensalidade: { id: string; competencia: string; valor: number; vencimento: string },
   nomes: { aluno: string; escola: string },
   customerId: string,
   hoje: string = hojeISO()
 ): PayloadEnvioCobranca {
+  const vencimentoOriginal = String(mensalidade.vencimento || '').slice(0, 10)
+  const dueDate = adequarVencimentoAsaas(vencimentoOriginal, hoje)
   const descricaoBase = `Mensalidade ${formatarCompetencia(mensalidade.competencia)} - ${nomes.escola} - ${nomes.aluno}`
+  const descricao =
+    dueDate !== vencimentoOriginal && /^\d{4}-\d{2}-\d{2}$/.test(vencimentoOriginal)
+      ? `${descricaoBase} (vencimento original: ${formatarDataBR(vencimentoOriginal)})`
+      : descricaoBase
   return {
     customer: customerId,
     billingType: 'UNDEFINED',
     value: Number(mensalidade.valor) || 0,
-    dueDate: adequarVencimentoAsaas(mensalidade.vencimento, hoje),
-    description: descricaoBase.slice(0, 500),
+    dueDate,
+    description: descricao.slice(0, 500),
     externalReference: mensalidade.id,
   }
 }

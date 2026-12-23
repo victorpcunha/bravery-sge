@@ -65,11 +65,6 @@ export default function VisaoGeralClient() {
   const podeEditarUsuarios = pode.editar('gestao-usuarios.usuarios')
   const podeDispararFila = pode.visualizar('faturamento.cobrancas') || pode.visualizar('faturamento.visao-geral')
 
-  useEffect(() => {
-    if (!effectiveSchoolId || !podeDispararFila) return
-    void dispararProcessamentoFilaAsaas(effectiveSchoolId)
-  }, [effectiveSchoolId, podeDispararFila])
-
   useEffect(() => { if (!authLoading && !user) router.push('/login') }, [user, authLoading, router])
 
   useEffect(() => {
@@ -141,6 +136,19 @@ export default function VisaoGeralClient() {
     if (primeiroAtivo.current) return
     void load()
   }, [tabActive, load])
+
+  useEffect(() => {
+    if (!tabActive || !effectiveSchoolId || !podeDispararFila) return
+    let cancelado = false
+    void dispararProcessamentoFilaAsaas(effectiveSchoolId).then((r) => {
+      if (!cancelado && r && (r.processadas > 0 || r.enfileiradas > 0)) {
+        void load()
+      }
+    })
+    return () => {
+      cancelado = true
+    }
+  }, [tabActive, effectiveSchoolId, podeDispararFila, load])
 
   const abrirAlunosSemResponsavel = () => {
     setAlunosDialogOpen(true)

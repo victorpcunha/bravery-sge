@@ -31,6 +31,7 @@ import {
 import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
 import { dispararProcessamentoFilaAsaas } from '@/lib/asaas-fila-client'
 import { useListagem } from '@/hooks/use-listagem'
+import { useTabActive } from '@/lib/tab-params'
 import {
   formatarMoeda,
   MESES_PT,
@@ -78,11 +79,7 @@ export default function ConfiguracaoClient() {
   const effectiveSchoolId = selectedSchoolId || schoolId
   const podeEditar = pode.criar('faturamento.configuracao') || pode.editar('faturamento.configuracao')
   const podeDispararFila = pode.visualizar('faturamento.cobrancas') || pode.visualizar('faturamento.visao-geral')
-
-  useEffect(() => {
-    if (!effectiveSchoolId || !podeDispararFila) return
-    void dispararProcessamentoFilaAsaas(effectiveSchoolId)
-  }, [effectiveSchoolId, podeDispararFila])
+  const tabActive = useTabActive()
 
   useEffect(() => { if (!authLoading && !user) router.push('/login') }, [user, authLoading, router])
 
@@ -111,6 +108,19 @@ export default function ConfiguracaoClient() {
     chave: `${effectiveSchoolId ?? ''}|${anoId}`,
     buscar: () => getConfiguracoes(effectiveSchoolId ?? '', anoId),
   })
+
+  useEffect(() => {
+    if (!tabActive || !effectiveSchoolId || !podeDispararFila) return
+    let cancelado = false
+    void dispararProcessamentoFilaAsaas(effectiveSchoolId).then((r) => {
+      if (!cancelado && r && (r.processadas > 0 || r.enfileiradas > 0)) {
+        void recarregar()
+      }
+    })
+    return () => {
+      cancelado = true
+    }
+  }, [tabActive, effectiveSchoolId, podeDispararFila, recarregar])
 
   const porCodigo = new Map<number, EtapaRow>()
   for (const e of etapas) {

@@ -37,7 +37,7 @@ import { dispararProcessamentoFilaAsaas } from '@/lib/asaas-fila-client'
 import { getTurmasAtivas } from '@/lib/actions/matriculas'
 import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
 import { useListagem } from '@/hooks/use-listagem'
-import { useTabSearchParams } from '@/lib/tab-params'
+import { useTabActive, useTabSearchParams } from '@/lib/tab-params'
 import { formatarMoeda, formatarCompetencia } from '@/lib/faturamento-calculo'
 import type {
   FiltroAsaasSituacao,
@@ -119,11 +119,7 @@ export default function CobrancasClient() {
   const podeEditar = pode.editar('faturamento.cobrancas')
   const podeGerar = pode.criar('faturamento.cobrancas')
   const podeDispararFila = podeVisualizar || pode.visualizar('faturamento.visao-geral')
-
-  useEffect(() => {
-    if (!effectiveSchoolId || !podeDispararFila) return
-    void dispararProcessamentoFilaAsaas(effectiveSchoolId)
-  }, [effectiveSchoolId, podeDispararFila])
+  const tabActive = useTabActive()
 
   useEffect(() => { if (!authLoading && !user) router.push('/login') }, [user, authLoading, router])
 
@@ -195,6 +191,19 @@ export default function CobrancasClient() {
   useEffect(() => {
     setItens(itensCarregados)
   }, [itensCarregados])
+
+  useEffect(() => {
+    if (!tabActive || !effectiveSchoolId || !podeDispararFila) return
+    let cancelado = false
+    void dispararProcessamentoFilaAsaas(effectiveSchoolId).then((r) => {
+      if (!cancelado && r && (r.processadas > 0 || r.enfileiradas > 0)) {
+        void recarregar()
+      }
+    })
+    return () => {
+      cancelado = true
+    }
+  }, [tabActive, effectiveSchoolId, podeDispararFila, recarregar])
 
   useEffect(() => { setPage(1) }, [anoId, turmaId, busca, situacao, tipo, asaasSituacao])
 
