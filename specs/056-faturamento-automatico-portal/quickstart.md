@@ -42,21 +42,30 @@ Guia de validação ponta a ponta em ambiente local/preview ou produção de tes
    - **Esperado**: idempotência — zero planos/mensalidades duplicados; planos existentes (inclusive com mensalidades pagas) intactos; nenhum valor/vencimento recalculado.
 4. Alterar o valor da configuração e salvar.
    - **Esperado**: planos existentes permanecem com valores anteriores; apenas matrículas elegíveis ainda sem plano usam o novo padrão (se houver).
-5. Criar uma configuração com duas regras específicas que cubram a mesma etapa (ambiguidade) e salvar.
-   - **Esperado**: matrículas dessa etapa não recebem plano automático e aparecem como pendência/inconsistência com motivo e próximo passo.
+5. Criar uma configuração com duas regras específicas que cubram a mesma etapa (sobreposição) e salvar.
+   - **Esperado**: na tela de Configuração, as etapas já usadas por outra configuração ativa do mesmo ano ficam **bloqueadas/desabilitadas** (com indicação da configuração que as utiliza); o servidor também recusa sobreposição de etapas e mais de uma configuração "Padrão geral" por ano letivo. Se existirem dados legados ambíguos, a geração continua sem criar plano e reporta a inconsistência com motivo e próximo passo.
 
 ## 3. Cenário B — Matrícula nova no meio do ano
 
 1. Com configuração de janeiro a dezembro vigente, matricular um aluno novo em **agosto** (matrícula ativa, turma curricular, sem plano individual).
 2. Salvar a matrícula em **Gestão Acadêmica → Matrículas**.
    - **Esperado**: plano + mensalidades de **agosto a dezembro** criados automaticamente; **nenhuma** mensalidade de janeiro a julho; responsável financeiro vinculado quando existir; nenhuma ação manual em Plano de Cobrança.
+   - O card **Plano de Cobrança** aparece também em **Nova Matrícula** e **Editar Matrícula** para turmas curriculares: com "Não", o plano padrão é gerado automaticamente; com "Sim", é possível criar/ajustar um plano individual.
    - Em **Cobranças**, o plano aparece e as cobranças elegíveis entram na fila automática (estado "Preparando fatura" e depois "Enviada ao Asaas"/"Paga" conforme processamento/provedor).
+   - **Primeira parcela (carência)**: vence na data mais tardia entre o vencimento normal do mês e **data da matrícula + 5 dias corridos**, ajustada para o próximo dia útil se cair em sábado/domingo. Ex.: matrícula em 14/07 com vencimento dia 10 → carência 19/07 (domingo) → vencimento **20/07 (segunda)**; matrícula em 14/05 → vencimento **19/05**. Se a carência cair no mês seguinte (ex.: matrícula 28/12), a data é mantida no mês seguinte. As demais parcelas seguem o dia de vencimento configurado.
 3. Repetir com matrícula cujo mês de entrada seja posterior ao mês final da configuração (ex.: config jan–jun e matrícula em julho).
    - **Esperado**: matrícula salva normalmente, sem plano; reportada como não afetada.
 4. Matricular aluno em turma de **AEE/Atividade Complementar** sem plano individual.
    - **Esperado**: nenhum plano geral automático; continua a regra de plano individual da matrícula. Se configurar plano individual depois (com responsável válido), ele entra no fluxo automático de cobrança.
 5. Matricular aluno novo **sem responsável financeiro**.
    - **Esperado**: plano/mensalidades criados; pendência "sem responsável financeiro" visível na Visão Geral; nenhuma cobrança externa emitida; ao definir o responsável financeiro, as cobranças elegíveis entram automaticamente na fila, sem clique manual.
+6. **Corrigir a data de matrícula de um plano padrão ainda sem pagamento/cobrança**: alterar a data em **Editar Matrícula** (ex.: 14/07 → 14/05) e salvar, mantendo o card em "Plano padrão" (sem alterar campos manualmente).
+   - **Esperado**: o sistema recalcula automaticamente o mês inicial/final conforme a configuração (ex.: Maio–Dezembro), cria as competências faltantes e atualiza a primeira parcela pela regra de carência; o plano continua com selo **"Plano padrão"** e não aparece o aviso de divergência.
+   - Se o plano já tiver mensalidade paga, cobrança enviada (`asaas_payment_id`) ou operação Asaas pendente/em erro, o recálculo automático **não** ocorre; o aviso orienta revisar o **Plano de Cobrança** e ajustar manualmente pelo botão **"Ajustar plano individualmente"** (o plano passa a ser exceção individual).
+7. Abrir **Editar Matrícula** de um aluno com plano gerado pela configuração padrão.
+   - **Esperado**: o card **Plano de Cobrança** exibe o selo **"Plano padrão"** e o botão **"Ajustar plano individualmente"** (não o toggle "Sim"); os campos só ficam editáveis após acionar o ajuste, e ao salvar alterações o plano passa a ser individual.
+8. Salvar matrícula cuja data de entrada fique após o mês final da configuração ou cuja etapa não tenha configuração:
+   - **Esperado**: nenhum plano automático é gerado; a matrícula é salva e aparece o aviso orientando configurar o plano manualmente no card **Plano de Cobrança**.
 
 ## 4. Cenário C — Emissão automática de cobranças (sem "Enviar ao Asaas")
 

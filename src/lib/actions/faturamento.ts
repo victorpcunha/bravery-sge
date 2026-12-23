@@ -1716,7 +1716,8 @@ export async function criarPlanoIndividual(
 export async function atualizarPlano(
   planoId: string,
   patch: Partial<Omit<PlanoIndividualInput, 'matricula_id' | 'config_origem_id'>>,
-  pessoaId?: string | null
+  pessoaId?: string | null,
+  opts?: { manterConfiguracaoPadrao?: boolean }
 ) {
   await exigirPermissao(pessoaId, FAT_RECURSO_COBRANCAS, 'editar')
 
@@ -1765,7 +1766,8 @@ export async function atualizarPlano(
     .update({
       ...novo,
       qtd_mensalidades: novo.mes_final - novo.mes_inicial + 1,
-      config_origem_id: mudouFinanceiro ? null : anterior.config_origem_id,
+      config_origem_id:
+        mudouFinanceiro && !opts?.manterConfiguracaoPadrao ? null : anterior.config_origem_id,
     })
     .eq('id', planoId)
   if (erroUpdate) throw new Error('Não foi possível atualizar o plano')

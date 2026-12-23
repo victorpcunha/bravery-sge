@@ -65,11 +65,25 @@ export function ultimoDiaDoMesISO(referencia: string = hojeISO()): string {
   return `${ano}-${String(mes).padStart(2, '0')}-${String(ultimo).padStart(2, '0')}`
 }
 
+function diaDaSemanaISO(dataISO: string): number {
+  const [ano, mes, dia] = dataISO.split('-').map(Number)
+  return new Date(ano, (mes || 1) - 1, dia || 1).getDay()
+}
+
+function proximoDiaUtilISO(dataISO: string): string {
+  const diaSemana = diaDaSemanaISO(dataISO)
+  if (diaSemana === 6) return somarDiasISO(dataISO, 2) // sábado -> segunda
+  if (diaSemana === 0) return somarDiasISO(dataISO, 1) // domingo -> segunda
+  return dataISO
+}
+
 /**
- * Evita que a primeira parcela nasça vencida quando o aluno se matricula
- * depois do dia de vencimento no próprio mês de entrada (ex.: matrícula 20/12,
- * vencimento dia 10 → primeira parcela vence em 20/12). Só se aplica quando a
- * competência é o próprio mês da matrícula.
+ * Primeira parcela com carência de 5 dias corridos a partir da matrícula:
+ * vence na data mais tardia entre o vencimento normal do mês e
+ * (data da matrícula + 5 dias), ajustada para o próximo dia útil se cair em
+ * sábado ou domingo. Se a carência cair no mês seguinte, a data é mantida
+ * (ex.: matrícula 28/12 -> vencimento em janeiro). Demais parcelas seguem o
+ * dia de vencimento configurado.
  */
 export function ajustarVencimentoPrimeiraParcela(
   vencimento: string,
@@ -78,8 +92,9 @@ export function ajustarVencimentoPrimeiraParcela(
   const venc = textoDataISO(vencimento)
   const mat = textoDataISO(dataMatricula || '')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(venc) || !/^\d{4}-\d{2}-\d{2}$/.test(mat)) return venc
-  if (venc.slice(0, 7) !== mat.slice(0, 7)) return venc
-  return venc < mat ? mat : venc
+  const carencia = somarDiasISO(mat, 5)
+  const alvo = venc >= carencia ? venc : carencia
+  return proximoDiaUtilISO(alvo)
 }
 
 /**

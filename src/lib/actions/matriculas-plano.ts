@@ -98,10 +98,112 @@ async function tipoDaTurma(turmaId: string): Promise<unknown> {
 async function dadosDaMatricula(matriculaId: string) {
   const { data } = await supabase
     .from('academico_matriculas')
-    .select('school_id, ano_letivo_id')
+    .select('school_id, ano_letivo_id, data_matricula, etapa_ensino_id')
     .eq('id', matriculaId)
     .maybeSingle()
-  return data as { school_id: string; ano_letivo_id: string } | null
+  return data as {
+    school_id: string
+    ano_letivo_id: string
+    data_matricula?: string | null
+    etapa_ensino_id?: string | null
+  } | null
+}
+
+/**
+ * Recalcula automaticamente um plano PADRÃO quando a data de matrícula foi
+ * corrigida (ou os meses estão inconsistentes), desde que ainda não exista
+ * pagamento nem cobrança/operação em andamento no Asaas. Mantém o plano como
+ * padrão (config_origem_id preservado). Retorna true se recalculou.
+ */
+async function tentarRecalcularPlanoPadrao(params: {
+  schoolId: string
+  anoLetivoId: string
+  etapaEnsinoId: string | null
+  dataMatricula: string
+  dataMatriculaAnterior?: string | null
+  planoExistente: PlanoDetalhado
+  planoInformado?: PlanoCobrancaInput
+  responsavelFinanceiroId: string | null
+  pessoaId?: string | null
+}): Promise<boolean> {
+  const {
+    schoolId, anoLetivoId, etapaEnsinoId, dataMatricula, dataMatriculaAnterior,
+    planoExistente, planoInformado, responsavelFinanceiroId, pessoaId,
+  } = params
+  if (!planoExistente.config_origem_id) return false
+  if (!planoInformado?.configurar) return false
+
+  const mesmoPlanoInformado =
+    Number(planoInformado.valor_mensalidade) === Number(planoExistente.valor_mensalidade) &&
+    Number(planoInformado.dia_vencimento) === Number(planoExistente.dia_vencimento) &&
+    Number(planoInformado.mes_inicial) === Number(planoExistente.mes_inicial) &&
+    Number(planoInformado.mes_final) === Number(planoExistente.mes_final)
+  if (!mesmoPlanoInformado) return false
+
+  // Só recalcula automaticamente se nada foi pago nem enviado/em processamento no Asaas.
+  const mensalidades = planoExistente.mensalidades || []
+  if (mensalidades.some((m) => m.situacao !== 'pendente')) return false
+  if (mensalidades.some((m) => Boolean(m.asaas_payment_id || m.sincronizacao?.asaas_payment_id))) {
+    return false
+  }
+  const mensIds = mensalidades.map((m) => m.id)
+  if (mensIds.length > 0) {
+    const { data: ops } = await supabase
+      .from('faturamento_asaas_operacoes')
+      .select('id')
+      .in('mensalidade_id', mensIds)
+      .in('situacao', ['pendente', 'processando', 'erro'])
+      .limit(1)
+    if (ops && ops.length > 0) return false
+  }
+
+  const mesEntrada = mesDeDataISO(dataMatricula)
+  if (!mesEntrada || mesEntrada < 1 || mesEntrada > 12) return false
+  const { data: configsData } = await supabase
+    .from('faturamento_configuracoes')
+    .select('id, etapa_ids, mes_inicial, mes_final')
+    .eq('school_id', schoolId)
+    .eq('ano_letivo_id', anoLetivoId)
+    .eq('ativo', true)
+  const configs = (configsData || []) as Array<{
+    id: string
+    etapa_ids: string[] | null
+    mes_inicial: number
+    mes_final: number
+  }>
+  const resolvida = resolverConfiguracao(etapaEnsinoId || '', configs)
+  if (resolvida.ambigua || !resolvida.configId) return false
+  const cfg = configs.find((c) => c.id === resolvida.configId)
+  if (!cfg) return false
+  const expectedStart = Math.max(Number(cfg.mes_inicial), mesEntrada)
+  const expectedFinal = Number(cfg.mes_final)
+  if (expectedStart > expectedFinal) return false
+
+  const dataAnterior = dataMatriculaAnterior ? String(dataMatriculaAnterior).slice(0, 10) : null
+  const dataAtual = String(dataMatricula).slice(0, 10)
+  const dataMudou = dataAnterior !== dataAtual
+  const mesesDiferentes =
+    Number(planoExistente.mes_inicial) !== expectedStart ||
+    Number(planoExistente.mes_final) !== expectedFinal
+  if (!dataMudou && !mesesDiferentes) return false
+
+  try {
+    await atualizarPlano(
+      planoExistente.id,
+      {
+        valor_mensalidade: planoExistente.valor_mensalidade,
+        dia_vencimento: planoExistente.dia_vencimento,
+        mes_inicial: expectedStart,
+        mes_final: expectedFinal,
+        responsavel_id: responsavelFinanceiroId,
+      },
+      pessoaId,
+      { manterConfiguracaoPadrao: true }
+    )
+    return true
+  } catch {
+    return false
+  }
 }
 
 async function dataInicioDoAno(anoLetivoId: string): Promise<string | null> {
@@ -255,6 +357,23 @@ export async function salvarMatriculaComPlano(
   const schoolId = editar ? matriculaAtual!.school_id : matricula!.school_id
   const planoAposCriacao = !editar ? await getPlanoPorMatricula(idFinal) : null
   const planoBase = planoExistente || planoAposCriacao
+  const etapaEfetiva =
+    input.matricula.etapa_ensino_id ?? matriculaAtual?.etapa_ensino_id ?? null
+
+  let recalculadoPadrao = false
+  if (editar && planoExistente && plano?.configurar) {
+    recalculadoPadrao = await tentarRecalcularPlanoPadrao({
+      schoolId,
+      anoLetivoId,
+      etapaEnsinoId: etapaEfetiva,
+      dataMatricula: input.matricula.data_matricula,
+      dataMatriculaAnterior: matriculaAtual?.data_matricula,
+      planoExistente,
+      planoInformado: plano,
+      responsavelFinanceiroId,
+      pessoaId,
+    })
+  }
 
   if (!plano) {
     const planoFinal = await getPlanoPorMatricula(idFinal)
@@ -301,7 +420,10 @@ export async function salvarMatriculaComPlano(
   }
 
   try {
-    if (planoBase) {
+    if (recalculadoPadrao) {
+      // Plano padrão já foi recalculado automaticamente (mês inicial/final e
+      // vencimentos) pela correção da data de matrícula, preservando a origem.
+    } else if (planoBase) {
       await atualizarPlano(planoBase.id, {
         valor_mensalidade: plano.valor_mensalidade,
         dia_vencimento: plano.dia_vencimento,
@@ -345,7 +467,7 @@ export async function salvarMatriculaComPlano(
   const aviso = await calcularAvisoFaturamento({
     schoolId,
     anoLetivoId,
-    etapaEnsinoId: input.matricula.etapa_ensino_id ?? null,
+    etapaEnsinoId: etapaEfetiva,
     dataMatricula: input.matricula.data_matricula,
     turmaIndividual,
     planoFinal,
