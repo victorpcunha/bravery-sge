@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -21,6 +22,8 @@ type FinanceiroKpisProps = {
   dados: DashboardFinanceiroKpis
   periodo?: PeriodoReferencia
   visivel: (id: string) => boolean
+  headerRight?: ReactNode
+  loading?: boolean
 }
 
 function tooltipDe(id: string): string {
@@ -35,7 +38,7 @@ function formatarPercentual(valor: number | null): string {
   })}%`
 }
 
-export function FinanceiroKpis({ dados, periodo = new Date().getMonth() + 1, visivel }: FinanceiroKpisProps) {
+export function FinanceiroKpis({ dados, periodo = 'ano', visivel, headerRight, loading }: FinanceiroKpisProps) {
   const sufixo = rotuloKpiPeriodo(periodo)
   const definicoes: {
     id: string
@@ -81,5 +84,12 @@ export function FinanceiroKpis({ dados, periodo = new Date().getMonth() + 1, vis
 
   if (itens.length === 0) return null
 
-  return <DashboardKpiStrip items={itens} />
+  return (
+    <DashboardKpiStrip
+      items={itens}
+      title="Indicadores"
+      headerRight={headerRight}
+      loading={loading}
+    />
+  )
 }

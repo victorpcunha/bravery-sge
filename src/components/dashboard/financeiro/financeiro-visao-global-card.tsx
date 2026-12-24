@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Table,
@@ -18,25 +19,34 @@ type Props = {
   data: DashboardFinanceiroVisaoGlobal
   periodo?: PeriodoReferencia
   tooltip?: string
+  headerRight?: ReactNode
+  loading?: boolean
   className?: string
 }
 
-export function FinanceiroVisaoGlobalCard({ data, periodo = new Date().getMonth() + 1, tooltip, className }: Props) {
+export function FinanceiroVisaoGlobalCard({ data, periodo = 'ano', tooltip, headerRight, loading, className }: Props) {
   const sufixo = rotuloKpiPeriodo(periodo)
   return (
     <Card className={className}>
       <CardHeader>
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
             <CardTitle>Visão global e por tipo</CardTitle>
             <p className="mt-1 text-[13px] text-muted-foreground">
-              Visão global da escola: não muda com o filtro de Tipo.
+              Não muda com o filtro de Tipo de cobrança.
             </p>
           </div>
-          <ChartInfoTooltip text={tooltip} />
+          <div className="flex flex-wrap items-center gap-2">
+            {headerRight}
+            <ChartInfoTooltip text={tooltip} />
+          </div>
         </div>
       </CardHeader>
       <CardContent>
+        {loading ? (
+          <div className="h-48 animate-pulse rounded-lg bg-muted" aria-hidden="true" />
+        ) : (
+        <>
         <div className="hidden md:block">
           <div className="overflow-x-auto">
             <Table>
@@ -128,6 +138,8 @@ export function FinanceiroVisaoGlobalCard({ data, periodo = new Date().getMonth(
             </dl>
           </li>
         </ul>
+        </>
+        )}
       </CardContent>
     </Card>
   )

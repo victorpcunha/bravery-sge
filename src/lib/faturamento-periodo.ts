@@ -36,7 +36,7 @@ export function normalizarPeriodo(valor: unknown): PeriodoReferencia {
   if (valor === PERIODO_ANO || valor === 'ano') return PERIODO_ANO
   const n = Number(valor)
   if (Number.isInteger(n) && n >= 1 && n <= 12) return n
-  return new Date().getMonth() + 1
+  return PERIODO_ANO
 }
 
 export function ehPeriodoAno(periodo: PeriodoReferencia): periodo is typeof PERIODO_ANO {
@@ -44,7 +44,7 @@ export function ehPeriodoAno(periodo: PeriodoReferencia): periodo is typeof PERI
 }
 
 export function rotuloPeriodo(periodo: PeriodoReferencia, meses: string[]): string {
-  if (ehPeriodoAno(periodo)) return 'Ano inteiro'
+  if (ehPeriodoAno(periodo)) return 'Ano todo'
   return meses[periodo - 1] || String(periodo)
 }
 

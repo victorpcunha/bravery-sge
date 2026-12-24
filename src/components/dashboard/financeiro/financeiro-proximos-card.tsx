@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import { CalendarDays } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -11,6 +12,8 @@ import type { DashboardFinanceiroProximoItem } from '@/lib/faturamento-tipos'
 type Props = {
   itens: DashboardFinanceiroProximoItem[]
   tooltip?: string
+  headerRight?: ReactNode
+  loading?: boolean
   onVerTodas?: () => void
   className?: string
 }
@@ -21,35 +24,38 @@ function dataBR(iso: string): string {
   return `${dia}/${mes}/${ano}`
 }
 
-export function FinanceiroProximosCard({ itens, tooltip, onVerTodas, className }: Props) {
+export function FinanceiroProximosCard({ itens, tooltip, headerRight, loading, onVerTodas, className }: Props) {
   return (
     <Card className={className}>
       <CardHeader>
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="flex min-w-0 items-start gap-1">
-            <div>
-              <CardTitle>Próximos vencimentos</CardTitle>
-              <p className="mt-1 text-[13px] text-muted-foreground">
-                Hoje e próximos 6 dias; não muda com o período de referência.
-              </p>
-            </div>
-            <ChartInfoTooltip text={tooltip} />
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <CardTitle>Próximos vencimentos</CardTitle>
+            <p className="mt-1 text-[13px] text-muted-foreground">
+              Hoje e próximos 6 dias; o Período de referência não se aplica.
+            </p>
           </div>
-          {itens.length > 0 && onVerTodas && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={onVerTodas}
-              className="min-h-[44px] sm:min-h-[36px]"
-            >
-              Ver todas
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {headerRight}
+            <ChartInfoTooltip text={tooltip} />
+            {itens.length > 0 && onVerTodas && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onVerTodas}
+                className="min-h-[44px] sm:min-h-[36px]"
+              >
+                Ver todas
+              </Button>
+            )}
+          </div>
         </div>
       </CardHeader>
       <CardContent>
-        {itens.length === 0 ? (
+        {loading ? (
+          <div className="h-48 animate-pulse rounded-lg bg-muted" aria-hidden="true" />
+        ) : itens.length === 0 ? (
           <EmptyState
             icon={CalendarDays}
             title="Nenhuma parcela vence nos próximos 7 dias"

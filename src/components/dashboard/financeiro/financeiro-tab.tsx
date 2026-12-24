@@ -1,11 +1,11 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { AlertTriangle, RefreshCw, Settings2, School } from 'lucide-react'
+import { AlertTriangle, Settings2, School } from 'lucide-react'
 import { useAuth } from '@/components/providers/auth-provider'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { FinanceiroFiltroBloco } from '@/components/dashboard/financeiro/financeiro-filtros'
+import { FinanceiroFiltroInline } from '@/components/dashboard/financeiro/financeiro-filtros'
 import { FinanceiroKpis } from '@/components/dashboard/financeiro/financeiro-kpis'
 import { FinanceiroPrevistoRecebidoChart } from '@/components/dashboard/financeiro/financeiro-previsto-recebido-chart'
 import { FinanceiroVisaoGlobalCard } from '@/components/dashboard/financeiro/financeiro-visao-global-card'
@@ -77,23 +77,14 @@ export function FinanceiroTab({
     habilitado: habilitado && visivel('financeiro.pendencia-responsavel'),
     blocos: ['pendenciaResponsavelFinanceiro'],
   })
-  const kpis = useFinanceiroBloco({
-    ...comum,
-    blocos: ['kpis'],
-  })
-  const visaoGlobal = useFinanceiroBloco({
-    ...comum,
-    blocos: ['visaoGlobal'],
-  })
+  const kpis = useFinanceiroBloco({ ...comum, blocos: ['kpis'] })
+  const visaoGlobal = useFinanceiroBloco({ ...comum, blocos: ['visaoGlobal'] })
   const grafico = useFinanceiroBloco({
     ...comum,
     blocos: ['serieMensal'],
     periodoInicial: 'ano',
   })
-  const vencidas = useFinanceiroBloco({
-    ...comum,
-    blocos: ['vencidas'],
-  })
+  const vencidas = useFinanceiroBloco({ ...comum, blocos: ['vencidas'] })
   const proximos = useFinanceiroBloco({
     ...comum,
     blocos: ['proximosVencimentos'],
@@ -134,7 +125,6 @@ export function FinanceiroTab({
     proximos.anosLetivos,
     pendencia.anosLetivos
   )
-
   const algumKpiVisivel = KPI_IDS.some((id) => visivel(id))
 
   const navegarParaCobrancas = (
@@ -154,9 +144,9 @@ export function FinanceiroTab({
 
   return (
     <div className="space-y-6">
-      {/* Cards sem filtro primeiro na tela */}
+      {/* Cards sem filtro vêm primeiro */}
       {visivel('financeiro.pendencia-responsavel') && (
-        <div className="space-y-3">
+        <div>
           {pendencia.erro && !pendencia.dados && (
             <ErroBloco mensagem={pendencia.erro} onTentar={pendencia.recarregar} />
           )}
@@ -172,190 +162,153 @@ export function FinanceiroTab({
       )}
 
       {algumKpiVisivel && (
-        <section className="space-y-3" aria-labelledby="financeiro-titulo-kpis">
-          <FinanceiroFiltroBloco
-            titulo="Indicadores"
-            anosLetivos={anosLetivos}
-            anoId={kpis.anoEfetivo}
-            onAnoChange={(valor) => kpis.setAnoSelecionado(valor || null)}
-            periodo={kpis.periodo}
-            onPeriodoChange={kpis.setPeriodo}
-            tipo={kpis.tipo}
-            onTipoChange={kpis.setTipo}
-            disabled={!kpis.dados && !kpis.erro}
-          />
-          <div id="financeiro-titulo-kpis">
-            {kpis.erro && !kpis.dados && (
-              <ErroBloco mensagem={kpis.erro} onTentar={kpis.recarregar} />
-            )}
-            {!kpis.dados && !kpis.erro && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <SkeletonBloco key={i} className="h-24" />
-                ))}
-              </div>
-            )}
-            {kpis.dados?.kpis &&
-              (kpis.atualizando ? (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                  {Array.from({ length: 5 }).map((_, i) => (
-                    <SkeletonBloco key={i} className="h-24" />
-                  ))}
-                </div>
-              ) : (
-                <FinanceiroKpis
-                  dados={kpis.dados.kpis}
-                  periodo={kpis.dados.filtrosAplicados.periodo}
-                  visivel={visivel}
+        <div>
+          {kpis.erro && !kpis.dados && (
+            <ErroBloco mensagem={kpis.erro} onTentar={kpis.recarregar} />
+          )}
+          {!kpis.dados && !kpis.erro && <SkeletonBloco className="h-32" />}
+          {kpis.dados?.kpis && (
+            <FinanceiroKpis
+              dados={kpis.dados.kpis}
+              periodo={kpis.dados.filtrosAplicados.periodo}
+              visivel={visivel}
+              loading={kpis.atualizando}
+              headerRight={
+                <FinanceiroFiltroInline
+                  anosLetivos={anosLetivos}
+                  anoId={kpis.anoEfetivo}
+                  onAnoChange={(valor) => kpis.setAnoSelecionado(valor || null)}
+                  periodo={kpis.periodo}
+                  onPeriodoChange={kpis.setPeriodo}
+                  tipo={kpis.tipo}
+                  onTipoChange={kpis.setTipo}
                 />
-              ))}
-            {kpis.erro && kpis.dados && (
-              <ErroBloco mensagem={kpis.erro} onTentar={kpis.recarregar} />
-            )}
-          </div>
-        </section>
+              }
+            />
+          )}
+          {kpis.erro && kpis.dados && (
+            <ErroBloco mensagem={kpis.erro} onTentar={kpis.recarregar} />
+          )}
+        </div>
       )}
 
       {visivel('financeiro.visao-global') && (
-        <section className="space-y-3" aria-labelledby="financeiro-titulo-visao">
-          <FinanceiroFiltroBloco
-            titulo="Visão global e por tipo"
-            anosLetivos={anosLetivos}
-            anoId={visaoGlobal.anoEfetivo}
-            onAnoChange={(valor) => visaoGlobal.setAnoSelecionado(valor || null)}
-            periodo={visaoGlobal.periodo}
-            onPeriodoChange={visaoGlobal.setPeriodo}
-            nota="A Visão global não usa o filtro de Tipo de cobrança: mostra sempre Curricular, AEE e Complementares e Total."
-            disabled={!visaoGlobal.dados && !visaoGlobal.erro}
-          />
-          <div id="financeiro-titulo-visao">
-            {visaoGlobal.erro && !visaoGlobal.dados && (
-              <ErroBloco mensagem={visaoGlobal.erro} onTentar={visaoGlobal.recarregar} />
-            )}
-            {!visaoGlobal.dados && !visaoGlobal.erro && <SkeletonBloco className="h-56" />}
-            {visaoGlobal.dados?.visaoGlobal &&
-              (visaoGlobal.atualizando ? (
-                <SkeletonBloco className="h-56" />
-              ) : (
-                <FinanceiroVisaoGlobalCard
-                  data={visaoGlobal.dados.visaoGlobal}
-                  periodo={visaoGlobal.dados.filtrosAplicados.periodo}
-                  tooltip={tooltipDe('financeiro.visao-global')}
+        <div>
+          {visaoGlobal.erro && !visaoGlobal.dados && (
+            <ErroBloco mensagem={visaoGlobal.erro} onTentar={visaoGlobal.recarregar} />
+          )}
+          {!visaoGlobal.dados && !visaoGlobal.erro && <SkeletonBloco className="h-56" />}
+          {visaoGlobal.dados?.visaoGlobal && (
+            <FinanceiroVisaoGlobalCard
+              data={visaoGlobal.dados.visaoGlobal}
+              periodo={visaoGlobal.dados.filtrosAplicados.periodo}
+              tooltip={tooltipDe('financeiro.visao-global')}
+              loading={visaoGlobal.atualizando}
+              headerRight={
+                <FinanceiroFiltroInline
+                  anosLetivos={anosLetivos}
+                  anoId={visaoGlobal.anoEfetivo}
+                  onAnoChange={(valor) => visaoGlobal.setAnoSelecionado(valor || null)}
+                  periodo={visaoGlobal.periodo}
+                  onPeriodoChange={visaoGlobal.setPeriodo}
                 />
-              ))}
-            {visaoGlobal.erro && visaoGlobal.dados && (
-              <ErroBloco mensagem={visaoGlobal.erro} onTentar={visaoGlobal.recarregar} />
-            )}
-          </div>
-        </section>
+              }
+            />
+          )}
+          {visaoGlobal.erro && visaoGlobal.dados && (
+            <ErroBloco mensagem={visaoGlobal.erro} onTentar={visaoGlobal.recarregar} />
+          )}
+        </div>
       )}
 
       {visivel('financeiro.grafico-mensal') && (
-        <section className="space-y-3" aria-labelledby="financeiro-titulo-grafico">
-          <FinanceiroFiltroBloco
-            titulo="Gráfico — Previsto x Recebido"
-            anosLetivos={anosLetivos}
-            anoId={grafico.anoEfetivo}
-            onAnoChange={(valor) => grafico.setAnoSelecionado(valor || null)}
-            tipo={grafico.tipo}
-            onTipoChange={grafico.setTipo}
-            nota="O gráfico mostra sempre os 12 meses do ano letivo; o Período de referência não se aplica."
-            disabled={!grafico.dados && !grafico.erro}
-          />
-          <div id="financeiro-titulo-grafico">
-            {grafico.erro && !grafico.dados && (
-              <ErroBloco mensagem={grafico.erro} onTentar={grafico.recarregar} />
-            )}
-            {!grafico.dados && !grafico.erro && <SkeletonBloco className="h-80" />}
-            {grafico.dados?.serieMensal &&
-              (grafico.atualizando ? (
-                <SkeletonBloco className="h-80" />
-              ) : (
-                <FinanceiroPrevistoRecebidoChart
-                  data={grafico.dados.serieMensal}
-                  periodo="ano"
-                  tooltip={tooltipDe('financeiro.grafico-mensal')}
+        <div>
+          {grafico.erro && !grafico.dados && (
+            <ErroBloco mensagem={grafico.erro} onTentar={grafico.recarregar} />
+          )}
+          {!grafico.dados && !grafico.erro && <SkeletonBloco className="h-80" />}
+          {grafico.dados?.serieMensal && (
+            <FinanceiroPrevistoRecebidoChart
+              data={grafico.dados.serieMensal}
+              periodo="ano"
+              tooltip={tooltipDe('financeiro.grafico-mensal')}
+              loading={grafico.atualizando}
+              headerRight={
+                <FinanceiroFiltroInline
+                  anosLetivos={anosLetivos}
+                  anoId={grafico.anoEfetivo}
+                  onAnoChange={(valor) => grafico.setAnoSelecionado(valor || null)}
+                  tipo={grafico.tipo}
+                  onTipoChange={grafico.setTipo}
                 />
-              ))}
-            {grafico.erro && grafico.dados && (
-              <ErroBloco mensagem={grafico.erro} onTentar={grafico.recarregar} />
-            )}
-          </div>
-        </section>
+              }
+            />
+          )}
+          {grafico.erro && grafico.dados && (
+            <ErroBloco mensagem={grafico.erro} onTentar={grafico.recarregar} />
+          )}
+        </div>
       )}
 
       {visivel('financeiro.vencidas') && (
-        <section className="space-y-3" aria-labelledby="financeiro-titulo-vencidas">
-          <FinanceiroFiltroBloco
-            titulo="Vencidas em destaque"
-            anosLetivos={anosLetivos}
-            anoId={vencidas.anoEfetivo}
-            onAnoChange={(valor) => vencidas.setAnoSelecionado(valor || null)}
-            periodo={vencidas.periodo}
-            onPeriodoChange={vencidas.setPeriodo}
-            tipo={vencidas.tipo}
-            onTipoChange={vencidas.setTipo}
-            disabled={!vencidas.dados && !vencidas.erro}
-          />
-          <div id="financeiro-titulo-vencidas">
-            {vencidas.erro && !vencidas.dados && (
-              <ErroBloco mensagem={vencidas.erro} onTentar={vencidas.recarregar} />
-            )}
-            {!vencidas.dados && !vencidas.erro && <SkeletonBloco className="h-64" />}
-            {vencidas.dados?.vencidas &&
-              (vencidas.atualizando ? (
-                <SkeletonBloco className="h-64" />
-              ) : (
-                <FinanceiroVencidasCard
-                  itens={vencidas.dados.vencidas}
-                  periodo={vencidas.dados.filtrosAplicados.periodo}
-                  tooltip={tooltipDe('financeiro.vencidas')}
-                  onVerTodas={() =>
-                    navegarParaCobrancas(vencidas.dados, 'vencidas')
-                  }
+        <div>
+          {vencidas.erro && !vencidas.dados && (
+            <ErroBloco mensagem={vencidas.erro} onTentar={vencidas.recarregar} />
+          )}
+          {!vencidas.dados && !vencidas.erro && <SkeletonBloco className="h-64" />}
+          {vencidas.dados?.vencidas && (
+            <FinanceiroVencidasCard
+              itens={vencidas.dados.vencidas}
+              periodo={vencidas.dados.filtrosAplicados.periodo}
+              tooltip={tooltipDe('financeiro.vencidas')}
+              loading={vencidas.atualizando}
+              onVerTodas={() => navegarParaCobrancas(vencidas.dados, 'vencidas')}
+              headerRight={
+                <FinanceiroFiltroInline
+                  anosLetivos={anosLetivos}
+                  anoId={vencidas.anoEfetivo}
+                  onAnoChange={(valor) => vencidas.setAnoSelecionado(valor || null)}
+                  periodo={vencidas.periodo}
+                  onPeriodoChange={vencidas.setPeriodo}
+                  tipo={vencidas.tipo}
+                  onTipoChange={vencidas.setTipo}
                 />
-              ))}
-            {vencidas.erro && vencidas.dados && (
-              <ErroBloco mensagem={vencidas.erro} onTentar={vencidas.recarregar} />
-            )}
-          </div>
-        </section>
+              }
+            />
+          )}
+          {vencidas.erro && vencidas.dados && (
+            <ErroBloco mensagem={vencidas.erro} onTentar={vencidas.recarregar} />
+          )}
+        </div>
       )}
 
       {visivel('financeiro.proximos-vencimentos') && (
-        <section className="space-y-3" aria-labelledby="financeiro-titulo-proximos">
-          <FinanceiroFiltroBloco
-            titulo="Próximos vencimentos"
-            anosLetivos={anosLetivos}
-            anoId={proximos.anoEfetivo}
-            onAnoChange={(valor) => proximos.setAnoSelecionado(valor || null)}
-            tipo={proximos.tipo}
-            onTipoChange={proximos.setTipo}
-            nota="Considera hoje e os próximos 6 dias; o Período de referência não se aplica."
-            disabled={!proximos.dados && !proximos.erro}
-          />
-          <div id="financeiro-titulo-proximos">
-            {proximos.erro && !proximos.dados && (
-              <ErroBloco mensagem={proximos.erro} onTentar={proximos.recarregar} />
-            )}
-            {!proximos.dados && !proximos.erro && <SkeletonBloco className="h-64" />}
-            {proximos.dados?.proximosVencimentos &&
-              (proximos.atualizando ? (
-                <SkeletonBloco className="h-64" />
-              ) : (
-                <FinanceiroProximosCard
-                  itens={proximos.dados.proximosVencimentos}
-                  tooltip={tooltipDe('financeiro.proximos-vencimentos')}
-                  onVerTodas={() =>
-                    navegarParaCobrancas(proximos.dados, 'a_vencer')
-                  }
+        <div>
+          {proximos.erro && !proximos.dados && (
+            <ErroBloco mensagem={proximos.erro} onTentar={proximos.recarregar} />
+          )}
+          {!proximos.dados && !proximos.erro && <SkeletonBloco className="h-64" />}
+          {proximos.dados?.proximosVencimentos && (
+            <FinanceiroProximosCard
+              itens={proximos.dados.proximosVencimentos}
+              tooltip={tooltipDe('financeiro.proximos-vencimentos')}
+              loading={proximos.atualizando}
+              onVerTodas={() => navegarParaCobrancas(proximos.dados, 'a_vencer')}
+              headerRight={
+                <FinanceiroFiltroInline
+                  anosLetivos={anosLetivos}
+                  anoId={proximos.anoEfetivo}
+                  onAnoChange={(valor) => proximos.setAnoSelecionado(valor || null)}
+                  tipo={proximos.tipo}
+                  onTipoChange={proximos.setTipo}
                 />
-              ))}
-            {proximos.erro && proximos.dados && (
-              <ErroBloco mensagem={proximos.erro} onTentar={proximos.recarregar} />
-            )}
-          </div>
-        </section>
+              }
+            />
+          )}
+          {proximos.erro && proximos.dados && (
+            <ErroBloco mensagem={proximos.erro} onTentar={proximos.recarregar} />
+          )}
+        </div>
       )}
     </div>
   )

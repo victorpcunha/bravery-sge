@@ -21,7 +21,7 @@ export function useFinanceiroBloco(params: {
     pessoaId,
     habilitado,
     blocos,
-    periodoInicial = new Date().getMonth() + 1,
+    periodoInicial = 'ano',
     tipoInicial = 'todas',
   } = params
 

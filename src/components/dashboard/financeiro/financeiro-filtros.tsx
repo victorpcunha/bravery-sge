@@ -9,8 +9,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { ClickablePill } from '@/components/ui/clickable-pill'
-import { PageSection } from '@/components/layout/page-section'
 import { MESES_PT } from '@/lib/faturamento-calculo'
 import type { PeriodoReferencia } from '@/lib/faturamento-periodo'
 import type { FiltroTipoCobranca } from '@/lib/faturamento-tipos'
@@ -22,7 +20,6 @@ export type FinanceiroAnoLetivoOpcao = {
 }
 
 type Props = {
-  titulo: string
   anosLetivos: FinanceiroAnoLetivoOpcao[]
   anoId: string
   onAnoChange: (anoId: string) => void
@@ -30,7 +27,6 @@ type Props = {
   onPeriodoChange?: (periodo: PeriodoReferencia) => void
   tipo?: FiltroTipoCobranca
   onTipoChange?: (tipo: FiltroTipoCobranca) => void
-  nota?: string
   disabled?: boolean
 }
 
@@ -41,11 +37,10 @@ const TIPOS: { value: FiltroTipoCobranca; label: string }[] = [
 ]
 
 /**
- * Card de filtros de um bloco específico do Financeiro.
- * Só renderiza os controles que realmente afetam aquele bloco.
+ * Filtros compactos com rótulos, exibidos dentro do cabeçalho do próprio card,
+ * à direita do título e antes do tooltip.
  */
-export function FinanceiroFiltroBloco({
-  titulo,
+export function FinanceiroFiltroInline({
   anosLetivos,
   anoId,
   onAnoChange,
@@ -53,106 +48,103 @@ export function FinanceiroFiltroBloco({
   onPeriodoChange,
   tipo,
   onTipoChange,
-  nota,
   disabled = false,
 }: Props) {
   const idBase = useId().replace(/:/g, '')
-  const temPeriodo = typeof onPeriodoChange === 'function' && periodo !== undefined
-  const temTipo = typeof onTipoChange === 'function' && tipo !== undefined
+  const idAno = `financeiro-filtro-ano-${idBase}`
+  const idPeriodo = `financeiro-filtro-periodo-${idBase}`
+  const idTipo = `financeiro-filtro-tipo-${idBase}`
 
   return (
-    <PageSection variant="compact" title={titulo}>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div className="min-w-0 space-y-1.5">
-          <Label htmlFor={`financeiro-ano-${idBase}`} className="text-[14px] font-medium">
-            Ano Letivo
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="flex items-center gap-1.5">
+        <Label
+          htmlFor={idAno}
+          className="whitespace-nowrap text-[12px] font-medium text-muted-foreground"
+        >
+          Ano letivo
+        </Label>
+        <Select
+          value={anoId}
+          onValueChange={onAnoChange}
+          disabled={disabled || anosLetivos.length === 0}
+        >
+          <SelectTrigger
+            id={idAno}
+            className="h-9 w-auto min-w-[100px] max-w-[160px] bg-card text-[13px]"
+          >
+            <SelectValue placeholder="Selecione" />
+          </SelectTrigger>
+          <SelectContent>
+            {anosLetivos.map((ano) => (
+              <SelectItem key={ano.id} value={ano.id}>
+                {ano.descricao}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      {onPeriodoChange && periodo !== undefined && (
+        <div className="flex items-center gap-1.5">
+          <Label
+            htmlFor={idPeriodo}
+            className="whitespace-nowrap text-[12px] font-medium text-muted-foreground"
+          >
+            Período
           </Label>
           <Select
-            value={anoId}
-            onValueChange={onAnoChange}
-            disabled={disabled || anosLetivos.length === 0}
+            value={String(periodo)}
+            onValueChange={(valor) => onPeriodoChange(valor === 'ano' ? 'ano' : Number(valor))}
+            disabled={disabled}
           >
             <SelectTrigger
-              id={`financeiro-ano-${idBase}`}
-              aria-label={`Ano Letivo — ${titulo}`}
-              className="w-full"
+              id={idPeriodo}
+              className="h-9 w-auto min-w-[120px] max-w-[170px] bg-card text-[13px]"
             >
-              <SelectValue placeholder="Selecione o ano letivo" />
+              <SelectValue placeholder="Selecione" />
             </SelectTrigger>
             <SelectContent>
-              {anosLetivos.map((ano) => (
-                <SelectItem key={ano.id} value={ano.id}>
-                  {ano.descricao}
+              <SelectItem value="ano">Ano todo</SelectItem>
+              {MESES_PT.map((mes, indice) => (
+                <SelectItem key={mes} value={String(indice + 1)}>
+                  {mes}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
+      )}
 
-        {temPeriodo && (
-          <div className="min-w-0 space-y-1.5">
-            <Label
-              htmlFor={`financeiro-periodo-${idBase}`}
-              className="text-[14px] font-medium"
-            >
-              Período de referência
-            </Label>
-            <Select
-              value={String(periodo)}
-              onValueChange={(valor) =>
-                onPeriodoChange!(valor === 'ano' ? 'ano' : Number(valor))
-              }
-              disabled={disabled}
-            >
-              <SelectTrigger
-                id={`financeiro-periodo-${idBase}`}
-                aria-label={`Período de referência — ${titulo}`}
-                className="w-full"
-              >
-                <SelectValue placeholder="Selecione o período" />
-              </SelectTrigger>
-              <SelectContent>
-                {MESES_PT.map((mes, indice) => (
-                  <SelectItem key={mes} value={String(indice + 1)}>
-                    {mes}
-                  </SelectItem>
-                ))}
-                <SelectItem value="ano">O ano inteiro</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        )}
-
-        {temTipo && (
-          <div
-            className={`min-w-0 space-y-1.5 ${temPeriodo ? 'sm:col-span-2 lg:col-span-1' : ''}`}
+      {onTipoChange && tipo !== undefined && (
+        <div className="flex items-center gap-1.5">
+          <Label
+            htmlFor={idTipo}
+            className="whitespace-nowrap text-[12px] font-medium text-muted-foreground"
           >
-            <span
-              id={`financeiro-tipo-label-${idBase}`}
-              className="block text-[14px] font-medium text-foreground"
+            Tipo de cobrança
+          </Label>
+          <Select
+            value={tipo}
+            onValueChange={(valor) => onTipoChange(valor as FiltroTipoCobranca)}
+            disabled={disabled}
+          >
+            <SelectTrigger
+              id={idTipo}
+              className="h-9 w-auto min-w-[110px] max-w-[190px] bg-card text-[13px]"
             >
-              Tipo de cobrança
-            </span>
-            <div
-              role="group"
-              aria-labelledby={`financeiro-tipo-label-${idBase}`}
-              className="flex flex-wrap gap-2"
-            >
+              <SelectValue placeholder="Selecione" />
+            </SelectTrigger>
+            <SelectContent>
               {TIPOS.map((opcao) => (
-                <ClickablePill
-                  key={opcao.value}
-                  label={opcao.label}
-                  active={tipo === opcao.value}
-                  onClick={() => onTipoChange!(opcao.value)}
-                  disabled={disabled}
-                  className="min-h-[44px] sm:min-h-[36px]"
-                />
+                <SelectItem key={opcao.value} value={opcao.value}>
+                  {opcao.label}
+                </SelectItem>
               ))}
-            </div>
-          </div>
-        )}
-      </div>
-      {nota && <p className="mt-3 text-[13px] text-muted-foreground">{nota}</p>}
-    </PageSection>
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+    </div>
   )
 }

@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import {
   Bar,
   BarChart,
@@ -28,6 +29,8 @@ type Props = {
   data: DashboardFinanceiroSerieItem[]
   periodo?: PeriodoReferencia
   tooltip?: string
+  headerRight?: ReactNode
+  loading?: boolean
   className?: string
 }
 
@@ -42,7 +45,7 @@ function formatarEixo(valor: number): string {
   return `R$ ${valor.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}`
 }
 
-export function FinanceiroPrevistoRecebidoChart({ data, periodo = new Date().getMonth() + 1, tooltip, className }: Props) {
+export function FinanceiroPrevistoRecebidoChart({ data, periodo = 'ano', tooltip, headerRight, loading, className }: Props) {
   const isMobile = useIsMobile()
   const labelSelecionado =
     typeof periodo === 'number' ? data.find((item) => item.mes === periodo)?.label ?? null : null
@@ -53,9 +56,12 @@ export function FinanceiroPrevistoRecebidoChart({ data, periodo = new Date().get
     return (
       <Card className={className}>
         <CardHeader>
-          <div className="flex items-start justify-between gap-2">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
             <CardTitle>Previsto x Recebido por mês</CardTitle>
-            <ChartInfoTooltip text={tooltip} />
+            <div className="flex flex-wrap items-center gap-2">
+              {headerRight}
+              <ChartInfoTooltip text={tooltip} />
+            </div>
           </div>
         </CardHeader>
         <CardContent>
@@ -84,17 +90,24 @@ export function FinanceiroPrevistoRecebidoChart({ data, periodo = new Date().get
   return (
     <Card className={className}>
       <CardHeader>
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
             <CardTitle>Previsto x Recebido por mês</CardTitle>
             <p className="mt-1 text-[13px] text-muted-foreground">
-              Mostra os 12 meses do ano letivo; o período de referência apenas destaca o mês selecionado.
+              Mostra os 12 meses do ano letivo; o Período de referência não se aplica.
             </p>
           </div>
-          <ChartInfoTooltip text={tooltip} />
+          <div className="flex flex-wrap items-center gap-2">
+            {headerRight}
+            <ChartInfoTooltip text={tooltip} />
+          </div>
         </div>
       </CardHeader>
       <CardContent>
+        {loading ? (
+          <div className="h-72 animate-pulse rounded-lg bg-muted sm:h-80" aria-hidden="true" />
+        ) : (
+        <>
         <div className="h-72 w-full min-w-0 sm:h-80">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
@@ -159,6 +172,8 @@ export function FinanceiroPrevistoRecebidoChart({ data, periodo = new Date().get
             ]}
           />
         </div>
+        </>
+        )}
       </CardContent>
     </Card>
   )
