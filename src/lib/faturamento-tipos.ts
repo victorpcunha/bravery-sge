@@ -127,6 +127,8 @@ export interface DashboardFinanceiroFiltros {
   /** @deprecated usar periodo */
   mesReferencia?: number | null
   tipo?: FiltroTipoCobranca | null
+  /** Quando informado, devolve apenas os blocos necessários ao card/serviço. */
+  blocos?: ('kpis' | 'serieMensal' | 'visaoGlobal' | 'vencidas' | 'proximosVencimentos' | 'pendenciaResponsavelFinanceiro')[]
 }
 
 export interface DashboardFinanceiroKpis {

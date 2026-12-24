@@ -1,7 +1,11 @@
 'use server'
 
 import { getSupabaseAdmin } from '@/lib/auth'
-import { validarEscolaDaPessoa, validarPermissao } from './perfis'
+import {
+  exigirSessaoInterna,
+  montarContextoPorSessao,
+} from '@/lib/sessoes/sessao-interna'
+import { SessaoError } from '@/lib/sessoes/erros'
 import { hojeISO, rotuloTipoCobranca } from '@/lib/faturamento-calculo'
 import { normalizarPeriodo } from '@/lib/faturamento-periodo'
 import type {
@@ -69,11 +73,20 @@ export async function getDashboardFinanceiro(
   if (!schoolId) throw new Error('Selecione uma unidade escolar')
   if (!pessoaId) throw new Error('Usuário não identificado')
 
-  const [, podeVisaoGeral, podeCobrancas] = await Promise.all([
-    validarEscolaDaPessoa(pessoaId, schoolId),
-    validarPermissao(pessoaId, RECURSO_VISAO_GERAL, 'visualizar'),
-    validarPermissao(pessoaId, RECURSO_COBRANCAS, 'visualizar'),
-  ])
+  const sessao = await exigirSessaoInterna({ tocarPresenca: false })
+  if (pessoaId && sessao.pessoaId && pessoaId !== sessao.pessoaId) {
+    throw new SessaoError('PERMISSAO_NEGADA')
+  }
+  const contexto = await montarContextoPorSessao(sessao)
+  const escolaPermitida =
+    contexto.isSuperAdmin || contexto.escolas.some((escola) => escola.id === schoolId)
+  if (!escolaPermitida) {
+    throw new SessaoError('ESCOLA_NAO_PERMITIDA')
+  }
+  const podeVisaoGeral =
+    contexto.isSuperAdmin || contexto.permissoes[RECURSO_VISAO_GERAL]?.visualizar === true
+  const podeCobrancas =
+    contexto.isSuperAdmin || contexto.permissoes[RECURSO_COBRANCAS]?.visualizar === true
   if (!podeVisaoGeral && !podeCobrancas) {
     throw new Error('Acesso negado: permissão insuficiente')
   }
@@ -212,6 +225,16 @@ export async function getDashboardFinanceiro(
   if (podeCobrancas) {
     base.vencidas = rpc.vencidas || []
     base.proximosVencimentos = rpc.proximosVencimentos || []
+  }
+
+  if (Array.isArray(filtros?.blocos) && filtros.blocos.length > 0) {
+    const incluir = new Set(filtros.blocos)
+    if (!incluir.has('kpis')) delete base.kpis
+    if (!incluir.has('serieMensal')) delete base.serieMensal
+    if (!incluir.has('visaoGlobal')) delete base.visaoGlobal
+    if (!incluir.has('vencidas')) delete base.vencidas
+    if (!incluir.has('proximosVencimentos')) delete base.proximosVencimentos
+    if (!incluir.has('pendenciaResponsavelFinanceiro')) delete base.pendenciaResponsavelFinanceiro
   }
 
   return base
