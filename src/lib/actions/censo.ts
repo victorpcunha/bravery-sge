@@ -1,5 +1,7 @@
 'use server'
 
+import { exigirSessaoInterna } from '@/lib/sessoes/sessao-interna'
+
 import { getSupabaseAdmin } from '@/lib/auth'
 import { getFuncaoCenso50 } from '@/data/censo/funcoes-registro-50'
 import { codigoTipoTurma, codigoFormaOrganizacao } from '@/data/censo/tipo-turma-codigos'
@@ -14,6 +16,7 @@ const TIPOS_COM_ETAPA_CENSO = ['Curricular', 'Curricular com Atividade Complemen
 export { validarCensoInternal as validarCenso }
 
 export async function exportarCenso(schoolId: string, anoLetivoId: string): Promise<ResultadoExportacao> {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const validacao = await validarCensoInternal(schoolId, anoLetivoId)
 
   if (!validacao.valido) {

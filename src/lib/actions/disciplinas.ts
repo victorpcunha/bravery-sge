@@ -1,5 +1,7 @@
 'use server'
 
+import { exigirSessaoInterna } from '@/lib/sessoes/sessao-interna'
+
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoria } from '@/lib/auditoria'
 
@@ -51,6 +53,7 @@ async function registrar(
 }
 
 export async function listarDisciplinas(schoolId: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   let query = supabase
     .from('academico_disciplinas')
     .select('*')
@@ -64,6 +67,7 @@ export async function listarDisciplinas(schoolId: string | null) {
 }
 
 export async function getAreasConhecimento() {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data, error } = await supabase
     .from('academico_areas')
     .select('*')
@@ -74,6 +78,7 @@ export async function getAreasConhecimento() {
 }
 
 export async function criarDisciplina(payload: Partial<Disciplina>, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data, error } = await supabase
     .from('academico_disciplinas')
     .insert(payload)
@@ -87,6 +92,7 @@ export async function criarDisciplina(payload: Partial<Disciplina>, pessoaId?: s
 }
 
 export async function atualizarDisciplina(id: string, payload: Partial<Disciplina>, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('academico_disciplinas')
     .select('*')
@@ -107,6 +113,7 @@ export async function atualizarDisciplina(id: string, payload: Partial<Disciplin
 }
 
 export async function toggleDisciplinaAtiva(id: string, ativo: boolean, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('academico_disciplinas')
     .select('*')
@@ -127,6 +134,7 @@ export async function toggleDisciplinaAtiva(id: string, ativo: boolean, pessoaId
 }
 
 export async function excluirDisciplina(id: string, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('academico_disciplinas')
     .select('*')

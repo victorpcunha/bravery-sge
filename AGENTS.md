@@ -450,6 +450,13 @@ Sistema de Gestão Escolar completo: turmas, quadro de aulas, indicadores de ava
   - **Verificado**: `npx tsc --noEmit` limpo, `npx eslint` sem achados novos nos arquivos novos/alterados (baseline pré-existente em `faturamento.ts`/`cobrancas-client.tsx`), `npx next build` verde (mesmas rotas), smoke das funções puras com asserts; QA visual/E2E do quickstart pendente de ambiente
   - Notas: 0 migrations; 0 novas deps npm; 0 novos recursos de permissão
 
+- **Sessão Segura, Financeiro por Período e Expiração do Portal (spec 058, em implementação)**:
+  - Spec/plan/research/data-model/contracts/quickstart/tasks em `specs/058-sessao-segura-financeiro-portal/`.
+  - **Sessão interna**: cookie HttpOnly `sge_sid` + token de guia (`sessionStorage`/`x-sge-aba` via interceptor de fetch), tabelas `sessoes_internas` e `sessoes_internas_confirmacoes`, RPCs de criar/validar/contexto; login/confirmar/cancelar/sair/heartbeat em `src/lib/actions/sessao-interna.ts`; monitor com presença, revogação, BroadcastChannel e fechamento por `pagehide` (`/api/sessao/saida`); confirmação de substituição no login e bloqueio de guia duplicada; validadores de `perfis.ts` agora exigem sessão e falham fechados; AuthProvider/usePermissoes usam contexto único.
+  - **Financeiro**: migration `dashboard_financeiro_periodo.sql` com índices, `classificar_tipo_cobranca` e RPC `dashboard_financeiro_agregado`; período `mês | ano` em `faturamento-periodo.ts`; KPIs, Visão global, Vencidas e gráfico ajustados; hook `use-financeiro-dashboard.ts` com grupos de skeleton e guarda de corrida; Dashboard carrega dados por aba ativa.
+  - **Portal**: migration `sessao_portal_inatividade.sql`, sessão de portal no servidor (60 min, aviso aos 30 restantes), `portal-provider` sem Supabase Auth, timer/pop-up (`sessao-portal-timer.tsx`, `inatividade-portal-dialog.tsx`) e proteção via `exigirSessaoPortal` em `validarVinculoPortal`/`getSessaoPortal`.
+  - **Pendências de ambiente**: aplicar as 3 migrations via SQL Editor; validar QA do quickstart; build local bloqueado por erro de download do `next/font/google` no ambiente (não relacionado ao código); tarefas de paridade/medição de performance e QA manual ainda abertas em `tasks.md`.
+
 ## Known Issues
 - All server actions use `'use server'` + `getSupabaseAdmin()` (service_role, bypass RLS)
 - `academico_anos_letivos` usa coluna `status` (string), NÃO `ativo` (boolean)
@@ -665,10 +672,10 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/057-faturamento-programado-descontos/plan.md
-Feature: Faturamento Programado por Mês, Antecipação Manual e Descontos
-Spec: specs/057-faturamento-programado-descontos/spec.md
-Data model: specs/057-faturamento-programado-descontos/data-model.md
-Quickstart: specs/057-faturamento-programado-descontos/quickstart.md
-Contracts: specs/057-faturamento-programado-descontos/contracts/
+Current plan: specs/058-sessao-segura-financeiro-portal/plan.md
+Feature: Sessão Segura, Financeiro por Período e Expiração do Portal
+Spec: specs/058-sessao-segura-financeiro-portal/spec.md
+Data model: specs/058-sessao-segura-financeiro-portal/data-model.md
+Quickstart: specs/058-sessao-segura-financeiro-portal/quickstart.md
+Contracts: specs/058-sessao-segura-financeiro-portal/contracts/
 <!-- SPECKIT END -->

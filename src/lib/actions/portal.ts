@@ -29,6 +29,7 @@ import {
 } from './boletim'
 import { getNumericoConfigCompleta } from './avaliacoes-numericas'
 import { calcularMediasPeriodoTurma } from './avaliacoes-numericas'
+import { exigirSessaoPortal } from '@/lib/sessoes/sessao-portal'
 
 const supabase = getSupabaseAdmin()
 
@@ -76,6 +77,8 @@ export async function validarVinculoPortal(
   schoolId?: string
 ): Promise<PortalCtx> {
   if (!responsavelId || !alunoId) throw new Error('Acesso negado')
+  const sessaoPortal = await exigirSessaoPortal()
+  if (sessaoPortal.personId !== responsavelId) throw new Error('Acesso negado')
 
   const { data: responsavel } = await supabase
     .from('people')
@@ -115,6 +118,8 @@ export async function validarVinculoPortal(
 
 export async function getSessaoPortal(responsavelId: string, schoolId?: string): Promise<SessaoPortal> {
   if (!responsavelId) throw new Error('Acesso negado')
+  const sessaoPortal = await exigirSessaoPortal()
+  if (sessaoPortal.personId !== responsavelId) throw new Error('Acesso negado')
 
   const { data: responsavel } = await supabase
     .from('people')

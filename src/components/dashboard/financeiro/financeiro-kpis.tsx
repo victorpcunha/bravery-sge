@@ -14,10 +14,12 @@ import {
 } from '@/components/dashboard/dashboard-kpi-strip'
 import { DASHBOARD_VISUALIZATIONS } from '@/lib/dashboard-config'
 import { formatarMoeda } from '@/lib/faturamento-calculo'
+import { rotuloKpiPeriodo, type PeriodoReferencia } from '@/lib/faturamento-periodo'
 import type { DashboardFinanceiroKpis } from '@/lib/faturamento-tipos'
 
 type FinanceiroKpisProps = {
   dados: DashboardFinanceiroKpis
+  periodo?: PeriodoReferencia
   visivel: (id: string) => boolean
 }
 
@@ -33,7 +35,8 @@ function formatarPercentual(valor: number | null): string {
   })}%`
 }
 
-export function FinanceiroKpis({ dados, visivel }: FinanceiroKpisProps) {
+export function FinanceiroKpis({ dados, periodo = new Date().getMonth() + 1, visivel }: FinanceiroKpisProps) {
+  const sufixo = rotuloKpiPeriodo(periodo)
   const definicoes: {
     id: string
     label: string
@@ -42,14 +45,14 @@ export function FinanceiroKpis({ dados, visivel }: FinanceiroKpisProps) {
   }[] = [
     {
       id: 'financeiro.previsto-mes',
-      label: 'Previsto no mês',
-      value: formatarMoeda(dados.previstoMes),
+      label: `Previsto no ${sufixo}`,
+      value: formatarMoeda(dados.previstoPeriodo),
       icon: Wallet,
     },
     {
       id: 'financeiro.recebido-mes',
-      label: 'Recebido no mês',
-      value: formatarMoeda(dados.recebidoMes),
+      label: `Recebido no ${sufixo}`,
+      value: formatarMoeda(dados.recebidoPeriodo),
       icon: CheckCircle2,
     },
     {
@@ -66,7 +69,7 @@ export function FinanceiroKpis({ dados, visivel }: FinanceiroKpisProps) {
     },
     {
       id: 'financeiro.inadimplencia',
-      label: 'Inadimplência',
+      label: `Inadimplência do ${sufixo}`,
       value: formatarPercentual(dados.inadimplencia),
       icon: Percent,
     },

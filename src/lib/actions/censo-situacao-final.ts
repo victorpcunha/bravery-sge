@@ -1,5 +1,7 @@
 'use server'
 
+import { exigirSessaoInterna } from '@/lib/sessoes/sessao-interna'
+
 import { getSupabaseAdmin } from '@/lib/auth'
 import { codigoSituacaoFinal, ETAPAS_TURMA_EXIGEM_ETAPA, FUNCAO_GESTOR_REGEX } from '@/data/censo/situacao-final'
 import type { ResultadoExportacaoSituacaoFinal } from './censo-situacao-final-types'
@@ -24,6 +26,7 @@ export async function exportarSituacaoFinal(
   schoolId: string,
   anoLetivoId: string,
 ): Promise<ResultadoExportacaoSituacaoFinal> {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const resultado = await validarSituacaoFinal(schoolId, anoLetivoId)
   if (!resultado.valido) {
     const todosErros = [

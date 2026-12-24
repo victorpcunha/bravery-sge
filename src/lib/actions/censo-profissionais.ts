@@ -1,5 +1,7 @@
 'use server'
 
+import { exigirSessaoInterna } from '@/lib/sessoes/sessao-interna'
+
 import { getSupabaseAdmin } from '@/lib/auth'
 
 const supabase = getSupabaseAdmin()
@@ -18,6 +20,7 @@ export type ResumoProfissionalCenso = {
 }
 
 export async function getProfissionaisCenso(schoolId: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   if (!schoolId) {
     return { resumo: [] as ResumoProfissionalCenso[], profissionais: [] as ProfissionalCenso[] }
   }

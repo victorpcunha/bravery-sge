@@ -10,7 +10,9 @@ import {
 } from '@/components/ui/select'
 import { ClickablePill } from '@/components/ui/clickable-pill'
 import { PageSection } from '@/components/layout/page-section'
+import { FinanceiroEscopos } from '@/components/dashboard/financeiro/financeiro-escopos'
 import { MESES_PT } from '@/lib/faturamento-calculo'
+import type { PeriodoReferencia } from '@/lib/faturamento-periodo'
 import type { FiltroTipoCobranca } from '@/lib/faturamento-tipos'
 
 export type FinanceiroAnoLetivoOpcao = {
@@ -23,8 +25,8 @@ type FinanceiroFiltrosProps = {
   anosLetivos: FinanceiroAnoLetivoOpcao[]
   anoId: string
   onAnoChange: (anoId: string) => void
-  mesReferencia: number
-  onMesChange: (mes: number) => void
+  periodo: PeriodoReferencia
+  onPeriodoChange: (periodo: PeriodoReferencia) => void
   tipo: FiltroTipoCobranca
   onTipoChange: (tipo: FiltroTipoCobranca) => void
   disabled?: boolean
@@ -40,8 +42,8 @@ export function FinanceiroFiltros({
   anosLetivos,
   anoId,
   onAnoChange,
-  mesReferencia,
-  onMesChange,
+  periodo,
+  onPeriodoChange,
   tipo,
   onTipoChange,
   disabled = false,
@@ -72,20 +74,20 @@ export function FinanceiroFiltros({
         </div>
 
         <div className="min-w-0 space-y-1.5">
-          <Label htmlFor="financeiro-mes-referencia" className="text-[14px] font-medium">
-            Mês de Referência
+          <Label htmlFor="financeiro-periodo-referencia" className="text-[14px] font-medium">
+            Período de referência
           </Label>
           <Select
-            value={String(mesReferencia)}
-            onValueChange={(valor) => onMesChange(Number(valor))}
+            value={String(periodo)}
+            onValueChange={(valor) => onPeriodoChange(valor === 'ano' ? 'ano' : Number(valor))}
             disabled={disabled}
           >
             <SelectTrigger
-              id="financeiro-mes-referencia"
-              aria-label="Mês de Referência"
+              id="financeiro-periodo-referencia"
+              aria-label="Período de referência"
               className="w-full"
             >
-              <SelectValue placeholder="Selecione o mês" />
+              <SelectValue placeholder="Selecione o período" />
             </SelectTrigger>
             <SelectContent>
               {MESES_PT.map((mes, indice) => (
@@ -93,6 +95,7 @@ export function FinanceiroFiltros({
                   {mes}
                 </SelectItem>
               ))}
+              <SelectItem value="ano">O ano inteiro</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -119,6 +122,7 @@ export function FinanceiroFiltros({
           </div>
         </div>
       </div>
+      <FinanceiroEscopos />
     </PageSection>
   )
 }

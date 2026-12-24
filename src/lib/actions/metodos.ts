@@ -1,5 +1,7 @@
 'use server'
 
+import { exigirSessaoInterna } from '@/lib/sessoes/sessao-interna'
+
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoria } from '@/lib/auditoria'
 
@@ -106,6 +108,7 @@ export interface MetodoCompleto {
 }
 
 export async function getMetodos(schoolId: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   let query = supabase
     .from('academico_metodos_avaliacao')
     .select('*')
@@ -119,6 +122,7 @@ export async function getMetodos(schoolId: string | null) {
 }
 
 export async function getMetodoCompleto(id: string) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: principal, error: err1 } = await supabase
     .from('academico_metodos_avaliacao')
     .select('*')
@@ -194,6 +198,7 @@ export type SaveMetodoPayload = {
 }
 
 export async function saveMetodo(schoolId: string | null, payload: SaveMetodoPayload, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { id: _, ...principalData } = payload.principal
   const isUpdate = !!payload.principal.id
 
@@ -308,6 +313,7 @@ export async function saveMetodo(schoolId: string | null, payload: SaveMetodoPay
 }
 
 export async function deleteMetodo(id: string, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('academico_metodos_avaliacao')
     .select('*')

@@ -1,5 +1,7 @@
 'use server'
 
+import { exigirSessaoInterna } from '@/lib/sessoes/sessao-interna'
+
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoria } from '@/lib/auditoria'
 import {
@@ -95,6 +97,7 @@ async function schoolIdDoCalendario(calendarioId: string): Promise<string | null
 // ============================================
 
 export async function getAnosLetivos(schoolId: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   let query = supabase
     .from('academico_anos_letivos')
     .select('*')
@@ -109,6 +112,7 @@ export async function getAnosLetivos(schoolId: string | null) {
 }
 
 export async function getAnoLetivo(id: string) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data, error } = await supabase
     .from('academico_anos_letivos')
     .select('*')
@@ -120,6 +124,7 @@ export async function getAnoLetivo(id: string) {
 }
 
 export async function createAnoLetivo(ano: Partial<AnoLetivo>, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data, error } = await supabase
     .from('academico_anos_letivos')
     .insert(ano)
@@ -133,6 +138,7 @@ export async function createAnoLetivo(ano: Partial<AnoLetivo>, pessoaId?: string
 }
 
 export async function updateAnoLetivo(id: string, ano: Partial<AnoLetivo>, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('academico_anos_letivos')
     .select('*')
@@ -153,6 +159,7 @@ export async function updateAnoLetivo(id: string, ano: Partial<AnoLetivo>, pesso
 }
 
 export async function deleteAnoLetivo(id: string, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('academico_anos_letivos')
     .select('*')
@@ -170,6 +177,7 @@ export async function deleteAnoLetivo(id: string, pessoaId?: string | null) {
 }
 
 export async function encerrarAnoLetivo(id: string, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('academico_anos_letivos')
     .select('*')
@@ -194,6 +202,7 @@ export async function encerrarAnoLetivo(id: string, pessoaId?: string | null) {
 // ============================================
 
 export async function getCalendarios(anoLetivoId: string) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data, error } = await supabase
     .from('academico_calendarios')
     .select('*')
@@ -205,6 +214,7 @@ export async function getCalendarios(anoLetivoId: string) {
 }
 
 export async function createCalendario(calendario: Partial<Calendario>, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data, error } = await supabase
     .from('academico_calendarios')
     .insert(calendario)
@@ -311,6 +321,7 @@ async function temFeriadoSemeado(calendarioId: string): Promise<boolean> {
 }
 
 export async function updateCalendario(id: string, calendario: Partial<Calendario>, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('academico_calendarios')
     .select('*')
@@ -343,6 +354,7 @@ export async function updateCalendario(id: string, calendario: Partial<Calendari
 }
 
 export async function deleteCalendario(id: string, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('academico_calendarios')
     .select('*')
@@ -365,6 +377,7 @@ export async function deleteCalendario(id: string, pessoaId?: string | null) {
 // ============================================
 
 export async function getEventos(calendarioId: string) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data, error } = await supabase
     .from('academico_calendario_eventos')
     .select('*')
@@ -376,6 +389,7 @@ export async function getEventos(calendarioId: string) {
 }
 
 export async function createEvento(evento: Partial<EventoCalendario>, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data, error } = await supabase
     .from('academico_calendario_eventos')
     .insert(evento)
@@ -390,6 +404,7 @@ export async function createEvento(evento: Partial<EventoCalendario>, pessoaId?:
 }
 
 export async function updateEvento(id: string, evento: Partial<EventoCalendario>, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('academico_calendario_eventos')
     .select('*')
@@ -411,6 +426,7 @@ export async function updateEvento(id: string, evento: Partial<EventoCalendario>
 }
 
 export async function deleteEvento(id: string, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('academico_calendario_eventos')
     .select('*')

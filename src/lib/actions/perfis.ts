@@ -2,6 +2,8 @@
 
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoria as registrarAuditoriaFramework } from '@/lib/auditoria'
+import { exigirSessaoInterna } from '@/lib/sessoes/sessao-interna'
+import { SessaoError } from '@/lib/sessoes/erros'
 
 const supabase = getSupabaseAdmin()
 
@@ -382,15 +384,22 @@ export async function pessoaUsaVinculoTurma(pessoaId: string): Promise<boolean> 
 }
 
 export async function getPermissoesPorPessoa(pessoaId: string): Promise<PermissoesPorRecurso> {
+  const sessao = await exigirSessaoInterna({ tocarPresenca: false })
+  const atorId = sessao.pessoaId
+  if (!atorId) return {}
+  if (pessoaId && pessoaId !== atorId) {
+    throw new SessaoError('PERMISSAO_NEGADA')
+  }
+
   const { data: pessoa, error: errPessoa } = await supabase
     .from('people')
     .select('school_id')
-    .eq('id', pessoaId)
+    .eq('id', atorId)
     .single()
 
   if (errPessoa || !pessoa) return {}
 
-  const perfilIds = await getPerfilIdsDaPessoa(pessoaId)
+  const perfilIds = await getPerfilIdsDaPessoa(atorId)
   if (perfilIds.length === 0) return {}
 
   const { data: permissoes, error } = await supabase
@@ -433,16 +442,23 @@ export async function validarPermissao(
   recursoCodigo: string,
   acao: 'visualizar' | 'criar' | 'editar' | 'excluir'
 ) {
+  const sessao = await exigirSessaoInterna({ tocarPresenca: false })
+  if (pessoaId && sessao.pessoaId && pessoaId !== sessao.pessoaId) {
+    return false
+  }
+  const atorId = sessao.pessoaId
+  if (!atorId) return false
+
   const { data: pessoa } = await supabase
     .from('people')
     .select('school_id, is_super_admin')
-    .eq('id', pessoaId)
+    .eq('id', atorId)
     .maybeSingle()
 
-  if (!pessoa) return true
+  if (!pessoa) return false
   if (pessoa.is_super_admin) return true
 
-  const perfilIds = await getPerfilIdsDaPessoa(pessoaId)
+  const perfilIds = await getPerfilIdsDaPessoa(atorId)
   if (perfilIds.length === 0) return false
 
   const { data: recurso } = await supabase
@@ -482,18 +498,23 @@ export async function validarPermissaoEstrita(
   recursoCodigo: string,
   acao: 'visualizar' | 'criar' | 'editar' | 'excluir'
 ) {
-  if (!pessoaId) {
-    return
+  const sessao = await exigirSessaoInterna({ tocarPresenca: false })
+  if (pessoaId && sessao.pessoaId && pessoaId !== sessao.pessoaId) {
+    throw new SessaoError('PERMISSAO_NEGADA')
+  }
+  const atorId = sessao.pessoaId
+  if (!atorId) {
+    throw new SessaoError('PERMISSAO_NEGADA')
   }
 
   const { data: pessoa } = await supabase
     .from('people')
     .select('is_super_admin, school_id, perfil_id')
-    .eq('id', pessoaId)
+    .eq('id', atorId)
     .maybeSingle()
 
   if (!pessoa) {
-    return
+    throw new SessaoError('PERMISSAO_NEGADA')
   }
 
   // Superadmin tem acesso irrestrito (equivale ao `pode` do cliente)
@@ -502,7 +523,7 @@ export async function validarPermissaoEstrita(
   }
 
   const [vinculosRes, recursoRes] = await Promise.all([
-    supabase.from('people_perfis').select('perfil_id').eq('person_id', pessoaId),
+    supabase.from('people_perfis').select('perfil_id').eq('person_id', atorId),
     supabase.from('recursos').select('id').eq('codigo', recursoCodigo).single(),
   ])
 
@@ -548,17 +569,26 @@ export async function validarEscolaDaPessoa(
   pessoaId: string | null | undefined,
   schoolId: string
 ) {
-  if (!pessoaId) return
+  const sessao = await exigirSessaoInterna({ tocarPresenca: false })
+  if (pessoaId && sessao.pessoaId && pessoaId !== sessao.pessoaId) {
+    throw new SessaoError('ESCOLA_NAO_PERMITIDA')
+  }
+  const atorId = sessao.pessoaId
+  if (!atorId) {
+    throw new SessaoError('ESCOLA_NAO_PERMITIDA')
+  }
 
   const { data: pessoa } = await supabase
     .from('people')
     .select('school_id, is_super_admin')
-    .eq('id', pessoaId)
+    .eq('id', atorId)
     .maybeSingle()
 
-  if (!pessoa) return
+  if (!pessoa) {
+    throw new SessaoError('ESCOLA_NAO_PERMITIDA')
+  }
   if (pessoa.is_super_admin) return
   if (pessoa.school_id !== schoolId) {
-    throw new Error('Acesso negado: escola não permitida')
+    throw new SessaoError('ESCOLA_NAO_PERMITIDA')
   }
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
@@ -11,8 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
-import { getPortalSupabase } from '@/lib/portal-client'
-import { getSessaoPortal } from '@/lib/actions/portal'
+import { iniciarLoginPortal } from '@/lib/actions/sessao-portal'
 import { usePortal } from '@/components/portal/portal-provider'
 
 const portalLoginSchema = z.object({
@@ -26,10 +25,22 @@ const ERRO_GENERICO = 'Usuário ou senha inválidos'
 
 export default function PortalLoginPage() {
   const router = useRouter()
-  const { escola } = usePortal()
+  const { escola, refresh } = usePortal()
   const base = escola ? `/portal/${escola.slug}` : '/portal'
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [avisoInatividade, setAvisoInatividade] = useState(false)
+
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- lê query string de redirecionamento no cliente
+      setAvisoInatividade(
+        new URLSearchParams(window.location.search).get('motivo') === 'inatividade'
+      )
+    } catch {
+      setAvisoInatividade(false)
+    }
+  }, [])
 
   const form = useForm<PortalLoginValues>({
     resolver: zodResolver(portalLoginSchema),
@@ -40,29 +51,17 @@ export default function PortalLoginPage() {
     setIsSubmitting(true)
     setError(null)
     try {
-      const supabase = getPortalSupabase()
-      const { data: signData, error: authError } = await supabase.auth.signInWithPassword({
+      const resultado = await iniciarLoginPortal({
         email: data.email.trim(),
-        password: data.password,
+        senha: data.password,
+        slug: escola?.slug || null,
       })
-      const user = signData?.user ?? null
-      // Gate do portal (R2/R8): credencial interna ou sem vínculo é recusada
-      // com mensagem genérica, sem revelar o motivo (LGPD).
-      if (authError || !user || user.user_metadata?.portal_only !== true) {
-        await supabase.auth.signOut()
+      if (resultado.status === 'invalido') {
         setError(ERRO_GENERICO)
         setIsSubmitting(false)
         return
       }
-      try {
-        await getSessaoPortal(String(user.user_metadata?.person_id || ''), escola?.schoolId)
-      } catch {
-        await supabase.auth.signOut()
-        setError(ERRO_GENERICO)
-        setIsSubmitting(false)
-        return
-      }
-      await new Promise(resolve => setTimeout(resolve, 400))
+      await refresh()
       router.push(`${base}/aluno`)
     } catch {
       setError('Erro interno ao fazer login')
@@ -117,6 +116,11 @@ export default function PortalLoginPage() {
           <CardContent>
             <Form {...form}>
               <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                {avisoInatividade && !error && (
+                  <div role="status" className="p-3 text-sm text-foreground bg-warning/10 border border-warning/30 rounded-lg">
+                    Sessão encerrada por inatividade
+                  </div>
+                )}
                 {error && (
                   <div role="alert" className="p-3 text-sm text-destructive bg-destructive/5 border border-destructive/20 rounded-lg">
                     {error}

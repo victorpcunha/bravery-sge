@@ -1,16 +1,45 @@
 'use client'
 
-import { createContext, useContext, useEffect, useState } from 'react'
-import { User, Session } from '@supabase/supabase-js'
-import { getSupabaseClient } from '@/lib/auth'
-import { getUserAuthInfo } from '@/lib/actions/schools'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import type { User, Session } from '@supabase/supabase-js'
+import {
+  cancelarSubstituicaoInterna,
+  confirmarSubstituicaoInterna,
+  iniciarLoginInterno,
+  obterContextoSessaoInterna,
+  sairSessaoInterna,
+} from '@/lib/actions/sessao-interna'
+import { salvarMotivoSessao } from '@/lib/sessao-cliente'
+import type { ContextoSessaoInterna } from '@/lib/sessoes/sessao-interna'
+import type { PermissoesPorRecurso } from '@/lib/actions/perfis'
+
+export type ConfirmacaoSessao = {
+  token: string
+  expiraEm: string
+  mensagem: string
+}
+
+export type SessionUiStatus =
+  | 'verificando'
+  | 'ativa'
+  | 'ausente'
+  | 'substituida'
+  | 'expirada'
+  | 'encerrada'
 
 type AuthContextType = {
   user: User | null
   session: Session | null
   loading: boolean
-  signIn: (email: string, password: string) => Promise<{ error: Error | null }>
+  signIn: (
+    identificador: string,
+    password: string
+  ) => Promise<{ error: Error | null; confirmacao?: ConfirmacaoSessao }>
+  confirmarSubstituicao: (token: string) => Promise<{ error: Error | null }>
+  cancelarSubstituicao: (token: string) => Promise<void>
   signOut: () => Promise<void>
+  invalidarSessaoLocal: (status: 'substituida' | 'expirada' | 'encerrada' | 'ausente') => void
+  refreshContext: () => Promise<void>
   schoolId: string | null
   schoolResolved: boolean
   isSuperAdmin: boolean
@@ -18,6 +47,9 @@ type AuthContextType = {
   nomeCompleto: string
   iniciais: string
   pessoaId: string | null
+  permissoes: PermissoesPorRecurso
+  sessionStatus: SessionUiStatus
+  sessionMessage: string | null
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -29,12 +61,32 @@ function getInitials(nome: string): string {
   return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase()
 }
 
-function formatarNome(user: User): string {
-  const emailName = user.email?.split('@')[0] || ''
+function formatarNome(email: string | null | undefined): string {
+  const emailName = email?.split('@')[0] || ''
   return emailName
     .split(/[._-]/)
     .map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase())
     .join(' ')
+}
+
+function userSintetico(contexto: ContextoSessaoInterna): User {
+  const email = contexto.pessoa?.email || contexto.sessao.email || undefined
+  return {
+    id: contexto.sessao.authUserId,
+    email,
+    phone: '',
+    app_metadata: {},
+    user_metadata: {},
+    aud: 'authenticated',
+    created_at: contexto.sessao.iniciadaEm,
+    is_anonymous: false,
+    identities: [],
+  } as unknown as User
+}
+
+function statusDeCodigo(status: string): SessionUiStatus {
+  if (status === 'substituida' || status === 'expirada' || status === 'encerrada') return status
+  return 'ausente'
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -48,145 +100,183 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [nomeCompleto, setNomeCompleto] = useState('')
   const [iniciais, setIniciais] = useState('')
   const [pessoaId, setPessoaId] = useState<string | null>(null)
+  const [permissoes, setPermissoes] = useState<PermissoesPorRecurso>({})
+  const [sessionStatus, setSessionStatus] = useState<SessionUiStatus>('verificando')
+  const [sessionMessage, setSessionMessage] = useState<string | null>(null)
+  const ultimaCargaRef = useRef(0)
+  const emVooRef = useRef<Promise<void> | null>(null)
 
-  useEffect(() => {
-    const supabase = getSupabaseClient()
-
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session)
-      setUser(session?.user ?? null)
-      setLoading(false)
-    }).catch(() => {
-      setLoading(false)
-    })
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      // Evita refetch em cascata ao voltar à guia do navegador: o GoTrue emite
-      // TOKEN_REFRESHED com nova identidade de objeto mesmo sem troca de usuário.
-      // Só propaga o que realmente mudou (mesmo padrão do portal-provider).
-      // SIGNED_OUT / troca de usuário continuam propagando normalmente.
-      setSession((prev) => {
-        if (prev?.access_token === session?.access_token && prev?.user?.id === session?.user?.id) return prev
-        return session
-      })
-      setUser((prev) => {
-        const next = session?.user ?? null
-        if (prev?.id === next?.id && prev?.email === next?.email) return prev
-        return next
-      })
-      setLoading(false)
-    })
-
-    return () => subscription.unsubscribe()
-  }, [])
-
-  useEffect(() => {
-    if (!user) {
-      setSchoolId(null)
-      setSchoolResolved(false)
-      setIsSuperAdmin(false)
-      setAllSchools([])
-      setPessoaId(null)
-      return
-    }
-
-    let tentativa = 0
-    const carregarInfo = () => {
-      getUserAuthInfo(user.id, user.email || '').then((info) => {
-        setIsSuperAdmin(info.isSuperAdmin)
-        // Estabiliza a referência: array novo a cada resposta refazia os efeitos
-        // das páginas que dependem de `allSchools` (ex.: Turmas) mesmo sem mudança.
-        setAllSchools((prev) => {
-          const next = info.allSchools
-          if (prev.length === next.length && prev.every((s, i) => s.id === next[i]?.id && s.nome_escola === next[i]?.nome_escola)) return prev
-          return next
-        })
-        if (info.isSuperAdmin) {
-          setSchoolId(null)
-        } else if (info.schoolIds.length > 0) {
-          setSchoolId(info.schoolIds[0])
-        }
-        setSchoolResolved(true)
-      }).catch((err) => {
-        // Fetch de server action pode falhar transitoriamente durante HMR/recompile do dev server
-        if (tentativa === 0) {
-          tentativa++
-          setTimeout(carregarInfo, 800)
-        } else {
-          console.error('[AuthProvider] getUserAuthInfo failed:', err)
-          setSchoolResolved(true)
-        }
-      })
-    }
-    carregarInfo()
-
-    ;(async () => {
-      const supabase = getSupabaseClient()
-      try {
-        const email = user.email?.toLowerCase().trim()
-        const { data } = await supabase
-          .from('people')
-          .select('id, nome_completo, is_super_admin')
-          .eq('email', email)
-          .order('is_super_admin', { ascending: false })
-          .limit(1)
-        const pessoa = Array.isArray(data) ? data[0] : (data as unknown as Record<string, unknown>[] | null)?.[0]
-        setPessoaId(pessoa?.id || null)
-        const nome = pessoa?.nome_completo || formatarNome(user)
-        setNomeCompleto(nome)
-        setIniciais(getInitials(nome))
-      } catch {
-        setPessoaId(null)
-        const nome = formatarNome(user)
-        setNomeCompleto(nome)
-        setIniciais(getInitials(nome))
-      }
-    })()
-  }, [user])
-
-  const signIn = async (email: string, password: string) => {
-    const supabase = getSupabaseClient()
-
-    let emailFinal = email
-    if (/^\d{11}$/.test(email.replace(/\D/g, ''))) {
-      const cpf = email.replace(/\D/g, '')
-      const { getPessoaPorCpf } = await import('@/lib/actions/people')
-      const pessoa = await getPessoaPorCpf(cpf)
-      if (pessoa?.email) {
-        emailFinal = pessoa.email
-      }
-    }
-
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: emailFinal,
-      password,
-    })
-
-    if (
-      !error &&
-      data.user?.user_metadata?.portal_only === true &&
-      data.user.user_metadata?.system_access !== true
-    ) {
-      await supabase.auth.signOut()
-      return { error: new Error('Usuário ou senha inválidos') }
-    }
-
-    return { error: error as Error | null }
-  }
-
-  const signOut = async () => {
-    const supabase = getSupabaseClient()
-    await supabase.auth.signOut()
+  const limparEstado = useCallback((status: SessionUiStatus, mensagem: string | null = null) => {
+    setUser(null)
+    setSession(null)
     setSchoolId(null)
-    setSchoolResolved(false)
+    setSchoolResolved(true)
     setIsSuperAdmin(false)
     setAllSchools([])
     setNomeCompleto('')
     setIniciais('')
-  }
+    setPessoaId(null)
+    setPermissoes({})
+    setSessionStatus(status)
+    setSessionMessage(mensagem)
+    setLoading(false)
+  }, [])
+
+  const aplicarContexto = useCallback((contexto: ContextoSessaoInterna) => {
+    const u = userSintetico(contexto)
+    const nome = contexto.pessoa?.nomeCompleto || formatarNome(contexto.sessao.email)
+    setUser(u)
+    setSession(null)
+    setIsSuperAdmin(contexto.isSuperAdmin)
+    setAllSchools(contexto.escolas)
+    if (contexto.isSuperAdmin) {
+      setSchoolId(null)
+    } else {
+      setSchoolId(contexto.escolaPadraoId || contexto.schoolIds[0] || null)
+    }
+    setSchoolResolved(true)
+    setNomeCompleto(nome)
+    setIniciais(getInitials(nome))
+    setPessoaId(contexto.pessoa?.id || null)
+    setPermissoes(contexto.permissoes || {})
+    setSessionStatus('ativa')
+    setSessionMessage(null)
+    setLoading(false)
+    ultimaCargaRef.current = Date.now()
+  }, [])
+
+  const carregarContexto = useCallback(
+    async (forcar = false) => {
+      if (!forcar && emVooRef.current) return emVooRef.current
+      const promessa = (async () => {
+        const resultado = await obterContextoSessaoInterna()
+        if (resultado.autenticado) {
+          aplicarContexto(resultado.contexto)
+        } else {
+          const status = statusDeCodigo(resultado.status)
+          if (status === 'substituida' || status === 'expirada' || status === 'encerrada') {
+            salvarMotivoSessao(status)
+          }
+          limparEstado(status)
+        }
+      })().catch(() => {
+        limparEstado('ausente')
+      })
+      emVooRef.current = promessa
+      try {
+        await promessa
+      } finally {
+        emVooRef.current = null
+      }
+    },
+    [aplicarContexto, limparEstado]
+  )
+
+  useEffect(() => {
+    void carregarContexto(true)
+  }, [carregarContexto])
+
+  // Revalida o contexto (permissões/escolas) ao voltar o foco, com janela mínima.
+  useEffect(() => {
+    const aoVoltar = () => {
+      if (document.visibilityState !== 'visible') return
+      if (!user) return
+      if (Date.now() - ultimaCargaRef.current < 30_000) return
+      void carregarContexto(true)
+    }
+    document.addEventListener('visibilitychange', aoVoltar)
+    window.addEventListener('focus', aoVoltar)
+    return () => {
+      document.removeEventListener('visibilitychange', aoVoltar)
+      window.removeEventListener('focus', aoVoltar)
+    }
+  }, [carregarContexto, user])
+
+  const signIn = useCallback(
+    async (identificador: string, password: string) => {
+      setSessionMessage(null)
+      const resultado = await iniciarLoginInterno({ identificador, senha: password })
+      if (resultado.status === 'invalido') {
+        return { error: new Error(resultado.mensagem) }
+      }
+      if (resultado.status === 'confirmar_substituicao') {
+        return {
+          error: null,
+          confirmacao: {
+            token: resultado.confirmacaoToken,
+            expiraEm: resultado.expiraEm,
+            mensagem: resultado.mensagem,
+          },
+        }
+      }
+      aplicarContexto(resultado.contexto)
+      return { error: null }
+    },
+    [aplicarContexto]
+  )
+
+  const confirmarSubstituicao = useCallback(
+    async (token: string) => {
+      const resultado = await confirmarSubstituicaoInterna({ confirmacaoToken: token })
+      if (resultado.status !== 'autenticado') {
+        return { error: new Error('Não foi possível confirmar a troca de sessão') }
+      }
+      aplicarContexto(resultado.contexto)
+      return { error: null }
+    },
+    [aplicarContexto]
+  )
+
+  const cancelarSubstituicao = useCallback(async (token: string) => {
+    await cancelarSubstituicaoInterna({ confirmacaoToken: token })
+  }, [])
+
+  const signOut = useCallback(async () => {
+    try {
+      await sairSessaoInterna()
+    } finally {
+      limparEstado('ausente')
+    }
+  }, [limparEstado])
+
+  const invalidarSessaoLocal = useCallback(
+    (status: 'substituida' | 'expirada' | 'encerrada' | 'ausente') => {
+      if (status === 'substituida' || status === 'expirada' || status === 'encerrada') {
+        salvarMotivoSessao(status)
+      }
+      limparEstado(status, status === 'substituida' ? 'Sessão encerrada em outro acesso' : null)
+    },
+    [limparEstado]
+  )
+
+  const refreshContext = useCallback(async () => {
+    await carregarContexto(true)
+  }, [carregarContexto])
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, signIn, signOut, schoolId, schoolResolved, isSuperAdmin, allSchools, nomeCompleto, iniciais, pessoaId }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        session,
+        loading,
+        signIn,
+        confirmarSubstituicao,
+        cancelarSubstituicao,
+        signOut,
+        invalidarSessaoLocal,
+        refreshContext,
+        schoolId,
+        schoolResolved,
+        isSuperAdmin,
+        allSchools,
+        nomeCompleto,
+        iniciais,
+        pessoaId,
+        permissoes,
+        sessionStatus,
+        sessionMessage,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   )

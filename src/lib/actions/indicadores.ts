@@ -1,5 +1,7 @@
 'use server'
 
+import { exigirSessaoInterna } from '@/lib/sessoes/sessao-interna'
+
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoria } from '@/lib/auditoria'
 
@@ -75,6 +77,7 @@ export type FiltrosIndicadores = {
 // ------- Listagem com filtros -------
 
 export async function getIndicadores(schoolId: string | null, filtros: FiltrosIndicadores) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   let query = supabase
     .from('indicadores_avaliacao')
     .select('*, disciplina:disciplina_id(nome), bncc_objetivo:objetivo_bncc_id(codigo_bncc, descricao)')
@@ -120,6 +123,7 @@ export async function getIndicadores(schoolId: string | null, filtros: FiltrosIn
 }
 
 export async function getIndicador(id: string, schoolId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   let query = supabase
     .from('indicadores_avaliacao')
     .select('*, disciplina:disciplina_id(nome), bncc_objetivo:objetivo_bncc_id(codigo_bncc, descricao)')
@@ -148,6 +152,7 @@ export async function createIndicador(data: {
   origem?: string
   objetivo_bncc_id?: string | null
 }, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: indicador, error } = await supabase
     .from('indicadores_avaliacao')
     .insert({
@@ -176,6 +181,7 @@ export async function updateIndicador(id: string, data: {
   descricao?: string
   periodos_ids?: string[]
 }, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('indicadores_avaliacao')
     .select('*')
@@ -199,6 +205,7 @@ export async function updateIndicador(id: string, data: {
 }
 
 export async function deleteIndicador(id: string, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: ind, error: errCheck } = await supabase
     .from('indicadores_avaliacao')
     .select('*')
@@ -221,6 +228,7 @@ export async function deleteIndicador(id: string, pessoaId?: string | null) {
 // ------- CRUD Níveis do Indicador -------
 
 export async function getIndicadorNiveis(indicadorId: string) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data, error } = await supabase
     .from('indicadores_niveis')
     .select('*')
@@ -239,6 +247,7 @@ export async function salvarNiveisIndicador(
   },
   pessoaId?: string | null
 ) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   // Buscar levels atuais
   const { data: atuais } = await supabase
     .from('indicadores_niveis')
@@ -331,6 +340,7 @@ export async function salvarNiveisIndicador(
 }
 
 export async function deleteIndicadorNivel(id: string, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('indicadores_niveis')
     .select('*')
@@ -366,6 +376,7 @@ export async function importarIndicadoresDaMatriz(
   etapaEnsinoId: string,
   pessoaId?: string | null
 ) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   let countQuery = supabase
     .from('indicadores_avaliacao')
     .select('id', { count: 'exact', head: true })
@@ -497,6 +508,7 @@ export async function importarIndicadoresDaMatriz(
 // ------- Queries auxiliares -------
 
 export async function getCamposExperiencia() {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data, error } = await supabase
     .from('bncc_objetivos')
     .select('campo_experiencia')
@@ -510,6 +522,7 @@ export async function getCamposExperiencia() {
 
 
 export async function getPeriodosMatriz(schoolId: string | null, anoLetivoId: string, etapaEnsinoId: string) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   let query = supabase
     .from('academico_matrizes_curriculares')
     .select('id')
@@ -535,6 +548,7 @@ export async function getPeriodosMatriz(schoolId: string | null, anoLetivoId: st
 }
 
 export async function getOpcoesRegistro(schoolId: string | null, anoLetivoId: string, etapaEnsinoId: string) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   let query = supabase
     .from('academico_matrizes_curriculares')
     .select('metodo_avaliacao_id')
@@ -560,6 +574,7 @@ export async function getOpcoesRegistro(schoolId: string | null, anoLetivoId: st
 }
 
 export async function getDisciplinasMatriz(schoolId: string | null, anoLetivoId: string, etapaEnsinoId: string) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   let query = supabase
     .from('academico_matrizes_curriculares')
     .select('id')

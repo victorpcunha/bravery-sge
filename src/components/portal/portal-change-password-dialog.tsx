@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { getPortalSupabase } from '@/lib/portal-client'
+import { alterarSenhaPortal } from '@/lib/actions/sessao-portal'
 import { toast } from 'sonner'
 import { Lock, Eye, EyeOff } from 'lucide-react'
 
@@ -51,14 +51,13 @@ export function PortalChangePasswordDialog({ open, onOpenChange }: Props) {
 
     setSaving(true)
     try {
-      const supabase = getPortalSupabase()
-      const { error: updateError } = await supabase.auth.updateUser({ password: newPassword })
+      const resultado = await alterarSenhaPortal({ novaSenha: newPassword })
 
-      if (updateError) {
-        if (updateError.message?.toLowerCase().includes('same password')) {
+      if (!resultado.ok) {
+        if (resultado.mensagem?.toLowerCase().includes('same password')) {
           setError('A nova senha deve ser diferente da senha atual')
         } else {
-          setError(updateError.message)
+          setError(resultado.mensagem)
         }
         setSaving(false)
         return

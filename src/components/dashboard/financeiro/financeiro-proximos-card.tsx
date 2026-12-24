@@ -27,7 +27,12 @@ export function FinanceiroProximosCard({ itens, tooltip, onVerTodas, className }
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex min-w-0 items-start gap-1">
-            <CardTitle>Próximos vencimentos</CardTitle>
+            <div>
+              <CardTitle>Próximos vencimentos</CardTitle>
+              <p className="mt-1 text-[13px] text-muted-foreground">
+                Hoje e próximos 6 dias; não muda com o período de referência.
+              </p>
+            </div>
             <ChartInfoTooltip text={tooltip} />
           </div>
           {itens.length > 0 && onVerTodas && (

@@ -1,11 +1,14 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
-import { School, Lock, Mail, User, Loader2 } from 'lucide-react'
+import { School, Lock, User, Loader2 } from 'lucide-react'
+import { consumirMotivoSessao } from '@/lib/sessao-cliente'
+import { SessaoSubstituidaDialog } from '@/components/sessoes/sessao-substituida-dialog'
+import { SessaoEncerradaAviso } from '@/components/sessoes/sessao-encerrada'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -22,9 +25,21 @@ type LoginFormValues = z.infer<typeof loginSchema>
 
 export default function LoginPage() {
   const router = useRouter()
-  const { signIn } = useAuth()
+  const { signIn, confirmarSubstituicao, cancelarSubstituicao } = useAuth()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [motivoSessao, setMotivoSessao] = useState<string | null>(null)
+  const [confirmacao, setConfirmacao] = useState<{
+    token: string
+    expiraEm: string
+    mensagem: string
+  } | null>(null)
+  const [confirmando, setConfirmando] = useState(false)
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- lê motivo salvo na troca de sessão no cliente
+    setMotivoSessao(consumirMotivoSessao())
+  }, [])
 
   const form = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -35,12 +50,15 @@ export default function LoginPage() {
   })
 
   async function onSubmit(data: LoginFormValues) {
-    console.log('Tentando login com:', data.email)
     setIsSubmitting(true)
     setError(null)
+    setMotivoSessao(null)
 
     try {
-      const { error: authError } = await signIn(data.email, data.password)
+      const { error: authError, confirmacao: confirmacaoResultado } = await signIn(
+        data.email,
+        data.password
+      )
 
       if (authError) {
         setError('Usuário ou senha inválidos')
@@ -48,16 +66,47 @@ export default function LoginPage() {
         return
       }
 
-      // Aguardar um momento para a sessão ser estabelecida
-      await new Promise(resolve => setTimeout(resolve, 500))
-      
-      console.log('Redirecionando para dashboard...')
+      if (confirmacaoResultado) {
+        setConfirmacao(confirmacaoResultado)
+        setIsSubmitting(false)
+        return
+      }
+
       router.push('/')
-    } catch (err) {
-      console.error('Erro durante login:', err)
+    } catch {
       setError('Erro interno ao fazer login')
       setIsSubmitting(false)
     }
+  }
+
+  async function handleConfirmarSubstituicao() {
+    if (!confirmacao) return
+    setConfirmando(true)
+    const { error: authError } = await confirmarSubstituicao(confirmacao.token)
+    if (authError) {
+      setError(authError.message)
+      setConfirmacao(null)
+      setConfirmando(false)
+      return
+    }
+    try {
+      const canal = new BroadcastChannel('sge-sessao')
+      canal.postMessage({ tipo: 'substituida' })
+      canal.close()
+    } catch {
+      /* noop */
+    }
+    setConfirmacao(null)
+    setConfirmando(false)
+    router.push('/')
+  }
+
+  async function handleCancelarSubstituicao() {
+    if (!confirmacao) return
+    setConfirmando(true)
+    await cancelarSubstituicao(confirmacao.token)
+    setConfirmacao(null)
+    setConfirmando(false)
   }
 
   return (
@@ -84,6 +133,7 @@ export default function LoginPage() {
           <CardContent>
             <Form {...form}>
               <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                <SessaoEncerradaAviso motivo={motivoSessao} />
                 {error && (
                   <div className="p-3 text-sm text-destructive bg-destructive/5 border border-destructive/20 rounded-lg">
                     {error}
@@ -156,6 +206,15 @@ export default function LoginPage() {
           Acesso restrito a usuários autorizados
         </p>
       </div>
+
+      <SessaoSubstituidaDialog
+        open={Boolean(confirmacao)}
+        mensagem={confirmacao?.mensagem || ''}
+        expiraEm={confirmacao?.expiraEm || new Date().toISOString()}
+        processando={confirmando}
+        onConfirmar={handleConfirmarSubstituicao}
+        onCancelar={handleCancelarSubstituicao}
+      />
     </div>
   )
 }

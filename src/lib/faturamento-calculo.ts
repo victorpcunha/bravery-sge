@@ -1,5 +1,5 @@
-// Helpers puros do domínio financeiro (spec 043).
-// Módulo neutro: sem 'use server' — apenas funções síncronas testáveis.
+﻿// Helpers puros do domÃ­nio financeiro (spec 043).
+// MÃ³dulo neutro: sem 'use server' â€” apenas funÃ§Ãµes sÃ­ncronas testÃ¡veis.
 
 import type {
   Configuracao,
@@ -17,6 +17,7 @@ import type {
   SituacaoMensalidadeDerivada,
   TipoCobranca,
 } from './faturamento-tipos'
+import type { PeriodoReferencia } from './faturamento-periodo'
 import { classificarTurma } from './matriculas-regras'
 
 export function ultimoDiaDoMes(ano: number, mes: number): number {
@@ -56,7 +57,7 @@ export function hojeISO(): string {
   return `${ano}-${mes}-${dia}`
 }
 
-/** Último dia do mês de referência em ISO (YYYY-MM-DD). */
+/** Ãšltimo dia do mÃªs de referÃªncia em ISO (YYYY-MM-DD). */
 export function ultimoDiaDoMesISO(referencia: string = hojeISO()): string {
   const data = textoDataISO(referencia)
   const [ano, mes] = data.split('-').map(Number)
@@ -72,17 +73,17 @@ function diaDaSemanaISO(dataISO: string): number {
 
 function proximoDiaUtilISO(dataISO: string): string {
   const diaSemana = diaDaSemanaISO(dataISO)
-  if (diaSemana === 6) return somarDiasISO(dataISO, 2) // sábado -> segunda
+  if (diaSemana === 6) return somarDiasISO(dataISO, 2) // sÃ¡bado -> segunda
   if (diaSemana === 0) return somarDiasISO(dataISO, 1) // domingo -> segunda
   return dataISO
 }
 
 /**
- * Primeira parcela com carência de 5 dias corridos a partir da matrícula:
- * vence na data mais tardia entre o vencimento normal do mês e
- * (data da matrícula + 5 dias), ajustada para o próximo dia útil se cair em
- * sábado ou domingo. Se a carência cair no mês seguinte, a data é mantida
- * (ex.: matrícula 28/12 -> vencimento em janeiro). Demais parcelas seguem o
+ * Primeira parcela com carÃªncia de 5 dias corridos a partir da matrÃ­cula:
+ * vence na data mais tardia entre o vencimento normal do mÃªs e
+ * (data da matrÃ­cula + 5 dias), ajustada para o prÃ³ximo dia Ãºtil se cair em
+ * sÃ¡bado ou domingo. Se a carÃªncia cair no mÃªs seguinte, a data Ã© mantida
+ * (ex.: matrÃ­cula 28/12 -> vencimento em janeiro). Demais parcelas seguem o
  * dia de vencimento configurado.
  */
 export function ajustarVencimentoPrimeiraParcela(
@@ -97,12 +98,12 @@ export function ajustarVencimentoPrimeiraParcela(
   return proximoDiaUtilISO(alvo)
 }
 
-/** Antecedência (dias corridos) para enviar automaticamente a fatura antes do vencimento (spec 057). */
+/** AntecedÃªncia (dias corridos) para enviar automaticamente a fatura antes do vencimento (spec 057). */
 export const DIAS_ANTECEDENCIA_ENVIO = 15
 
 /**
  * Data (ISO) a partir da qual a fatura pode ser enviada automaticamente:
- * vencimento − 15 dias corridos.
+ * vencimento âˆ’ 15 dias corridos.
  */
 export function dataDisponibilidadeEnvio(vencimento: string): string {
   const data = textoDataISO(vencimento)
@@ -111,7 +112,7 @@ export function dataDisponibilidadeEnvio(vencimento: string): string {
 }
 
 /**
- * Elegibilidade automática de emissão (spec 057): a partir de 15 dias antes do vencimento
+ * Elegibilidade automÃ¡tica de emissÃ£o (spec 057): a partir de 15 dias antes do vencimento
  * (inclui vencidas). Mensalidades futuras fora da janela ficam "Programada".
  */
 export function estaNaJanelaAutomatica(
@@ -124,7 +125,7 @@ export function estaNaJanelaAutomatica(
   return ref >= dataDisponibilidadeEnvio(data)
 }
 
-/** Mensalidade pendente ainda fora da janela de envio (hoje < vencimento − 15 dias). */
+/** Mensalidade pendente ainda fora da janela de envio (hoje < vencimento âˆ’ 15 dias). */
 export function estaProgramada(
   vencimento: string,
   hoje: string = hojeISO()
@@ -135,7 +136,7 @@ export function estaProgramada(
   return ref < dataDisponibilidadeEnvio(data)
 }
 
-/** Primeiro dia do mês de referência em ISO (YYYY-MM-DD). */
+/** Primeiro dia do mÃªs de referÃªncia em ISO (YYYY-MM-DD). */
 export function primeiroDiaDoMesISO(referencia: string = hojeISO()): string {
   const data = textoDataISO(referencia)
   const [ano, mes] = data.split('-')
@@ -211,7 +212,7 @@ export function formatarCompetencia(competencia: string): string {
 }
 
 export const MESES_PT = [
-  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+  'Janeiro', 'Fevereiro', 'MarÃ§o', 'Abril', 'Maio', 'Junho',
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
 ]
 
@@ -229,7 +230,7 @@ export function centavosDeValor(valor: number): string {
 }
 
 // ---------------------------------------------------------------------------
-// Helpers da aba Financeiro do Dashboard (spec 054) e classificação de cobrança
+// Helpers da aba Financeiro do Dashboard (spec 054) e classificaÃ§Ã£o de cobranÃ§a
 // ---------------------------------------------------------------------------
 
 export type {
@@ -370,23 +371,28 @@ export function filtrarParcelasCobrancas(
 type ResumoFinanceiroOpcoes = {
   hoje: string
   ano: number
-  mesReferencia: number
+  periodo: PeriodoReferencia
   tipo: FiltroTipoCobranca
 }
 
 type SomaLinha = {
-  previstoMes: number
-  recebidoMes: number
+  previstoPeriodo: number
+  recebidoPeriodo: number
   vencido: number
+}
+
+function dentroDoPeriodo(ano: number, mes: number, anoRef: number, periodo: PeriodoReferencia): boolean {
+  if (ano !== anoRef) return false
+  return periodo === 'ano' ? mes >= 1 && mes <= 12 : mes === periodo
 }
 
 function somarLinha(
   parcelas: ParcelaFinanceira[],
-  opcoes: { hoje: string; ano: number; mesReferencia: number }
+  opcoes: { hoje: string; ano: number; periodo: PeriodoReferencia }
 ): SomaLinha {
-  const { hoje, ano, mesReferencia } = opcoes
-  let previstoMes = 0
-  let recebidoMes = 0
+  const { hoje, ano, periodo } = opcoes
+  let previstoPeriodo = 0
+  let recebidoPeriodo = 0
   let vencido = 0
 
   for (const parcela of parcelas) {
@@ -396,28 +402,28 @@ function somarLinha(
     const pagoEm = parcela.pago_em ? textoDataISO(parcela.pago_em) : null
 
     const venc = partesDataISO(vencimento)
-    const venceNoMesRef = venc.ano === ano && venc.mes === mesReferencia
+    const venceNoPeriodo = dentroDoPeriodo(venc.ano, venc.mes, ano, periodo)
 
     if (
       (parcela.situacao === 'pendente' || parcela.situacao === 'pago') &&
-      venceNoMesRef
+      venceNoPeriodo
     ) {
-      previstoMes += valor
+      previstoPeriodo += valor
     }
 
     if (parcela.situacao === 'pago' && pagoEm) {
       const pag = partesDataISO(pagoEm)
-      if (pag.ano === ano && pag.mes === mesReferencia) recebidoMes += valor
+      if (dentroDoPeriodo(pag.ano, pag.mes, ano, periodo)) recebidoPeriodo += valor
     }
 
-    if (parcela.situacao === 'pendente' && vencimento < hoje) {
+    if (parcela.situacao === 'pendente' && vencimento < hoje && venceNoPeriodo) {
       vencido += valor
     }
   }
 
   return {
-    previstoMes: arredondarValor(previstoMes),
-    recebidoMes: arredondarValor(recebidoMes),
+    previstoPeriodo: arredondarValor(previstoPeriodo),
+    recebidoPeriodo: arredondarValor(recebidoPeriodo),
     vencido: arredondarValor(vencido),
   }
 }
@@ -432,17 +438,17 @@ export function calcularResumoFinanceiro(
   vencidas: DashboardFinanceiroVencidaItem[]
   proximosVencimentos: DashboardFinanceiroProximoItem[]
 } {
-  const { hoje, ano, mesReferencia, tipo } = opcoes
+  const { hoje, ano, periodo, tipo } = opcoes
   const ativas = parcelas.filter(
     (parcela) => parcela.situacao !== 'cancelado' && parcela.situacao !== 'isento'
   )
   const filtradas = tipo === 'todas' ? ativas : ativas.filter((p) => p.tipo_cobranca === tipo)
 
-  let previstoMes = 0
-  let recebidoMes = 0
+  let previstoPeriodo = 0
+  let recebidoPeriodo = 0
   let emAberto = 0
   let vencido = 0
-  let vencidoMes = 0
+  let vencidoPeriodo = 0
 
   const previstosPorMes = Array<number>(12).fill(0)
   const recebidosPorMes = Array<number>(12).fill(0)
@@ -453,10 +459,10 @@ export function calcularResumoFinanceiro(
     const pagoEm = parcela.pago_em ? textoDataISO(parcela.pago_em) : null
     const venc = partesDataISO(vencimento)
     const venceNoAno = venc.ano === ano && venc.mes >= 1 && venc.mes <= 12
-    const venceNoMesRef = venceNoAno && venc.mes === mesReferencia
+    const venceNoPeriodo = dentroDoPeriodo(venc.ano, venc.mes, ano, periodo)
 
     if (parcela.situacao === 'pendente' || parcela.situacao === 'pago') {
-      if (venceNoMesRef) previstoMes += valor
+      if (venceNoPeriodo) previstoPeriodo += valor
       if (venceNoAno) previstosPorMes[venc.mes - 1] += valor
     }
 
@@ -464,24 +470,27 @@ export function calcularResumoFinanceiro(
       const pag = partesDataISO(pagoEm)
       if (pag.ano === ano && pag.mes >= 1 && pag.mes <= 12) {
         recebidosPorMes[pag.mes - 1] += valor
-        if (pag.mes === mesReferencia) recebidoMes += valor
+        if (dentroDoPeriodo(pag.ano, pag.mes, ano, periodo)) recebidoPeriodo += valor
       }
     }
 
     if (parcela.situacao === 'pendente') {
       if (vencimento < hoje) {
         vencido += valor
-        if (venceNoMesRef) vencidoMes += valor
-      } else {
+        if (venceNoPeriodo) vencidoPeriodo += valor
+      } else if (venceNoPeriodo) {
         emAberto += valor
       }
     }
   }
 
-  const previstoMesFinal = arredondarValor(previstoMes)
+  const previstoPeriodoFinal = arredondarValor(previstoPeriodo)
   const inadimplencia =
-    previstoMesFinal > 0
-      ? Math.min(100, Math.max(0, Math.round((vencidoMes / previstoMesFinal) * 1000) / 10))
+    previstoPeriodoFinal > 0
+      ? Math.min(
+          100,
+          Math.max(0, Math.round((vencidoPeriodo / previstoPeriodoFinal) * 1000) / 10)
+        )
       : null
 
   const serieMensal: DashboardFinanceiroSerieItem[] = previstosPorMes.map((prev, i) => {
@@ -501,13 +510,13 @@ export function calcularResumoFinanceiro(
   const linhaPorTipo = (t: TipoCobranca): DashboardFinanceiroVisaoLinha => {
     const soma = somarLinha(
       ativas.filter((p) => p.tipo_cobranca === t),
-      { hoje, ano, mesReferencia }
+      { hoje, ano, periodo }
     )
     return {
       tipo: t,
       label: rotuloTipoCobranca(t),
-      previstoMes: soma.previstoMes,
-      recebidoMes: soma.recebidoMes,
+      previstoPeriodo: soma.previstoPeriodo,
+      recebidoPeriodo: soma.recebidoPeriodo,
       vencido: soma.vencido,
     }
   }
@@ -516,11 +525,11 @@ export function calcularResumoFinanceiro(
   const visaoGlobal: DashboardFinanceiroVisaoGlobal = {
     linhas: linhasVisao,
     total: {
-      previstoMes: arredondarValor(
-        linhasVisao.reduce((soma, linha) => soma + linha.previstoMes, 0)
+      previstoPeriodo: arredondarValor(
+        linhasVisao.reduce((soma, linha) => soma + linha.previstoPeriodo, 0)
       ),
-      recebidoMes: arredondarValor(
-        linhasVisao.reduce((soma, linha) => soma + linha.recebidoMes, 0)
+      recebidoPeriodo: arredondarValor(
+        linhasVisao.reduce((soma, linha) => soma + linha.recebidoPeriodo, 0)
       ),
       vencido: arredondarValor(
         linhasVisao.reduce((soma, linha) => soma + linha.vencido, 0)
@@ -543,7 +552,7 @@ export function calcularResumoFinanceiro(
       const venc = textoDataISO(parcela.vencimento)
       if (venc >= hoje) return false
       const partes = partesDataISO(venc)
-      return partes.ano === ano && partes.mes === mesReferencia
+      return dentroDoPeriodo(partes.ano, partes.mes, ano, periodo)
     })
     .sort(ordenarPorVencimento)
     .slice(0, 5)
@@ -578,8 +587,8 @@ export function calcularResumoFinanceiro(
 
   return {
     kpis: {
-      previstoMes: previstoMesFinal,
-      recebidoMes: arredondarValor(recebidoMes),
+      previstoPeriodo: previstoPeriodoFinal,
+      recebidoPeriodo: arredondarValor(recebidoPeriodo),
       emAberto: arredondarValor(emAberto),
       vencido: arredondarValor(vencido),
       inadimplencia,

@@ -15,6 +15,7 @@ import { LogOut, Lock, Repeat, UserCheck } from 'lucide-react'
 import { usePortal } from '@/components/portal/portal-provider'
 import { PortalChangePasswordDialog } from '@/components/portal/portal-change-password-dialog'
 import { TrocarAlunoModal } from '@/components/portal/trocar-aluno-modal'
+import { SessaoPortalTimer } from '@/components/portal/sessao-portal-timer'
 
 function iniciais(nome: string) {
   return nome
@@ -71,6 +72,7 @@ export function PortalTopbar() {
                   <p className="text-[14px] font-medium text-foreground leading-tight truncate max-w-[160px]">
                     {nome}
                   </p>
+                  <SessaoPortalTimer />
                 </div>
               </button>
             </DropdownMenuTrigger>

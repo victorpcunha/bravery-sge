@@ -1,5 +1,7 @@
 'use server'
 
+import { exigirSessaoInterna } from '@/lib/sessoes/sessao-interna'
+
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoria } from '@/lib/auditoria'
 
@@ -39,6 +41,7 @@ export async function listarCompromissos(
   ano: number,
   filtro: 'hoje' | 'semana' | 'mes'
 ): Promise<Record<string, Compromisso[]>> {
+  await exigirSessaoInterna({ tocarPresenca: false })
   if (!pessoaId || !schoolId) return {}
 
   const { data, error } = await supabase
@@ -89,6 +92,7 @@ export async function criarCompromisso(
   pessoaId: string,
   input: CompromissoInput
 ) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   if (!schoolId || !pessoaId) {
     return { error: 'Usuário não autenticado' }
   }
@@ -144,6 +148,7 @@ export async function criarCompromisso(
 }
 
 export async function excluirCompromisso(id: string, pessoaId: string) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   if (!id || !pessoaId) {
     return { error: 'Parâmetros inválidos' }
   }

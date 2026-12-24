@@ -1,7 +1,9 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { useTabSearchParams } from '@/lib/tab-params'
+import type { DashboardAba } from '@/lib/actions/dashboard'
 import {
   AlertTriangle,
   BookOpen,
@@ -294,6 +296,14 @@ export default function DashboardPage() {
     pessoaId: pessoaPermissaoId,
   } = usePermissoes(schoolId)
 
+  const searchParams = useTabSearchParams()
+  const abaUrl = searchParams.get('tab')
+  const abaInicial: DashboardAba =
+    abaUrl === 'academico' || abaUrl === 'alertas' || abaUrl === 'financeiro' || abaUrl === 'visao-geral'
+      ? abaUrl
+      : 'visao-geral'
+  const [activeTab, setActiveTab] = useState<DashboardAba>(abaInicial)
+  const cacheDashboardRef = useRef<Map<string, DashboardData>>(new Map())
   const [data, setData] = useState<DashboardData | null>(null)
   const [preferenciasState, setPreferenciasState] = useState<{
     pessoaId: string | null
@@ -319,13 +329,22 @@ export default function DashboardPage() {
     if (!permissoesLoaded) return
 
     let cancelled = false
+    const chave = `${effectiveSchoolId}|${pessoaParaDados || ''}|${activeTab}`
+    const cache = cacheDashboardRef.current.get(chave)
+    if (cache) {
+      setData(cache)
+      setError(null)
+      return
+    }
 
-    getDashboardData(effectiveSchoolId, pessoaParaDados)
+    setError(null)
+    if (activeTab !== 'financeiro') setData(null)
+
+    getDashboardData(effectiveSchoolId, pessoaParaDados, activeTab)
       .then((resultado) => {
-        if (!cancelled) {
-          setData(resultado)
-          setError(null)
-        }
+        if (cancelled) return
+        cacheDashboardRef.current.set(chave, resultado)
+        setData(resultado)
       })
       .catch((err) => {
         if (!cancelled) {
@@ -338,7 +357,7 @@ export default function DashboardPage() {
     return () => {
       cancelled = true
     }
-  }, [user, effectiveSchoolId, pessoaParaDados, permissoesLoaded])
+  }, [user, effectiveSchoolId, pessoaParaDados, permissoesLoaded, activeTab])
 
   useEffect(() => {
     if (!pessoaParaDados) return
@@ -483,12 +502,20 @@ export default function DashboardPage() {
           allSchools={allSchools}
           onSelectSchool={(valor) => {
             setError(null)
+            cacheDashboardRef.current.clear()
             setData(null)
             setSelectedSchoolId(valor)
           }}
         />
 
-        <DashboardTabs tabs={tabs}>
+        <DashboardTabs
+          tabs={tabs}
+          onValueChange={(valor) => {
+            if (valor === 'academico' || valor === 'alertas' || valor === 'financeiro' || valor === 'visao-geral') {
+              setActiveTab(valor)
+            }
+          }}
+        >
           {abasVisiveis.map((tab) => {
             if (tab.id === 'visao-geral') {
               return (

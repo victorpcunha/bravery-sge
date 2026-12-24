@@ -11,20 +11,28 @@ import {
 } from '@/components/ui/table'
 import { ChartInfoTooltip } from '@/components/dashboard/chart-helpers'
 import { formatarMoeda } from '@/lib/faturamento-calculo'
+import { rotuloKpiPeriodo, type PeriodoReferencia } from '@/lib/faturamento-periodo'
 import type { DashboardFinanceiroVisaoGlobal } from '@/lib/faturamento-tipos'
 
 type Props = {
   data: DashboardFinanceiroVisaoGlobal
+  periodo?: PeriodoReferencia
   tooltip?: string
   className?: string
 }
 
-export function FinanceiroVisaoGlobalCard({ data, tooltip, className }: Props) {
+export function FinanceiroVisaoGlobalCard({ data, periodo = new Date().getMonth() + 1, tooltip, className }: Props) {
+  const sufixo = rotuloKpiPeriodo(periodo)
   return (
     <Card className={className}>
       <CardHeader>
         <div className="flex items-start justify-between gap-2">
-          <CardTitle>Visão global e por tipo</CardTitle>
+          <div className="min-w-0">
+            <CardTitle>Visão global e por tipo</CardTitle>
+            <p className="mt-1 text-[13px] text-muted-foreground">
+              Visão global da escola: não muda com o filtro de Tipo.
+            </p>
+          </div>
           <ChartInfoTooltip text={tooltip} />
         </div>
       </CardHeader>
@@ -35,9 +43,9 @@ export function FinanceiroVisaoGlobalCard({ data, tooltip, className }: Props) {
               <TableHeader>
                 <TableRow>
                   <TableHead className="bg-muted">Tipo</TableHead>
-                  <TableHead className="bg-muted text-right">Previsto no mês</TableHead>
-                  <TableHead className="bg-muted text-right">Recebido no mês</TableHead>
-                  <TableHead className="bg-muted text-right">Vencido</TableHead>
+                  <TableHead className="bg-muted text-right">Previsto no {sufixo}</TableHead>
+                  <TableHead className="bg-muted text-right">Recebido no {sufixo}</TableHead>
+                  <TableHead className="bg-muted text-right">Vencido no {sufixo}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -45,10 +53,10 @@ export function FinanceiroVisaoGlobalCard({ data, tooltip, className }: Props) {
                   <TableRow key={linha.tipo}>
                     <TableCell className="font-medium text-foreground">{linha.label}</TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {formatarMoeda(linha.previstoMes)}
+                      {formatarMoeda(linha.previstoPeriodo)}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {formatarMoeda(linha.recebidoMes)}
+                      {formatarMoeda(linha.recebidoPeriodo)}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {formatarMoeda(linha.vencido)}
@@ -58,10 +66,10 @@ export function FinanceiroVisaoGlobalCard({ data, tooltip, className }: Props) {
                 <TableRow className="border-t-2 border-border bg-muted/60 hover:bg-muted/60">
                   <TableCell className="font-semibold text-foreground">Total</TableCell>
                   <TableCell className="text-right font-semibold tabular-nums text-foreground">
-                    {formatarMoeda(data.total.previstoMes)}
+                    {formatarMoeda(data.total.previstoPeriodo)}
                   </TableCell>
                   <TableCell className="text-right font-semibold tabular-nums text-foreground">
-                    {formatarMoeda(data.total.recebidoMes)}
+                    {formatarMoeda(data.total.recebidoPeriodo)}
                   </TableCell>
                   <TableCell className="text-right font-semibold tabular-nums text-foreground">
                     {formatarMoeda(data.total.vencido)}
@@ -78,19 +86,19 @@ export function FinanceiroVisaoGlobalCard({ data, tooltip, className }: Props) {
               <p className="text-[15px] font-medium text-foreground">{linha.label}</p>
               <dl className="mt-2 grid grid-cols-1 gap-1.5 text-[14px]">
                 <div className="flex items-center justify-between gap-2">
-                  <dt className="text-muted-foreground">Previsto no mês</dt>
+                  <dt className="text-muted-foreground">Previsto no {sufixo}</dt>
                   <dd className="tabular-nums text-foreground">
-                    {formatarMoeda(linha.previstoMes)}
+                    {formatarMoeda(linha.previstoPeriodo)}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <dt className="text-muted-foreground">Recebido no mês</dt>
+                  <dt className="text-muted-foreground">Recebido no {sufixo}</dt>
                   <dd className="tabular-nums text-foreground">
-                    {formatarMoeda(linha.recebidoMes)}
+                    {formatarMoeda(linha.recebidoPeriodo)}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <dt className="text-muted-foreground">Vencido</dt>
+                  <dt className="text-muted-foreground">Vencido no {sufixo}</dt>
                   <dd className="tabular-nums text-foreground">{formatarMoeda(linha.vencido)}</dd>
                 </div>
               </dl>
@@ -100,19 +108,19 @@ export function FinanceiroVisaoGlobalCard({ data, tooltip, className }: Props) {
             <p className="text-[15px] font-semibold text-foreground">Total</p>
             <dl className="mt-2 grid grid-cols-1 gap-1.5 text-[14px]">
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted-foreground">Previsto no mês</dt>
+                <dt className="text-muted-foreground">Previsto no {sufixo}</dt>
                 <dd className="font-semibold tabular-nums text-foreground">
-                  {formatarMoeda(data.total.previstoMes)}
+                  {formatarMoeda(data.total.previstoPeriodo)}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted-foreground">Recebido no mês</dt>
+                <dt className="text-muted-foreground">Recebido no {sufixo}</dt>
                 <dd className="font-semibold tabular-nums text-foreground">
-                  {formatarMoeda(data.total.recebidoMes)}
+                  {formatarMoeda(data.total.recebidoPeriodo)}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted-foreground">Vencido</dt>
+                <dt className="text-muted-foreground">Vencido no {sufixo}</dt>
                 <dd className="font-semibold tabular-nums text-foreground">
                   {formatarMoeda(data.total.vencido)}
                 </dd>

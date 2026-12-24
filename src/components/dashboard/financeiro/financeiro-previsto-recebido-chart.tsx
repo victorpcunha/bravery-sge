@@ -4,6 +4,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  ReferenceArea,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -20,10 +21,12 @@ import {
   useIsMobile,
 } from '@/components/dashboard/chart-helpers'
 import { formatarMoeda } from '@/lib/faturamento-calculo'
+import type { PeriodoReferencia } from '@/lib/faturamento-periodo'
 import type { DashboardFinanceiroSerieItem } from '@/lib/faturamento-tipos'
 
 type Props = {
   data: DashboardFinanceiroSerieItem[]
+  periodo?: PeriodoReferencia
   tooltip?: string
   className?: string
 }
@@ -39,8 +42,10 @@ function formatarEixo(valor: number): string {
   return `R$ ${valor.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}`
 }
 
-export function FinanceiroPrevistoRecebidoChart({ data, tooltip, className }: Props) {
+export function FinanceiroPrevistoRecebidoChart({ data, periodo = new Date().getMonth() + 1, tooltip, className }: Props) {
   const isMobile = useIsMobile()
+  const labelSelecionado =
+    typeof periodo === 'number' ? data.find((item) => item.mes === periodo)?.label ?? null : null
 
   const temDados = data.some((item) => item.temPrevisto || item.temRecebido)
 
@@ -80,7 +85,12 @@ export function FinanceiroPrevistoRecebidoChart({ data, tooltip, className }: Pr
     <Card className={className}>
       <CardHeader>
         <div className="flex items-start justify-between gap-2">
-          <CardTitle>Previsto x Recebido por mês</CardTitle>
+          <div className="min-w-0">
+            <CardTitle>Previsto x Recebido por mês</CardTitle>
+            <p className="mt-1 text-[13px] text-muted-foreground">
+              Mostra os 12 meses do ano letivo; o período de referência apenas destaca o mês selecionado.
+            </p>
+          </div>
           <ChartInfoTooltip text={tooltip} />
         </div>
       </CardHeader>
@@ -94,6 +104,14 @@ export function FinanceiroPrevistoRecebidoChart({ data, tooltip, className }: Pr
               barCategoryGap="22%"
             >
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+              {labelSelecionado && (
+                <ReferenceArea
+                  x1={labelSelecionado}
+                  x2={labelSelecionado}
+                  fill="var(--primary)"
+                  fillOpacity={0.06}
+                />
+              )}
               <XAxis
                 dataKey="label"
                 tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }}

@@ -1,5 +1,7 @@
 'use server'
 
+import { exigirSessaoInterna } from '@/lib/sessoes/sessao-interna'
+
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoria } from '@/lib/auditoria'
 
@@ -27,6 +29,7 @@ export type VinculoProfissionalWithFuncao = VinculoProfissional & {
 }
 
 export async function getVinculosProfissionais(personId: string) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data, error } = await supabase
     .from('vinculos_profissionais')
     .select('*, funcao:funcao_id(id, nome, tipo_censo)')
@@ -38,6 +41,7 @@ export async function getVinculosProfissionais(personId: string) {
 }
 
 export async function createVinculoProfissional(vinculo: Partial<VinculoProfissional>, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data, error } = await supabase
     .from('vinculos_profissionais')
     .insert(vinculo)
@@ -66,6 +70,7 @@ export async function createVinculoProfissional(vinculo: Partial<VinculoProfissi
 }
 
 export async function updateVinculoProfissional(id: string, vinculo: Partial<VinculoProfissional>, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('vinculos_profissionais')
     .select('*')
@@ -102,6 +107,7 @@ export async function updateVinculoProfissional(id: string, vinculo: Partial<Vin
 }
 
 export async function deleteVinculoProfissional(id: string, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('vinculos_profissionais')
     .select('*')

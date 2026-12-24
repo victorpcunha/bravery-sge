@@ -1,5 +1,7 @@
 'use server'
 
+import { exigirSessaoInterna } from '@/lib/sessoes/sessao-interna'
+
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoria } from '@/lib/auditoria'
 
@@ -48,6 +50,7 @@ export type Subetapa = {
 }
 
 export async function getEtapasEnsino(schoolId: string | null, anoLetivoId?: string | null, skipDedup?: boolean) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   let query = supabase
     .from('academico_etapas_ensino')
     .select('*')
@@ -75,6 +78,7 @@ export async function getEtapasEnsino(schoolId: string | null, anoLetivoId?: str
 }
 
 export async function getSubetapas(etapaEnsinoId: string) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data, error } = await supabase
     .from('academico_subetapas')
     .select('*')
@@ -86,6 +90,7 @@ export async function getSubetapas(etapaEnsinoId: string) {
 }
 
 export async function getTodasEtapasEnsino(schoolId: string, anoLetivoId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   let query = supabase
     .from('academico_etapas_ensino')
     .select('*')
@@ -101,6 +106,7 @@ export async function getTodasEtapasEnsino(schoolId: string, anoLetivoId?: strin
 }
 
 export async function upsertEtapaEnsino(schoolId: string, anoLetivoId: string, etapaCodigo: number, etapaNome: string, etapaTipo: string, ativa: boolean, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: existing } = await supabase
     .from('academico_etapas_ensino')
     .select('id')
@@ -149,6 +155,7 @@ export async function upsertEtapaEnsino(schoolId: string, anoLetivoId: string, e
 }
 
 export async function criarSubetapa(etapaEnsinoId: string, nome: string, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: etapa } = await supabase
     .from('academico_etapas_ensino')
     .select('school_id')
@@ -167,6 +174,7 @@ export async function criarSubetapa(etapaEnsinoId: string, nome: string, pessoaI
 }
 
 export async function atualizarSubetapa(id: string, nome: string, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('academico_subetapas')
     .select('*')
@@ -195,6 +203,7 @@ export async function atualizarSubetapa(id: string, nome: string, pessoaId?: str
 }
 
 export async function removerSubetapa(id: string, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('academico_subetapas')
     .select('*')

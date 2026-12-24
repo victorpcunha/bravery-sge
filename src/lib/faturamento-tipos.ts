@@ -123,13 +123,15 @@ export interface ParcelaFinanceira {
 
 export interface DashboardFinanceiroFiltros {
   anoLetivoId?: string | null
+  periodo?: number | 'ano' | null
+  /** @deprecated usar periodo */
   mesReferencia?: number | null
   tipo?: FiltroTipoCobranca | null
 }
 
 export interface DashboardFinanceiroKpis {
-  previstoMes: number
-  recebidoMes: number
+  previstoPeriodo: number
+  recebidoPeriodo: number
   emAberto: number
   vencido: number
   inadimplencia: number | null
@@ -147,16 +149,16 @@ export interface DashboardFinanceiroSerieItem {
 export interface DashboardFinanceiroVisaoLinha {
   tipo: TipoCobranca
   label: string
-  previstoMes: number
-  recebidoMes: number
+  previstoPeriodo: number
+  recebidoPeriodo: number
   vencido: number
 }
 
 export interface DashboardFinanceiroVisaoGlobal {
   linhas: DashboardFinanceiroVisaoLinha[]
   total: {
-    previstoMes: number
-    recebidoMes: number
+    previstoPeriodo: number
+    recebidoPeriodo: number
     vencido: number
   }
 }
@@ -191,7 +193,7 @@ export interface DashboardFinanceiroData {
   anoLetivoSelecionado: { id: string; descricao: string } | null
   filtrosAplicados: {
     anoLetivoId: string | null
-    mesReferencia: number
+    periodo: number | 'ano'
     tipo: FiltroTipoCobranca
   }
   kpis?: DashboardFinanceiroKpis

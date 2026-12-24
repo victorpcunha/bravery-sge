@@ -1,25 +1,16 @@
-import { getSupabaseAdmin, getSupabaseClient } from '@/lib/auth'
+import { getSupabaseAdmin } from '@/lib/auth'
 import { processarFilaAsaas, varreduraEmissoesPendentes } from '@/lib/asaas-fila'
 import { validarEscolaDaPessoa, validarPermissao } from '@/lib/actions/perfis'
+import { validarSessaoInterna } from '@/lib/sessoes/sessao-interna'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-function bearerToken(request: Request): string {
-  const auth = (request.headers.get('authorization') || '').trim()
-  if (!auth.toLowerCase().startsWith('bearer ')) return ''
-  return auth.slice(7).trim()
-}
-
 export async function POST(request: Request) {
-  const token = bearerToken(request)
-  if (!token) return Response.json({ error: 'Não autorizado' }, { status: 401 })
-
   try {
-    const { data: authData, error: authError } = await getSupabaseClient().auth.getUser(token)
-    const user = authData?.user
-    if (authError || !user?.email) {
+    const sessao = await validarSessaoInterna({ tocarPresenca: false })
+    if (sessao.status !== 'ativa' || !sessao.pessoa_id) {
       return Response.json({ error: 'Não autorizado' }, { status: 401 })
     }
 
@@ -27,9 +18,7 @@ export async function POST(request: Request) {
     const { data: pessoa } = await admin
       .from('people')
       .select('id, is_super_admin, school_id')
-      .eq('email', user.email.toLowerCase().trim())
-      .order('is_super_admin', { ascending: false })
-      .limit(1)
+      .eq('id', sessao.pessoa_id)
       .maybeSingle()
 
     const p = pessoa as { id: string; is_super_admin?: boolean | null; school_id?: string | null } | null

@@ -1,5 +1,7 @@
 'use server'
 
+import { exigirSessaoInterna } from '@/lib/sessoes/sessao-interna'
+
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoria } from '@/lib/auditoria'
 import { FUNCOES_PADRAO, CENSO_FUNCOES } from '@/data/funcoes-censo'
@@ -41,6 +43,7 @@ export type FuncaoProfissional = {
 }
 
 export async function inicializarFuncoesPadrao(schoolId: string | null, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   let query = supabase
     .from('funcoes_profissionais')
     .select('nome')
@@ -67,6 +70,7 @@ export async function inicializarFuncoesPadrao(schoolId: string | null, pessoaId
 }
 
 export async function getFuncoes(schoolId: string | null, apenasAtivas = true) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   let query = supabase
     .from('funcoes_profissionais')
     .select('*')
@@ -82,6 +86,7 @@ export async function getFuncoes(schoolId: string | null, apenasAtivas = true) {
 }
 
 export async function createFuncao(funcao: Partial<FuncaoProfissional>, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data, error } = await supabase
     .from('funcoes_profissionais')
     .insert(funcao)
@@ -95,6 +100,7 @@ export async function createFuncao(funcao: Partial<FuncaoProfissional>, pessoaId
 }
 
 export async function updateFuncao(id: string, funcao: Partial<FuncaoProfissional>, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('funcoes_profissionais')
     .select('*')
@@ -115,6 +121,7 @@ export async function updateFuncao(id: string, funcao: Partial<FuncaoProfissiona
 }
 
 export async function deleteFuncao(id: string, pessoaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data: anterior } = await supabase
     .from('funcoes_profissionais')
     .select('*')

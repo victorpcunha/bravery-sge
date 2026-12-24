@@ -3,6 +3,7 @@ import { Plus_Jakarta_Sans, Spectral } from "next/font/google";
 import "./globals.css";
 import { cn } from "@/lib/utils";
 import { AuthProvider } from "@/components/providers/auth-provider";
+import { SessaoClienteInit } from "@/components/sessoes/sessao-cliente-init";
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "next-themes";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -40,6 +41,7 @@ export default function RootLayout({
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false}>
           <TooltipProvider delayDuration={300}>
             <AuthProvider>
+              <SessaoClienteInit />
               {children}
               <Toaster position="top-center" richColors />
             </AuthProvider>

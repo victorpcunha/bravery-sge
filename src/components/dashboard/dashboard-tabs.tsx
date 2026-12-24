@@ -16,11 +16,18 @@ type DashboardTabsProps = {
   children: React.ReactNode
   className?: string
   scroll?: boolean
+  onValueChange?: (value: string) => void
 }
 
-export function DashboardTabs({ tabs, children, className, scroll = false }: DashboardTabsProps) {
+export function DashboardTabs({ tabs, children, className, scroll = false, onValueChange }: DashboardTabsProps) {
   return (
-    <ModernTabs tabs={tabs as ModernTabItem[]} className={className} scroll={scroll} fullWidth>
+    <ModernTabs
+      tabs={tabs as ModernTabItem[]}
+      className={className}
+      scroll={scroll}
+      fullWidth
+      onValueChange={onValueChange}
+    >
       {children}
     </ModernTabs>
   )

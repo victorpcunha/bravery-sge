@@ -6,10 +6,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ChartInfoTooltip } from '@/components/dashboard/chart-helpers'
 import { formatarMoeda } from '@/lib/faturamento-calculo'
+import type { PeriodoReferencia } from '@/lib/faturamento-periodo'
 import type { DashboardFinanceiroVencidaItem } from '@/lib/faturamento-tipos'
 
 type Props = {
   itens: DashboardFinanceiroVencidaItem[]
+  periodo?: PeriodoReferencia
   tooltip?: string
   onVerTodas?: () => void
   className?: string
@@ -19,7 +21,8 @@ function textoDiasAtraso(dias: number): string {
   return dias === 1 ? '1 dia de atraso' : `${dias} dias de atraso`
 }
 
-export function FinanceiroVencidasCard({ itens, tooltip, onVerTodas, className }: Props) {
+export function FinanceiroVencidasCard({ itens, periodo = new Date().getMonth() + 1, tooltip, onVerTodas, className }: Props) {
+  const periodoTexto = periodo === 'ano' ? 'no ano selecionado' : 'no mês de referência'
   return (
     <Card className={className}>
       <CardHeader>
@@ -45,8 +48,8 @@ export function FinanceiroVencidasCard({ itens, tooltip, onVerTodas, className }
         {itens.length === 0 ? (
           <EmptyState
             icon={Receipt}
-            title="Nenhuma parcela vencida no mês de referência"
-            description="Não há parcelas pendentes com vencimento passado neste mês para o recorte selecionado."
+            title={`Nenhuma parcela vencida ${periodoTexto}`}
+            description="Não há parcelas pendentes com vencimento passado no período e no tipo selecionados."
           />
         ) : (
           <ul className="divide-y divide-border">

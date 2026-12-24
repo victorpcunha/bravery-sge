@@ -1,5 +1,7 @@
 'use server'
 
+import { exigirSessaoInterna } from '@/lib/sessoes/sessao-interna'
+
 import { getSupabaseAdmin } from '@/lib/auth'
 
 const supabase = getSupabaseAdmin()
@@ -38,6 +40,7 @@ export type ResultadoAuditoria = {
 }
 
 export async function validarSuperAdmin(pessoaId: string | null | undefined): Promise<boolean> {
+  await exigirSessaoInterna({ tocarPresenca: false })
   if (!pessoaId) return false
   const { data } = await supabase
     .from('people')
@@ -57,6 +60,7 @@ export async function listarAuditoria(
   porPagina = 10,
   pessoaId?: string | null
 ): Promise<ResultadoAuditoria> {
+  await exigirSessaoInterna({ tocarPresenca: false })
   if (!(await validarSuperAdmin(pessoaId))) {
     throw new Error('Acesso negado: apenas Superadmin pode consultar a auditoria')
   }
@@ -97,6 +101,7 @@ export async function listarAuditoria(
 }
 
 export async function listarModulosAuditoria(): Promise<string[]> {
+  await exigirSessaoInterna({ tocarPresenca: false })
   const { data, error } = await supabase
     .from('auditoria')
     .select('modulo')
@@ -108,6 +113,7 @@ export async function listarModulosAuditoria(): Promise<string[]> {
 }
 
 export async function listarProfissionaisAuditoria(escolaId?: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
   let query = supabase
     .from('people')
     .select('id, nome_completo, school_id')

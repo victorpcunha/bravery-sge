@@ -1,5 +1,7 @@
 'use server'
 
+import { exigirSessaoInterna } from '@/lib/sessoes/sessao-interna'
+
 import { revalidatePath } from 'next/cache'
 import { getSupabaseAdmin } from '@/lib/auth'
 import { getPermissoesPorPessoa } from '@/lib/actions/perfis'
@@ -623,10 +625,14 @@ async function getRiscoEvasao(
     .slice(0, 10)
 }
 
+export type DashboardAba = 'visao-geral' | 'academico' | 'alertas' | 'financeiro'
+
 export async function getDashboardData(
   schoolId: string | null,
-  pessoaId: string | null
+  pessoaId: string | null,
+  aba: DashboardAba = 'visao-geral'
 ): Promise<DashboardData> {
+  await exigirSessaoInterna({ tocarPresenca: false })
   if (!schoolId) return dadosVazios()
 
   const { data: anos } = await supabase
@@ -639,10 +645,22 @@ export async function getDashboardData(
   const ano = (anos?.[0] as { id: string; descricao: string | null } | undefined) || null
   if (!ano) return dadosVazios()
 
+  // Aba Financeiro tem ação própria; aqui só devolvemos o ano letivo para o cabeçalho.
+  if (aba === 'financeiro') {
+    return { ...dadosVazios(), anoLetivo: { id: ano.id, descricao: String(ano.descricao || '') } }
+  }
+
   const contexto = await resolverPermissoesDashboard(pessoaId)
   const canMatriculas = podeVisualizar(contexto, 'gestao-academica.matriculas')
   const canTurmas = podeVisualizar(contexto, 'gestao-turmas.turmas')
   const canDiario = podeVisualizar(contexto, 'gestao-pedagogica.diario-classe')
+
+  const vazioOcupacao = {
+    ocupacaoPorTurma: [] as DashboardData['ocupacaoPorTurma'],
+    ocupacao: { capacidadeTotal: 0, matriculasAtivas: 0 },
+  }
+  const semDados = Promise.resolve([])
+  const semKpis = Promise.resolve({ alunos: 0, matriculas: 0, docentes: 0, turmas: 0 })
 
   const [
     kpis,
@@ -656,21 +674,22 @@ export async function getDashboardData(
     riscoEvasao,
     turmasSemProfessor,
   ] = await Promise.all([
-    buscarKpis(schoolId, ano.id, canMatriculas, canTurmas),
-    canMatriculas ? buscarAlunosPorEtapa(schoolId, ano.id) : Promise.resolve([]),
-    canMatriculas ? buscarAniversariantes(schoolId, ano.id) : Promise.resolve([]),
-    canMatriculas && canTurmas
+    aba === 'visao-geral' ? buscarKpis(schoolId, ano.id, canMatriculas, canTurmas) : semKpis,
+    aba === 'academico' && canMatriculas ? buscarAlunosPorEtapa(schoolId, ano.id) : semDados,
+    aba === 'visao-geral' && canMatriculas ? buscarAniversariantes(schoolId, ano.id) : semDados,
+    aba === 'visao-geral' && canMatriculas && canTurmas
       ? buscarOcupacao(schoolId, ano.id)
-      : Promise.resolve({
-          ocupacaoPorTurma: [] as DashboardData['ocupacaoPorTurma'],
-          ocupacao: { capacidadeTotal: 0, matriculasAtivas: 0 },
-        }),
-    canMatriculas && canTurmas ? buscarAlunosPorTipo(schoolId, ano.id) : Promise.resolve([]),
-    canMatriculas ? buscarAlunosPorDeficiencia(schoolId, ano.id) : Promise.resolve([]),
-    canMatriculas ? buscarAlunosPorTranstorno(schoolId, ano.id) : Promise.resolve([]),
-    canMatriculas && canTurmas ? buscarAlunosPorTurno(schoolId, ano.id) : Promise.resolve([]),
-    canTurmas && canDiario ? getRiscoEvasao(schoolId, ano.id) : Promise.resolve([]),
-    canTurmas ? buscarTurmasSemProfessor(schoolId, ano.id) : Promise.resolve([]),
+      : Promise.resolve(vazioOcupacao),
+    aba === 'academico' && canMatriculas && canTurmas
+      ? buscarAlunosPorTipo(schoolId, ano.id)
+      : semDados,
+    aba === 'academico' && canMatriculas ? buscarAlunosPorDeficiencia(schoolId, ano.id) : semDados,
+    aba === 'academico' && canMatriculas ? buscarAlunosPorTranstorno(schoolId, ano.id) : semDados,
+    aba === 'academico' && canMatriculas && canTurmas
+      ? buscarAlunosPorTurno(schoolId, ano.id)
+      : semDados,
+    aba === 'alertas' && canTurmas && canDiario ? getRiscoEvasao(schoolId, ano.id) : semDados,
+    aba === 'alertas' && canTurmas ? buscarTurmasSemProfessor(schoolId, ano.id) : semDados,
   ])
 
   return {
@@ -692,6 +711,7 @@ export async function getDashboardData(
 export async function getDashboardPreferencias(
   pessoaId: string | null
 ): Promise<Record<string, boolean>> {
+  await exigirSessaoInterna({ tocarPresenca: false })
   if (!pessoaId) return {}
 
   const { data, error } = await supabase
@@ -712,6 +732,7 @@ export async function salvarDashboardPreferencias(
   pessoaId: string | null,
   itens: DashboardPreferenciaInput[]
 ): Promise<{ ok: true }> {
+  await exigirSessaoInterna({ tocarPresenca: false })
   if (!pessoaId) throw new Error('Usuário não identificado')
 
   const { data: pessoa } = await supabase
