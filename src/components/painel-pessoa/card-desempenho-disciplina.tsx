@@ -1,72 +1,54 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
-import { getPeriodosAvaliacao, getDesempenhoComparativo, type PeriodoAvaliacao, type DesempenhoComparativo } from '@/lib/actions/painel-pessoa'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useState } from 'react'
+import type { PeriodoAvaliacao, DesempenhoComparativo } from '@/lib/actions/painel-pessoa'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Label } from '@/components/ui/label'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts'
-import { BarChart3, Loader2 } from 'lucide-react'
 
 type Props = {
-  pessoaId: string
-  turmaId: string
-  pessoaLogadaId: string | null
+  periodos: PeriodoAvaliacao[]
+  comparativos: Array<DesempenhoComparativo | null>
+  loading: boolean
 }
 
-const CORES_DISCIPLINAS = ['#0F2B46', '#2E8BA3', '#4FC3D7', '#1A7F37', '#9A6700', '#8B5CF6', '#CF222E', '#457B9D']
+const CORES_DISCIPLINAS = [
+  'var(--chart-1)',
+  'var(--chart-2)',
+  'var(--chart-3)',
+  'var(--chart-4)',
+  'var(--chart-5)',
+]
 
-export default function CardDesempenhoDisciplina({ pessoaId, turmaId, pessoaLogadaId }: Props) {
-  const [periodos, setPeriodos] = useState<PeriodoAvaliacao[]>([])
-  const [periodo, setPeriodo] = useState<string>('')
-  const [desempenho, setDesempenho] = useState<DesempenhoComparativo | null>(null)
-  const [loadingPeriodos, setLoadingPeriodos] = useState(true)
-  const [loadingGrafico, setLoadingGrafico] = useState(false)
+export default function CardDesempenhoDisciplina({ periodos, comparativos, loading }: Props) {
+  const [periodoSelecionado, setPeriodoSelecionado] = useState('')
+  const periodo = periodoSelecionado || (periodos[0] ? String(periodos[0].numero) : '')
+  const idx = periodos.findIndex(p => String(p.numero) === periodo)
+  const desempenho = idx >= 0 ? comparativos[idx] : null
 
-  useEffect(() => {
-    setLoadingPeriodos(true)
-    getPeriodosAvaliacao(turmaId, pessoaLogadaId)
-      .then(per => {
-        setPeriodos(per)
-        if (per.length > 0) setPeriodo(String(per[0].numero))
-      })
-      .catch(() => {})
-      .finally(() => setLoadingPeriodos(false))
-  }, [turmaId, pessoaLogadaId])
-
-  const carregarGrafico = useCallback(async (p: string) => {
-    if (!p) return
-    setLoadingGrafico(true)
-    try {
-      const data = await getDesempenhoComparativo(pessoaId, turmaId, Number(p), pessoaLogadaId)
-      setDesempenho(data)
-    } catch {
-      setDesempenho(null)
-    } finally {
-      setLoadingGrafico(false)
-    }
-  }, [pessoaId, turmaId, pessoaLogadaId])
-
-  useEffect(() => {
-    if (periodo) carregarGrafico(periodo)
-  }, [periodo, carregarGrafico])
-
-  const chartData = (desempenho?.disciplinas || []).map((d, i) => ({
-    name: d.disciplina_nome.length > 12 ? d.disciplina_nome.slice(0, 12) + '…' : d.disciplina_nome,
-    nota: d.aluno_nota ?? 0,
+  const itens = (desempenho?.disciplinas || []).map((d, i) => ({
+    id: d.disciplina_id,
+    nome: d.disciplina_nome,
+    nota: d.aluno_nota,
     fill: CORES_DISCIPLINAS[i % CORES_DISCIPLINAS.length],
   }))
 
+  const chartData = itens.map(d => ({
+    name: d.nome.length > 12 ? d.nome.slice(0, 12) + '…' : d.nome,
+    nota: d.nota ?? 0,
+    fill: d.fill,
+  }))
+
   return (
-    <Card className="h-full">
-      <CardHeader className="pb-3">
-        <div className="flex items-center justify-between gap-2">
-          <CardTitle className="text-[15px] font-semibold flex items-center gap-2">
-            <BarChart3 className="h-4 w-4 text-accent" />
-            Desempenho por Disciplina
-          </CardTitle>
-          {periodos.length > 0 && (
-            <Select value={periodo} onValueChange={setPeriodo}>
-              <SelectTrigger size="sm" className="w-[130px]">
+    <div className="space-y-4">
+      {periodos.length > 0 && (
+        <div className="flex flex-wrap items-end justify-end gap-2">
+          <div className="w-full sm:w-[150px]">
+            <Label htmlFor="desempenho-periodo" className="mb-1.5 block text-[14px] font-medium text-foreground">
+              Período
+            </Label>
+            <Select value={periodo} onValueChange={setPeriodoSelecionado}>
+              <SelectTrigger id="desempenho-periodo" size="sm">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -77,20 +59,51 @@ export default function CardDesempenhoDisciplina({ pessoaId, turmaId, pessoaLoga
                 ))}
               </SelectContent>
             </Select>
-          )}
+          </div>
         </div>
-      </CardHeader>
-      <CardContent>
-        {loadingPeriodos || loadingGrafico ? (
-          <div className="h-64 animate-pulse bg-muted rounded-lg" />
-        ) : chartData.length === 0 ? (
-          <p className="text-[14px] text-muted-foreground text-center py-12">
-            Nenhum dado de desempenho disponível para este período.
-          </p>
-        ) : (
-          <div className="h-64">
+      )}
+      {loading ? (
+        <div className="h-64 animate-pulse bg-muted rounded-lg" />
+      ) : itens.length === 0 ? (
+        <p className="text-[14px] text-muted-foreground text-center py-12">
+          Nenhum dado de desempenho disponível para este período.
+        </p>
+      ) : (
+        <>
+          {/* Mobile/tablet: barras horizontais em lista, sem rolagem lateral */}
+          <div className="space-y-3 lg:hidden">
+            {itens.map(item => {
+              const nota = item.nota ?? 0
+              const pct = Math.min(100, Math.max(0, (nota / 10) * 100))
+              return (
+                <div key={item.id} className="space-y-1.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="min-w-0 text-[13px] font-medium text-foreground break-words">
+                      {item.nome}
+                    </span>
+                    <span className="shrink-0 text-[13px] font-semibold text-foreground tabular-nums">
+                      {item.nota != null ? item.nota.toFixed(2) : '—'}
+                    </span>
+                  </div>
+                  <div
+                    className="h-2 w-full overflow-hidden rounded-full bg-muted"
+                    role="img"
+                    aria-label={`${item.nome}: ${item.nota != null ? item.nota.toFixed(2) : 'sem nota'}`}
+                  >
+                    <div
+                      className="h-full rounded-full"
+                      style={{ width: `${pct}%`, backgroundColor: item.fill }}
+                    />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+
+          {/* Desktop: gráfico de barras vertical */}
+          <div className="hidden h-64 lg:block">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
+              <BarChart data={chartData} margin={{ top: 5, right: 12, left: 0, bottom: 5 }}>
                 <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} angle={-15} textAnchor="end" height={50} />
                 <YAxis domain={[0, 10]} tick={{ fontSize: 11 }} />
                 <Tooltip
@@ -105,8 +118,8 @@ export default function CardDesempenhoDisciplina({ pessoaId, turmaId, pessoaLoga
               </BarChart>
             </ResponsiveContainer>
           </div>
-        )}
-      </CardContent>
-    </Card>
+        </>
+      )}
+    </div>
   )
 }

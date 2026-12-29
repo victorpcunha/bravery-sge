@@ -17,7 +17,7 @@ type Props = {
 
 const TRIGGER_CLASS =
   'h-10 min-h-[40px] flex-none whitespace-nowrap rounded-md px-4 text-[14px] font-semibold text-foreground/80 ' +
-  'transition-colors hover:bg-accent/10 hover:text-accent-foreground ' +
+  'transition-colors hover:bg-accent hover:text-accent-foreground ' +
   'data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm ' +
   'data-active:hover:bg-primary data-active:hover:text-primary-foreground ' +
   'disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-foreground/80'

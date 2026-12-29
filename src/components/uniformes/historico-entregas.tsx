@@ -83,7 +83,7 @@ export default function HistoricoEntregas({
         onClick={() => setAberto((prev) => !prev)}
         aria-expanded={aberto}
         aria-controls={painelId}
-        className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[14px] font-medium text-foreground hover:bg-accent/15 sm:min-h-[40px]"
+        className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[14px] font-medium text-foreground hover:bg-accent sm:min-h-[40px]"
       >
         <span className="min-w-0 break-words">
           Histórico de entregas ({entregas.length})

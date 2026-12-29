@@ -26,6 +26,7 @@ export function DashboardTabs({ tabs, children, className, scroll = false, onVal
       className={className}
       scroll={scroll}
       fullWidth
+      keepMounted
       onValueChange={onValueChange}
     >
       {children}

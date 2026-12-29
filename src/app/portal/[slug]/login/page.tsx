@@ -92,7 +92,7 @@ export default function PortalLoginPage() {
                 <img src={escola.branding.logo} alt={`Logo ${escola.branding.nome}`} className="max-h-full max-w-full object-contain" />
               </div>
             ) : (
-              <div className="w-14 h-14 bg-gradient-to-br from-primary to-accent rounded-2xl flex items-center justify-center shadow-md">
+              <div className="w-14 h-14 bg-gradient-to-br from-primary to-primary/80 rounded-2xl flex items-center justify-center shadow-md">
                 <School className="w-8 h-8 text-primary-foreground" />
               </div>
             )}
@@ -106,7 +106,7 @@ export default function PortalLoginPage() {
         </div>
 
         <Card className="border border-border shadow-lg">
-          <div className="h-1.5 bg-gradient-to-r from-primary to-accent rounded-t-lg" />
+          <div className="h-1.5 bg-gradient-to-r from-primary to-primary/80 rounded-t-lg" />
           <CardHeader className="pb-2">
             <CardTitle className="text-xl font-semibold text-foreground">Acessar Portal</CardTitle>
             <CardDescription className="text-muted-foreground">
@@ -142,7 +142,7 @@ export default function PortalLoginPage() {
                           <Input
                             type="email"
                             placeholder="email@exemplo.com"
-                            className="pl-10 bg-card border-border focus:border-accent focus:ring-accent/20"
+                            className="pl-10 bg-card border-border focus:border-primary focus:ring-primary/20"
                             {...field}
                           />
                         </div>
@@ -164,7 +164,7 @@ export default function PortalLoginPage() {
                           <Input
                             type="password"
                             placeholder="••••••"
-                            className="pl-10 bg-card border-border focus:border-accent focus:ring-accent/20"
+                            className="pl-10 bg-card border-border focus:border-primary focus:ring-primary/20"
                             {...field}
                           />
                         </div>

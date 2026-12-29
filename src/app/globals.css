@@ -74,9 +74,9 @@ input[type="number"] {
   /* lavanda clara — botões secundários, chips (14.32:1 com #1E1B4B) */
   --secondary-foreground: #1E1B4B;
 
-  --accent: #F59E0B;
-  /* âmbar — destaques pontuais (8.14:1 com #1C1917) */
-  --accent-foreground: #1C1917;
+  --accent: #EEF2FF;
+  /* índigo claro — superfície suave de hover/foco/seleção */
+  --accent-foreground: #1E1B4B;
 
   --background: #F8F9FC;
   /* nevoa fria — pagina distingue do card branco */
@@ -110,7 +110,7 @@ input[type="number"] {
   --chart-2: #3B82F6;
   --chart-3: #312E81;
   --chart-4: #22C55E;
-  --chart-5: #F59E0B;
+  --chart-5: #7C3AED;
 
   --radius-sm: 6px;
   --radius: 12px;
@@ -181,8 +181,8 @@ input[type="number"] {
   --primary-foreground: #FFFFFF;
   --secondary: #4FC3D7;
   --secondary-foreground: #0F172A;
-  --accent: #4FC3D7;
-  --accent-foreground: #0F172A;
+  --accent: #334155;
+  --accent-foreground: #F1F5F9;
   --muted: #1E293B;
   --muted-foreground: #94A3B8;
   --border: #334155;

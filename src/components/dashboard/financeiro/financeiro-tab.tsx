@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { AlertTriangle, Settings2, School } from 'lucide-react'
 import { useAuth } from '@/components/providers/auth-provider'
@@ -14,6 +15,8 @@ import { FinanceiroVencidasCard } from '@/components/dashboard/financeiro/financ
 import { FinanceiroProximosCard } from '@/components/dashboard/financeiro/financeiro-proximos-card'
 import { DASHBOARD_TABS, DASHBOARD_VISUALIZATIONS } from '@/lib/dashboard-config'
 import { useFinanceiroBloco } from '@/hooks/use-financeiro-dashboard'
+import { getDashboardFinanceiro } from '@/lib/actions/dashboard-financeiro'
+import type { BlocoFinanceiro } from '@/lib/faturamento-periodo'
 import type { DashboardFinanceiroData } from '@/lib/faturamento-tipos'
 
 export type FinanceiroTabProps = {
@@ -60,17 +63,113 @@ function escolherAnos(...listas: DashboardFinanceiroData['anosLetivos'][]): Dash
   return listas.find((lista) => lista.length > 0) || []
 }
 
-export function FinanceiroTab({
+const TODOS_BLOCOS: BlocoFinanceiro[] = [
+  'kpis',
+  'serieMensal',
+  'visaoGlobal',
+  'vencidas',
+  'proximosVencimentos',
+  'pendenciaResponsavelFinanceiro',
+]
+
+/**
+ * Carrega todos os blocos em UMA única Server Action (uma RPC agregada) e só
+ * depois monta os cards. As ações de Server Actions do Next são enfileiradas,
+ * então seis chamadas independentes no mount geravam carregamento em cascata.
+ */
+export function FinanceiroTab(props: FinanceiroTabProps) {
+  const { schoolId, pessoaId, visivel, onOpenConfig } = props
+  const algumaVisivel = FINANCEIRO_IDS.some((id) => visivel(id))
+  const habilitado = Boolean(schoolId && pessoaId && algumaVisivel)
+  const [inicial, setInicial] = useState<DashboardFinanceiroData | null>(null)
+  const [erroInicial, setErroInicial] = useState<string | null>(null)
+  const [tentativa, setTentativa] = useState(0)
+
+  useEffect(() => {
+    if (!habilitado || !schoolId || !pessoaId) return
+    let cancelado = false
+    getDashboardFinanceiro(schoolId, pessoaId, {
+      periodo: 'ano',
+      tipo: 'todas',
+      blocos: TODOS_BLOCOS,
+    })
+      .then((resultado) => {
+        if (!cancelado) setInicial(resultado)
+      })
+      .catch((err) => {
+        if (!cancelado) {
+          setErroInicial(
+            err instanceof Error ? err.message : 'Não foi possível carregar os dados financeiros'
+          )
+        }
+      })
+    return () => {
+      cancelado = true
+    }
+  }, [habilitado, schoolId, pessoaId, tentativa])
+
+  if (!schoolId) {
+    return (
+      <EmptyState
+        icon={School}
+        title="Selecione uma escola"
+        description="Escolha uma unidade escolar no cabeçalho para visualizar os dados do Dashboard."
+      />
+    )
+  }
+
+  if (!algumaVisivel) {
+    return (
+      <EmptyState
+        icon={Settings2}
+        title="Nenhuma visualização ativa nesta aba"
+        description="Use a Configuração do Dashboard para ativar as visualizações que deseja ver."
+        action={
+          <Button variant="outline" onClick={onOpenConfig}>
+            <Settings2 className="h-4 w-4" aria-hidden="true" />
+            Configurar Dashboard
+          </Button>
+        }
+      />
+    )
+  }
+
+  if (erroInicial && !inicial) {
+    return <ErroBloco mensagem={erroInicial} onTentar={() => setTentativa((v) => v + 1)} />
+  }
+
+  if (!inicial) {
+    return (
+      <div className="space-y-6" aria-busy="true" aria-label="Carregando dados financeiros">
+        <SkeletonBloco className="h-20" />
+        <SkeletonBloco className="h-32" />
+        <SkeletonBloco className="h-56" />
+        <SkeletonBloco className="h-80" />
+      </div>
+    )
+  }
+
+  return (
+    <FinanceiroConteudo
+      key={`${schoolId}|${pessoaId || ''}|${tentativa}`}
+      {...props}
+      inicial={inicial}
+    />
+  )
+}
+
+function FinanceiroConteudo({
   schoolId,
   pessoaId,
   visivel,
   onOpenConfig,
-}: FinanceiroTabProps) {
+  inicial,
+}: FinanceiroTabProps & { inicial: DashboardFinanceiroData }) {
   const router = useRouter()
   const { isSuperAdmin } = useAuth()
   const algumaVisivel = FINANCEIRO_IDS.some((id) => visivel(id))
   const habilitado = Boolean(schoolId && pessoaId && algumaVisivel)
-  const comum = { schoolId, pessoaId, habilitado }
+  const comum = { schoolId, pessoaId, habilitado, dadosIniciais: inicial }
 
   const pendencia = useFinanceiroBloco({
     ...comum,

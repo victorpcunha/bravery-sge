@@ -1016,14 +1016,14 @@ export function PessoaForm({
             <TabsList className="flex h-auto min-h-[48px] w-max sm:w-full gap-1 rounded-lg border border-border bg-card p-1 shadow-xs">
               <TabsTrigger
                 value="identificacao"
-                className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent/15 hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
+                className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
               >
                 Identificação
               </TabsTrigger>
               {isAluno && (
                 <TabsTrigger
                   value="acessibilidade"
-                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent/15 hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
+                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
                 >
                   Condições de Saúde
                 </TabsTrigger>
@@ -1031,7 +1031,7 @@ export function PessoaForm({
               {!isResponsavel && (
                 <TabsTrigger
                   value="endereco"
-                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent/15 hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
+                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
                 >
                   Endereço
                 </TabsTrigger>
@@ -1039,7 +1039,7 @@ export function PessoaForm({
               {isAluno && (
                 <TabsTrigger
                   value="uniformes"
-                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent/15 hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
+                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
                 >
                   Uniformes
                 </TabsTrigger>
@@ -1047,7 +1047,7 @@ export function PessoaForm({
               {isAluno && (
                 <TabsTrigger
                   value="responsaveis"
-                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent/15 hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
+                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
                 >
                   Responsáveis
                 </TabsTrigger>
@@ -1055,7 +1055,7 @@ export function PessoaForm({
               {isProfissionalOuGestor && (
                 <TabsTrigger
                   value="escolaridade"
-                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent/15 hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
+                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
                 >
                   Escolaridade
                 </TabsTrigger>
@@ -1063,7 +1063,7 @@ export function PessoaForm({
               {isProfissionalOuGestor && (
                 <TabsTrigger
                   value="posgraduacao"
-                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent/15 hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
+                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
                 >
                   Pós-Graduação
                 </TabsTrigger>
@@ -1071,7 +1071,7 @@ export function PessoaForm({
               {isProfissionalOuGestor && (
                 <TabsTrigger
                   value="formacao"
-                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent/15 hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
+                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
                 >
                   Formações
                 </TabsTrigger>
@@ -1079,7 +1079,7 @@ export function PessoaForm({
               {isProfissionalOuGestor && (
                 <TabsTrigger
                   value="vinculo"
-                  className="h-10 min-h-[40px] flex-1 whitespace-normal leading-tight rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent/15 hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
+                  className="h-10 min-h-[40px] flex-1 whitespace-normal leading-tight rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
                 >
                   Vínculo Profissional
                 </TabsTrigger>
@@ -1087,7 +1087,7 @@ export function PessoaForm({
               {isResponsavel && (
                 <TabsTrigger
                   value="contato"
-                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent/15 hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
+                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground"
                 >
                   Vínculos
                 </TabsTrigger>

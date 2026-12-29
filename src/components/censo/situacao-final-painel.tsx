@@ -141,7 +141,7 @@ export function SituacaoFinalPainel() {
           <Button
             onClick={handleExportar}
             disabled={exportando || !resultado?.valido}
-            variant="accent"
+            variant="secondary"
             className="gap-2"
             title={!resultado?.valido ? 'Corrija todos os erros antes de exportar' : undefined}
           >

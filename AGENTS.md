@@ -512,8 +512,8 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
 | Texto em primary | `primary-foreground` | #FAFAFA |
 | Texto em secondary (14.32:1) | `secondary-foreground` | #1E1B4B |
 | Botão secundário / chip (lavanda) | `secondary` / `bg-secondary` | #F1F2F9 |
-| Destaque pontual (âmbar, 8.14:1) | `accent` / `bg-accent` | #F59E0B |
-| Texto em accent | `accent-foreground` | #1C1917 |
+| Superfície suave de hover/foco/seleção (índigo claro) | `accent` / `bg-accent` | #EEF2FF |
+| Texto em accent | `accent-foreground` | #1E1B4B |
 | Fundo de página (névoa, distingue do card) | `background` / `bg-background` | #F8F9FC |
 | Fundo de seção (névoa fria) | `surface` / `bg-surface` | #F8F9FC |
 | Fundo de card | `card` / `bg-card` | #FFFFFF |
@@ -535,14 +535,14 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
 - SEMPRE use componentes shadcn/ui: `<Select>`, `<Input>`, `<Textarea>`, `<Button>`, etc.
 - NUNCA use `<select>`, `<input type="text">` nativo com classes inline de estilo.
 - Use `border-border` para bordas (não `border-slate-300`, `border-[#e2e8f0]`, etc.).
-- Use `focus:border-accent focus:ring-accent/20` para estados de foco.
+- Use `focus:border-primary focus:ring-primary/20` para estados de foco.
 - Use `bg-card` para fundo de card (não `bg-white` ou `bg-[#fff]`).
 - Use `bg-background` para fundo de página (não `bg-[#f8fafc]`).
 - Use `bg-muted` para fundo de seções/zonas (não `bg-slate-50` ou `bg-[#f1f5f9]`).
 - Use `text-muted-foreground` para texto secundário (não `text-slate-500` ou `text-[#64748b]`).
 
 ### Regra #3: Variantes de opacidade
-- Use `primary/10`, `primary/80`, `foreground/60`, `accent/15`, etc. para opacidade.
+- Use `primary/10`, `primary/80`, `foreground/60`, `accent` (superfície clara), etc. para opacidade.
 - NUNCA use `bg-[#0F2B46]/10` ou `bg-[#1D3557]/10` — use `bg-primary/10`.
 - Para badges de perfil: `bg-warning/10 text-warning`, `bg-primary/10 text-primary`, etc.
 
@@ -553,7 +553,7 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
 - Para ativo: pastilha índigo (`bg-sidebar-primary`) com glifo branco (`text-sidebar-primary-foreground`) — vale p/ módulo e p/ sub-item (tela interna, ex.: Unidade Escolar).
 - Para hover: índigo fundo (`hover:bg-sidebar-accent`), texto sempre `text-sidebar-foreground` (nunca branco puro sem fill — contraste).
 - Para sub-item ativo: `bg-sidebar-accent/80`.
-- Logo do sidebar usa gradiente `from-primary to-accent`.
+- Logo do sidebar usa gradiente `from-primary to-primary/80`.
 
 ### Regra #5: Tabelas com sticky
 - Primeira coluna em tabelas com scroll horizontal: `sticky left-0 bg-background z-10`.
@@ -571,8 +571,9 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
 - Sidebar em dark mode: `#0F172A` (slate-950).
 
 ### Regra #7: Gradientes
-- Use `from-primary to-accent`, `from-primary to-primary/80`, etc.
-- NUNCA use `from-[#0F2B46] to-[#2E8BA3]` ou `from-[#1D3557] to-[#457B9D]` em gradientes.
+- Use `from-primary to-primary/80` (variações do índigo primário).
+- NUNCA use `from-primary to-accent` (accent agora é superfície clara) nem `from-[#0F2B46] to-[#2E8BA3]` ou `from-[#1D3557] to-[#457B9D]` em gradientes.
+- Destaques de marca/ícones usam `primary`; `info` para informativo; `warning` para avisos (único uso decorativo remanescente do âmbar, junto com `calendar-recesso`).
 
 ### Regra #8: Componentes oficiais do Design System
 - SEMPRE use os componentes oficiais listados acima para layouts, feedback e estados.
@@ -669,13 +670,25 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
   - **Migration (aplicar via SQL Editor)**: `supabase-migrations/patch_faturamento_programado_descontos.sql` (colunas/tabela/outbox/backfill + recurso `faturamento.descontos` com auto-grant aos perfis que editam Cobranças). `.env.example`/`vercel.json` inalterados.
   - **Verificado**: `npx tsc --noEmit` limpo, `npx next build` verde (60 páginas, mesmas rotas), smoke Node dos helpers puros (janela 15 dias/Programada, distribuição de desconto com arredondamento, vencimento sugerido, descrição consolidada, derivação de estado) OK; eslint sem novos achados nos arquivos novos (baseline pré-existente em arquivos antigos). **Pendências de ambiente**: aplicar `patch_faturamento_programado_descontos.sql` no SQL Editor antes de publicar; homologar `quickstart.md` A–F no Asaas Sandbox. 0 novas deps npm; 0 novas rotas/recursos além de `faturamento.descontos`.
 
+- **Painel do Aluno — Financeiro, Padronização Visual e Ajustes das Abas (spec 059, implementada 2026-12-28)**:
+  - Spec + plan + research + data-model + contracts + quickstart + tasks em `specs/059-painel-aluno-financeiro/`.
+  - **Nova aba Financeiro somente leitura** entre Acadêmico e Histórico (`PainelTabs` com `hiddenTabs`, sincronização de `?tab=` e ordem de 5 abas) + card financeiro na Visão Geral identificando a matrícula (turma/ano). Nova action `getFinanceiroMatriculaPainel` em `src/lib/actions/painel-financeiro.ts` (permissões `painel-aluno` E OR `faturamento.visao-geral`/`faturamento.cobrancas` + `validarEscolaDaPessoa`; sem escrita/Asaas); helper puro `calcularResumoMensalidades` em `faturamento-calculo.ts` (previsto/pago/em aberto/vencido; canceladas/isentas fora); `getTurmasDaPessoa` retorna `matricula_id`, `ano_letivo_id`, `ano_letivo_descricao`; componentes `card-financeiro-resumo.tsx` e `aba-financeiro.tsx` (resumo, filtro de situação, tabela de mensalidades com `MensalidadeBadge`).
+  - **Visão Geral padronizada**: Identificação sem avatar de iniciais e com todas as turmas (`Turma:`/`Turmas:`); Saúde com ícones em `primary` sem fundo, todas as badges `primary` e título "Outras informações de saúde"; `StatCard` ganhou `plainIcon`/`tooltip` opcionais e KPIs com tooltips; `CardIdentificacao` usa todas as turmas. Desempenho e Ocorrências sem subcards/títulos duplicados; filtros de Desempenho rotulados (Período, Disciplina, Comparação) e gráfico com tokens; Ocorrências com rótulos capitalizados (mapa de legados).
+  - **Parecer Descritivo e Avaliação por Indicadores**: `getContextoPedagogicoTurma` (método, flags, períodos, registro geral, disciplinas com `matriz_disciplina_id`/campo de experiência) e `getPareceresPainelAluno` (sanitização na leitura) em `painel-pessoa.ts`, com validação de escopo; `card-parecer-descritivo.tsx` (filtros Disciplina/Período; registro geral sem Disciplina) e `card-avaliacao-indicadores.tsx` (filtros Disciplina/Campo de Experiência e Período; tabela Indicador/Nível/Observação) exibidos só com `parecer`/`nivel` ativos.
+  - **Quadro de Aulas**: `getQuadroAulas` retorna `{ aulas, intervalos }` com professor de `people` e intervalos de `quadro_aulas.intervalos`; card exibe disciplina + professor e linha(s) de intervalo; `card-ocorrencias.tsx` sem `Card` interno e com capitalização.
+  - **Tokens `accent`**: light `--accent #EEF2FF`/`#1E1B4B`, dark `#334155`/`#F1F5F9`, `--chart-5 #7C3AED` (sem âmbar); hovers migrados para `hover:bg-accent`; gradientes `from-primary to-primary/80`; `StatusBadge info` → tokens `info`; aviso do diálogo de desconto → `warning`; “hoje” do DatePicker e destaques → `primary`; variante `accent` do `Button` removida (Censo → `secondary`); `DESIGN.md`, `.impeccable/design.json`, `AGENTS.md` e `catalog.md` atualizados.
+  - **Verificado**: `npx tsc --noEmit` limpo, `npx next build` verde (61 páginas, mesmas rotas), smoke Node de `calcularResumoMensalidades` OK; eslint sem novos achados nos arquivos novos (baseline pré-existente de `set-state-in-effect`/`any` em arquivos antigos). **Pendência de ambiente**: QA manual do `quickstart.md` (perfis com/sem permissão financeira, múltiplas matrículas, métodos de avaliação, professores/intervalos, dark mode/360px). 0 migrations; 0 novas deps npm; 0 novas rotas.
+  - **Ajustes pós-QA (2026-12-28)**: KPIs do painel reduzidos a 3 (Presenças, Disciplinas na turma, Ocorrências registradas; removido o KPI de desempenho/média da turma); tooltips com ícone `CircleHelp`; ações nos KPIs — "Acompanhar frequências" (confirmação → redireciona para `/gestao-academica/acompanhamento-frequencias?escola&ano&turma&aluno`, com a tela lendo os parâmetros via `useTabSearchParams`), "Ver disciplinas" (modal `modal-disciplinas-turma.tsx` + action `getDisciplinasProfissionaisTurma`, cruzando `turmas_profissionais` e quadro de aulas) e "Ver ocorrências" (confirmação → aba Histórico com scroll/foco no card Ocorrências). `PainelTabs` voltou ao estado local com abas visitadas mantidas montadas (`visitedTabs`, lazy keep-alive) e URL via `history.replaceState`, eliminando o `router.replace` que causava lentidão/remontagem/perda de filtros ao trocar de aba.
+  - **Otimização de rede do Painel do Aluno (2026-12-28)**: causa identificada via CDP/DevTools — ações de servidor são serializadas no cliente e cada card buscava seus dados em efeito próprio (Visão Geral 7 ações ≈4,1s; Desempenho 11 ações ≈3,8s; Histórico 3 ações ≈1,5s), enquanto `verificarSessaoInterna` (5s) e `renovarPresencaInterna` (25s) são heartbeats de sessão da spec 058 e não recarregam dados. Criadas ações agregadas com validação única e consultas paralelas: `getPainelAlunoOverview` (identificação+saúde+KPIs+financeiro, 2 requisições no total ao selecionar aluno), `getDesempenhoPainel` (contexto+períodos+comparativos+parecer+indicadores em 1 requisição), `getHistoricoPainelDados` (sistema+manual+ocorrências em 1), `PainelFinanceiro` reaproveitado do overview (aba Financeiro com 0 requisições), `getQuadroAulas` otimizado; `validarPermissao` passou a usar o RPC de contexto da sessão (`montarContextoPorSessao`) e foi criado `obterPermissoesAtor`/`validarPermissoesComEscola`; `src/lib/painel-financeiro-dados.ts` neutraliza a leitura financeira. Medido em produção local: Visão Geral ~0,5–0,7s (2 reqs), Desempenho ~0,6s (1), Acadêmico ~0,4s (1), Financeiro 0 reqs (instantâneo), Histórico ~0,56s (1); abas já visitadas não refazem requisições; ociosidade mantém apenas heartbeats de sessão.
+  - **Responsividade 360px do Painel do Aluno (2026-12-28)**: Desempenho por Disciplina em barras horizontais (lista) no mobile/tablet (`<lg`) e gráfico vertical no desktop; Evolução do Desempenho com margens/labels compactos no mobile via `useIsMobile` (sem rolagem lateral); Avaliação por Indicadores (card) em minicards no mobile e tabela no desktop; Parecer Descritivo com períodos em `ClickablePill` multi-seleção + "Todos" (padrão nenhum selecionado); Quadro de Aulas em minicards por dia no mobile (`<md`) e tabela sem overflow no desktop (células com quebra de texto); Financeiro com resumos em coluna única no 360px e tabela de mensalidades em cartões no mobile; Histórico Escolar em cartões de linha com expansão no mobile e tabela no desktop; Expansão de Avaliação Numérica e de Indicadores em cartões por disciplina/indicador no mobile e tabelas no desktop. Validado via CDP em 360×800 e 1366×900 (0 overflow de documento/painel, 0 scrollers laterais e 0 erros de console).
+
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/058-sessao-segura-financeiro-portal/plan.md
-Feature: Sessão Segura, Financeiro por Período e Expiração do Portal
-Spec: specs/058-sessao-segura-financeiro-portal/spec.md
-Data model: specs/058-sessao-segura-financeiro-portal/data-model.md
-Quickstart: specs/058-sessao-segura-financeiro-portal/quickstart.md
-Contracts: specs/058-sessao-segura-financeiro-portal/contracts/
+Current plan: specs/059-painel-aluno-financeiro/plan.md
+Feature: Painel do Aluno — Financeiro, Padronização Visual e Ajustes das Abas
+Spec: specs/059-painel-aluno-financeiro/spec.md
+Data model: specs/059-painel-aluno-financeiro/data-model.md
+Quickstart: specs/059-painel-aluno-financeiro/quickstart.md
+Contracts: specs/059-painel-aluno-financeiro/contracts/
 <!-- SPECKIT END -->

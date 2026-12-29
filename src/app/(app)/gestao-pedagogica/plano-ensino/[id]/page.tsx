@@ -276,7 +276,7 @@ export default function PlanoEnsinoDetailPage() {
                 <TabsTrigger
                   key={p}
                   value={String(p)}
-                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-foreground/80 transition-colors hover:bg-accent/10 hover:text-accent-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm"
+                  className="h-10 min-h-[40px] flex-1 rounded-md px-4 text-[14px] font-semibold text-foreground/80 transition-colors hover:bg-accent hover:text-accent-foreground data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm"
                 >
                   {p}º Período
                 </TabsTrigger>

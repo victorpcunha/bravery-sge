@@ -163,8 +163,8 @@ export function CelulaAulaPopover({
           className={cn(
             'flex min-h-[48px] w-full min-w-0 flex-col justify-center gap-0.5 rounded-sm border px-2 py-1.5 text-left transition-colors',
             itemDaCelula
-              ? 'border-border bg-card hover:border-primary/40 hover:bg-accent/5'
-              : 'border-dashed border-border/70 bg-background hover:border-primary/40 hover:bg-accent/5',
+              ? 'border-border bg-card hover:border-primary/40 hover:bg-accent'
+              : 'border-dashed border-border/70 bg-background hover:border-primary/40 hover:bg-accent',
             conflito && 'border-destructive/40 bg-destructive/5'
           )}
         >

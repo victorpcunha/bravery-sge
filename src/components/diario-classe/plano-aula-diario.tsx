@@ -308,7 +308,7 @@ export default function PlanoAulaDiario({ turmaId, disciplinas, pessoaId, readOn
                   title={isFuturo ? 'Aula em data futura — não é possível atribuir plano' : undefined}
                   className={cn(
                     'group flex w-full flex-col gap-2.5 rounded-lg border bg-card p-3 text-left transition-colors',
-                    !isFuturo && 'hover:border-primary/40 hover:bg-accent/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                    !isFuturo && 'hover:border-primary/40 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
                     isFuturo && 'cursor-not-allowed opacity-60',
                     isAplicada && 'border-success/30'
                   )}

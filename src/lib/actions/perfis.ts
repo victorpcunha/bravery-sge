@@ -2,7 +2,7 @@
 
 import { getSupabaseAdmin } from '@/lib/auth'
 import { registrarAuditoria as registrarAuditoriaFramework } from '@/lib/auditoria'
-import { exigirSessaoInterna } from '@/lib/sessoes/sessao-interna'
+import { exigirSessaoInterna, montarContextoPorSessao } from '@/lib/sessoes/sessao-interna'
 import { SessaoError } from '@/lib/sessoes/erros'
 
 const supabase = getSupabaseAdmin()
@@ -446,38 +446,76 @@ export async function validarPermissao(
   if (pessoaId && sessao.pessoaId && pessoaId !== sessao.pessoaId) {
     return false
   }
-  const atorId = sessao.pessoaId
+
+  const contexto = await montarContextoPorSessao(sessao)
+  const atorId = contexto.pessoa?.id ?? sessao.pessoaId
   if (!atorId) return false
+  if (pessoaId && pessoaId !== atorId) return false
+  if (contexto.isSuperAdmin) return true
+  return contexto.permissoes?.[recursoCodigo]?.[acao] === true
+}
 
-  const { data: pessoa } = await supabase
-    .from('people')
-    .select('school_id, is_super_admin')
-    .eq('id', atorId)
-    .maybeSingle()
+export type PermissoesAtor = {
+  autenticado: boolean
+  atorId: string | null
+  isSuperAdmin: boolean
+  schoolId: string | null
+  permissoes: Record<string, boolean>
+}
 
-  if (!pessoa) return false
-  if (pessoa.is_super_admin) return true
+/** Valida a sessão uma única vez e resolve vários recursos do ator pelo contexto da sessão. */
+export async function obterPermissoesAtor(
+  pessoaId: string | null | undefined,
+  recursos: string[],
+  acao: 'visualizar' | 'criar' | 'editar' | 'excluir' = 'visualizar'
+): Promise<PermissoesAtor> {
+  const vazio: PermissoesAtor = {
+    autenticado: false,
+    atorId: null,
+    isSuperAdmin: false,
+    schoolId: null,
+    permissoes: Object.fromEntries(recursos.map(c => [c, false])),
+  }
 
-  const perfilIds = await getPerfilIdsDaPessoa(atorId)
-  if (perfilIds.length === 0) return false
+  const sessao = await exigirSessaoInterna({ tocarPresenca: false })
+  if (pessoaId && sessao.pessoaId && pessoaId !== sessao.pessoaId) return vazio
 
-  const { data: recurso } = await supabase
-    .from('recursos')
-    .select('id')
-    .eq('codigo', recursoCodigo)
-    .single()
+  const contexto = await montarContextoPorSessao(sessao)
+  const atorId = contexto.pessoa?.id ?? sessao.pessoaId
+  if (!atorId) return vazio
+  if (pessoaId && pessoaId !== atorId) return vazio
 
-  if (!recurso) return false
+  const permissoes: Record<string, boolean> = {}
+  for (const codigo of recursos) {
+    permissoes[codigo] = contexto.isSuperAdmin
+      ? true
+      : contexto.permissoes?.[codigo]?.[acao] === true
+  }
 
-  const { data: permissoes } = await supabase
-    .from('perfis_permissoes')
-    .select(acao)
-    .in('perfil_id', perfilIds)
-    .eq('recurso_id', recurso.id)
-    .eq('school_id', pessoa.school_id)
+  return {
+    autenticado: true,
+    atorId,
+    isSuperAdmin: contexto.isSuperAdmin,
+    schoolId: contexto.pessoa?.schoolId ?? null,
+    permissoes,
+  }
+}
 
-  if (!permissoes || permissoes.length === 0) return false
-  return permissoes.some(p => (p as unknown as Record<string, boolean>)[acao] === true)
+/** Valida permissões e confirma que o ator pertence à escola informada (superadmin passa). */
+export async function validarPermissoesComEscola(
+  pessoaId: string | null | undefined,
+  schoolId: string | null | undefined,
+  recursos: string[],
+  acao: 'visualizar' | 'criar' | 'editar' | 'excluir' = 'visualizar'
+): Promise<PermissoesAtor> {
+  const ator = await obterPermissoesAtor(pessoaId, recursos, acao)
+  if (!ator.autenticado) return ator
+  if (schoolId && !ator.isSuperAdmin) {
+    if (!ator.schoolId || ator.schoolId !== schoolId) {
+      throw new SessaoError('ESCOLA_NAO_PERMITIDA')
+    }
+  }
+  return ator
 }
 
 export async function validarPermissaoServer(

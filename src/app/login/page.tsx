@@ -114,7 +114,7 @@ export default function LoginPage() {
       <div className="w-full max-w-md animate-scale-in">
         <div className="text-center mb-8">
           <div className="flex items-center justify-center gap-2 mb-4">
-            <div className="w-14 h-14 bg-gradient-to-br from-primary to-accent rounded-2xl flex items-center justify-center shadow-md">
+            <div className="w-14 h-14 bg-gradient-to-br from-primary to-primary/80 rounded-2xl flex items-center justify-center shadow-md">
               <School className="w-8 h-8 text-primary-foreground" />
             </div>
           </div>
@@ -123,7 +123,7 @@ export default function LoginPage() {
         </div>
 
         <Card className="border border-border shadow-lg">
-          <div className="h-1.5 bg-gradient-to-r from-primary to-accent rounded-t-lg" />
+          <div className="h-1.5 bg-gradient-to-r from-primary to-primary/80 rounded-t-lg" />
           <CardHeader className="pb-2">
             <CardTitle className="text-xl font-semibold text-foreground">Acessar Sistema</CardTitle>
             <CardDescription className="text-muted-foreground">
@@ -151,7 +151,7 @@ export default function LoginPage() {
                           <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                           <Input
                             placeholder="000.000.000-00 ou email@exemplo.com"
-                            className="pl-10 bg-card border-border focus:border-accent focus:ring-accent/20"
+                            className="pl-10 bg-card border-border focus:border-primary focus:ring-primary/20"
                             {...field}
                           />
                         </div>
@@ -173,7 +173,7 @@ export default function LoginPage() {
                           <Input
                             type="password"
                             placeholder="••••••"
-                            className="pl-10 bg-card border-border focus:border-accent focus:ring-accent/20"
+                            className="pl-10 bg-card border-border focus:border-primary focus:ring-primary/20"
                             {...field}
                           />
                         </div>

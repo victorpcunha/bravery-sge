@@ -35,7 +35,7 @@ const etapaTipoLabels: Record<string, string> = {
 const turnoBadgeStyles: Record<string, string> = {
   Matutino: 'bg-primary/10 text-primary border-primary/20',
   Vespertino: 'bg-warning/10 text-warning border-warning/20',
-  Noturno: 'bg-accent/10 text-accent border-accent/20',
+  Noturno: 'bg-info/10 text-info border-info/20',
   Integral: 'bg-success/10 text-success border-success/20',
 }
 

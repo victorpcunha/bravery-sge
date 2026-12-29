@@ -60,7 +60,7 @@ export default function DesignSystemDemoPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 mb-1">
                         <h3 className="text-sm font-semibold text-foreground">{page.title}</h3>
-                        <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-accent/10 text-accent">{page.layout}</span>
+                        <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary">{page.layout}</span>
                       </div>
                       <p className="text-xs text-muted-foreground line-clamp-2">{page.description}</p>
                     </div>

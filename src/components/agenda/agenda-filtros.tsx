@@ -66,7 +66,7 @@ export function AgendaFiltros({ mes, onMesChange, filtro, onFiltroChange }: Prop
                 'flex-1 rounded-sm px-3 py-1.5 text-[13px] font-medium transition-colors',
                 filtro === f.value
                   ? 'bg-primary text-primary-foreground shadow-xs'
-                  : 'text-foreground/80 hover:bg-accent/10'
+                  : 'text-foreground/80 hover:bg-accent'
               )}
               aria-pressed={filtro === f.value}
             >

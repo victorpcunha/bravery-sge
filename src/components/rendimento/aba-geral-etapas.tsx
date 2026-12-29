@@ -80,7 +80,7 @@ function EtapaMultiSelect({
           {opcoes.map(o => (
             <label
               key={o.id}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-[14px] text-foreground hover:bg-accent/10"
+              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-[14px] text-foreground hover:bg-accent"
             >
               <Checkbox
                 checked={selecionadas.includes(o.id)}

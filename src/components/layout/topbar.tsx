@@ -89,7 +89,7 @@ export function Topbar() {
                 )}
                 aria-label="Menu do usuário"
               >
-                <div className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-primary/80 flex items-center justify-center shrink-0">
                   <UserCheck className="w-4 h-4 text-primary-foreground" />
                 </div>
                 <div className="hidden text-left sm:block">
@@ -108,7 +108,7 @@ export function Topbar() {
             >
               <DropdownMenuLabel className="font-normal">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary to-primary/80 flex items-center justify-center shrink-0">
                     <UserCheck className="w-5 h-5 text-primary-foreground" />
                   </div>
                   <div className="min-w-0 flex-1">

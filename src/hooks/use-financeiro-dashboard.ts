@@ -15,6 +15,8 @@ export function useFinanceiroBloco(params: {
   blocos: BlocoFinanceiro[]
   periodoInicial?: PeriodoReferencia
   tipoInicial?: FiltroTipoCobranca
+  /** Dados já carregados em uma única chamada inicial; evita nova busca no mount. */
+  dadosIniciais?: DashboardFinanceiroData | null
 }) {
   const {
     schoolId,
@@ -23,12 +25,14 @@ export function useFinanceiroBloco(params: {
     blocos,
     periodoInicial = 'ano',
     tipoInicial = 'todas',
+    dadosIniciais = null,
   } = params
 
   const [anoSelecionado, setAnoSelecionado] = useState<string | null>(null)
   const [periodo, setPeriodo] = useState<PeriodoReferencia>(periodoInicial)
   const [tipo, setTipo] = useState<FiltroTipoCobranca>(tipoInicial)
-  const [dados, setDados] = useState<DashboardFinanceiroData | null>(null)
+  const [dados, setDados] = useState<DashboardFinanceiroData | null>(dadosIniciais)
+  const pularBuscaInicialRef = useRef(Boolean(dadosIniciais))
   const [erro, setErro] = useState<string | null>(null)
   const [atualizando, setAtualizando] = useState(false)
   const [tentativa, setTentativa] = useState(0)
@@ -39,9 +43,12 @@ export function useFinanceiroBloco(params: {
 
   useEffect(() => {
     if (!habilitado || !schoolId || !pessoaId) return
+    if (pularBuscaInicialRef.current) {
+      pularBuscaInicialRef.current = false
+      return
+    }
     let cancelado = false
     const seq = ++seqRef.current
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- estado assíncrono de carregamento do bloco
     setAtualizando(true)
 
     const blocosAtuais = blocosChave.split(',') as BlocoFinanceiro[]

@@ -2,9 +2,58 @@
 
 import { getSupabaseAdmin } from '@/lib/auth'
 import { classificarRegistroFrequencia } from '@/lib/frequencia-regras'
+import sanitizeHtml from 'sanitize-html'
+import { isParecerVazio } from '@/lib/parecer-utils'
+import { carregarFinanceiroMatriculaRaw } from '@/lib/painel-financeiro-dados'
 
 const supabase = getSupabaseAdmin()
 const RESOURCE = 'gestao-usuarios.painel-aluno'
+
+async function validarEscolaDaTurma(turmaId: string, pessoaLogadaId?: string | null): Promise<string | null> {
+  const { data: turma } = await supabase
+    .from('turmas')
+    .select('school_id')
+    .eq('id', turmaId)
+    .maybeSingle()
+  if (!turma?.school_id) return null
+  if (pessoaLogadaId) {
+    const { validarEscolaDaPessoa } = await import('./perfis')
+    await validarEscolaDaPessoa(pessoaLogadaId, turma.school_id)
+  }
+  return turma.school_id as string
+}
+
+function sanitizarParecerLeitura(texto: string | null): string | null {
+  if (!texto) return null
+  const limpo = sanitizeHtml(texto, {
+    allowedTags: [
+      'p',
+      'br',
+      'strong',
+      'b',
+      'em',
+      'i',
+      'u',
+      's',
+      'strike',
+      'ul',
+      'ol',
+      'li',
+      'blockquote',
+      'pre',
+      'code',
+      'hr',
+      'h1',
+      'h2',
+      'h3',
+      'h4',
+      'h5',
+      'h6',
+    ],
+    allowedAttributes: {},
+  })
+  return isParecerVazio(limpo) ? null : limpo
+}
 
 async function validarPermRead(pessoaId?: string | null) {
   if (pessoaId) {
@@ -30,6 +79,9 @@ export type PessoaResumida = {
 
 export type TurmaResumida = {
   id: string
+  matricula_id: string
+  ano_letivo_id: string
+  ano_letivo_descricao: string
   nome: string
   etapa_nome: string
 }
@@ -149,6 +201,16 @@ export type QuadroAulaItem = {
   professor_nome: string | null
 }
 
+export type IntervaloQuadroItem = {
+  hora_inicial: string
+  hora_final: string
+}
+
+export type QuadroAulasPainel = {
+  aulas: QuadroAulaItem[]
+  intervalos: IntervaloQuadroItem[]
+}
+
 export type NotasDetalhadas = {
   disciplinas: Array<{
     disciplina_id: string
@@ -184,6 +246,47 @@ export type IndicadoresAvaliados = {
       }>
     }>
   }>
+}
+
+export type DisciplinaContextoPedagogico = {
+  matriz_disciplina_id: string
+  disciplina_id: string
+  nome: string
+}
+
+export type ContextoPedagogicoTurma = {
+  temParecer: boolean
+  temIndicador: boolean
+  registroGeralParecer: boolean
+  quantidadePeriodosParecer: number
+  quantidadePeriodosNivel: number
+  quantidadePeriodosNumerico: number
+  disciplinas: DisciplinaContextoPedagogico[]
+}
+
+export type DesempenhoPainelDados = {
+  contexto: ContextoPedagogicoTurma | null
+  periodos: PeriodoAvaliacao[]
+  comparativos: Array<DesempenhoComparativo | null>
+  pareceres: ParecerPainel[]
+  indicadores: IndicadoresAvaliados
+}
+
+export type PainelAlunoOverview = {
+  dadosPessoais: DadosPessoais | null
+  saude: SaudeEstudante | null
+  resumo: ResumoAluno | null
+  situacao: string | null
+  financeiro: import('@/lib/faturamento-tipos').FinanceiroMatriculaPainel | null
+  financeiroErro: string | null
+}
+
+export type ParecerPainel = {
+  id: string
+  disciplina_id: string | null
+  periodo: number
+  texto_parecer: string | null
+  updated_at: string | null
 }
 
 export type HistoricoManualRecord = {
@@ -325,7 +428,7 @@ export async function getTurmasDaPessoa(
 
   let matTurmaQuery = supabase
     .from('academico_matriculas')
-    .select('turma_id, turmas!turma_id(nome, etapa_ensino_id)')
+    .select('id, turma_id, ano_letivo_id, turmas!turma_id(nome, etapa_ensino_id)')
     .eq('aluno_id', pessoaId)
     .eq('ano_letivo_id', anoVigente.id)
     .eq('ativo', true)
@@ -345,20 +448,19 @@ export async function getTurmasDaPessoa(
     .in('id', etapaIds)
 
   const mapaEtapas = new Map((etapas || []).map(e => [e.id, e.nome]))
+  const descricaoAno = anoVigente.descricao || String(anoVigente.id).slice(0, 4)
 
   return data.map(item => ({
     id: item.turma_id,
+    matricula_id: item.id,
+    ano_letivo_id: item.ano_letivo_id || anoVigente.id,
+    ano_letivo_descricao: descricaoAno,
     nome: (item.turmas as any)?.nome || '',
     etapa_nome: mapaEtapas.get((item.turmas as any)?.etapa_ensino_id) || '',
   }))
 }
 
-export async function getDadosPessoais(
-  pessoaId: string,
-  pessoaLogadaId?: string | null
-): Promise<DadosPessoais | null> {
-  await validarPermRead(pessoaLogadaId)
-
+async function obterDadosPessoaisRaw(pessoaId: string): Promise<DadosPessoais | null> {
   const { data } = await supabase
     .from('people')
     .select('id, nome_completo, data_nascimento, sexo, cpf, logradouro, numero, bairro, complemento, municipio_residencia, telefone_celular, telefone_fixo, whatsapp, telefone_secundario, email, filiacao_declarada, filiacao_1, filiacao_2')
@@ -369,13 +471,18 @@ export async function getDadosPessoais(
   return data as DadosPessoais
 }
 
-export async function getSaudeEstudante(
+export async function getDadosPessoais(
   pessoaId: string,
-  schoolId: string | null,
   pessoaLogadaId?: string | null
-): Promise<SaudeEstudante | null> {
+): Promise<DadosPessoais | null> {
   await validarPermRead(pessoaLogadaId)
+  return obterDadosPessoaisRaw(pessoaId)
+}
 
+async function obterSaudeEstudanteRaw(
+  pessoaId: string,
+  schoolId: string | null
+): Promise<SaudeEstudante | null> {
   let saudeQuery = supabase
     .from('saude_estudantes')
     .select('medicamentos, condicoes')
@@ -408,6 +515,15 @@ export async function getSaudeEstudante(
     condicoes: saudeRes.data?.condicoes || null,
     ...(peopleRes.data || {}),
   } as SaudeEstudante
+}
+
+export async function getSaudeEstudante(
+  pessoaId: string,
+  schoolId: string | null,
+  pessoaLogadaId?: string | null
+): Promise<SaudeEstudante | null> {
+  await validarPermRead(pessoaLogadaId)
+  return obterSaudeEstudanteRaw(pessoaId, schoolId)
 }
 
 export async function getFrequenciaGeral(
@@ -666,13 +782,8 @@ async function resolverCriterioFrequencia(turmas: TurmaCombo[]): Promise<Map<str
   return mapa
 }
 
-export async function getHistoricoSistema(
-  pessoaId: string,
-  pessoaLogadaId?: string | null
-): Promise<HistoricoAno[]> {
-  await validarPermRead(pessoaLogadaId)
-
-  const { data, error } = await supabase
+async function obterHistoricoSistemaRaw(pessoaId: string): Promise<HistoricoAno[]> {
+  const { data } = await supabase
     .from('academico_matriculas')
     .select('id, ano_letivo_id, turma_id, situacao')
     .eq('aluno_id', pessoaId)
@@ -683,67 +794,72 @@ export async function getHistoricoSistema(
   const anoIds = [...new Set(data.map(m => m.ano_letivo_id))]
   const turmaIds = [...new Set(data.map(m => m.turma_id))]
 
-  const { data: anos } = await supabase
-    .from('academico_anos_letivos')
-    .select('id, descricao')
-    .in('id', anoIds)
-
-  const { data: turmas } = await supabase
-    .from('turmas')
-    .select('id, nome, school_id, ano_letivo_id, etapa_ensino_id')
-    .in('id', turmaIds)
+  const [{ data: anos }, { data: turmas }] = await Promise.all([
+    supabase.from('academico_anos_letivos').select('id, descricao').in('id', anoIds),
+    supabase
+      .from('turmas')
+      .select('id, nome, school_id, ano_letivo_id, etapa_ensino_id')
+      .in('id', turmaIds),
+  ])
 
   const etapaIds = [...new Set((turmas || []).map(t => t.etapa_ensino_id).filter(Boolean))]
-  const { data: etapas } = etapaIds.length
-    ? await supabase.from('academico_etapas_ensino').select('id, etapa_nome').in('id', etapaIds)
-    : { data: [] }
+  const [{ data: etapas }, criterioMap] = await Promise.all([
+    etapaIds.length
+      ? supabase.from('academico_etapas_ensino').select('id, etapa_nome').in('id', etapaIds)
+      : Promise.resolve({ data: [] as Array<{ id: string; etapa_nome: string }> }),
+    resolverCriterioFrequencia((turmas || []) as TurmaCombo[]),
+  ])
 
   const anoMap = new Map<string, number>()
-  for (const a of anos || []) {
-    const num = parseInt((a as any).descricao?.toString().replace(/\D/g, ''))
+  for (const a of (anos || []) as Array<{ id: string; descricao: string | null }>) {
+    const num = parseInt(a.descricao?.toString().replace(/\D/g, '') || '')
     if (!isNaN(num)) anoMap.set(a.id, num)
   }
   const turmaMap = new Map((turmas || []).map(t => [t.id, t]))
-  const etapaMap = new Map((etapas || []).map((e: any) => [e.id, e.etapa_nome]))
+  const etapaMap = new Map((etapas || []).map(e => [e.id, e.etapa_nome]))
 
-  const criterioMap = await resolverCriterioFrequencia((turmas || []) as TurmaCombo[])
+  const registrosPorMatricula = await Promise.all(
+    data.map(async (m) => {
+      const freqTable = criterioMap.get(m.turma_id) === 'por_aula' ? 'academico_frequencias_aula' : 'academico_frequencias_dia'
+      const { data: registros } = await supabase
+        .from(freqTable)
+        .select('status, justificativa_abonada')
+        .eq('aluno_id', pessoaId)
+        .eq('turma_id', m.turma_id)
+        .not('status', 'is', null)
+      return { m, registros: registros || [] }
+    })
+  )
 
-  const historico: HistoricoAno[] = []
-
-  for (const m of data) {
-    const rawAno = anoMap.get(m.ano_letivo_id)
-    const ano = rawAno ?? 0
-    const turma = turmaMap.get(m.turma_id)
-    const freqTable = criterioMap.get(m.turma_id) === 'por_aula' ? 'academico_frequencias_aula' : 'academico_frequencias_dia'
-
-    const { data: registros } = await supabase
-      .from(freqTable)
-      .select('status, justificativa_abonada')
-      .eq('aluno_id', pessoaId)
-      .eq('turma_id', m.turma_id)
-      .not('status', 'is', null)
-
+  return registrosPorMatricula.map(({ m, registros }) => {
     let presencas = 0
     let total = 0
-    for (const r of registros || []) {
+    for (const r of registros) {
       const classificacao = classificarRegistroFrequencia(r.status, r.justificativa_abonada)
       if (!classificacao.presenca && !classificacao.falta) continue
       total++
       if (classificacao.presenca) presencas++
     }
-
-    historico.push({
+    const turma = turmaMap.get(m.turma_id) as { nome?: string; etapa_ensino_id?: string } | undefined
+    const ano = anoMap.get(m.ano_letivo_id) ?? 0
+    return {
       ano_letivo_id: m.ano_letivo_id,
       ano,
       turma_id: m.turma_id,
       turma_nome: turma?.nome || '',
-      etapa_nome: turma ? etapaMap.get(turma.etapa_ensino_id) || '' : '',
+      etapa_nome: turma?.etapa_ensino_id ? etapaMap.get(turma.etapa_ensino_id) || '' : '',
       situacao: m.situacao,
       frequencia_percentual: total ? Math.round((presencas / total) * 100) : null,
-    })
-  }
+    }
+  })
+}
 
-  return historico
+export async function getHistoricoSistema(
+  pessoaId: string,
+  pessoaLogadaId?: string | null
+): Promise<HistoricoAno[]> {
+  await validarPermRead(pessoaLogadaId)
+  return obterHistoricoSistemaRaw(pessoaId)
 }
 
 export async function getNotasDetalhadas(
@@ -964,13 +1080,10 @@ export async function getNotasDetalhadas(
   return { disciplinas, total_dias_letivos: totalDias }
 }
 
-export async function getIndicadoresAvaliados(
+async function obterIndicadoresAvaliadosRaw(
   pessoaId: string,
-  turmaId: string,
-  pessoaLogadaId?: string | null
+  turmaId: string
 ): Promise<IndicadoresAvaliados> {
-  await validarPermRead(pessoaLogadaId)
-
   const { data } = await supabase
     .from('academico_avaliacoes_indicadores')
     .select(`
@@ -1083,12 +1196,162 @@ export async function getIndicadoresAvaliados(
   return { disciplinas }
 }
 
-export async function getQuadroAulas(
+export async function getIndicadoresAvaliados(
+  pessoaId: string,
   turmaId: string,
   pessoaLogadaId?: string | null
-): Promise<QuadroAulaItem[]> {
+): Promise<IndicadoresAvaliados> {
+  await validarPermRead(pessoaLogadaId)
+  await validarEscolaDaTurma(turmaId, pessoaLogadaId)
+  return obterIndicadoresAvaliadosRaw(pessoaId, turmaId)
+}
+
+async function carregarDisciplinasDaTurma(turmaId: string): Promise<DisciplinaContextoPedagogico[]> {
+  const { data: turmasDisc } = await supabase
+    .from('turmas_disciplinas')
+    .select('id, matriz_disciplina_id')
+    .eq('turma_id', turmaId)
+
+  const matrizIds = [...new Set((turmasDisc || []).map(td => td.matriz_disciplina_id).filter(Boolean))] as string[]
+  if (matrizIds.length === 0) return []
+
+  const { data: itens } = await supabase
+    .from('academico_matriz_disciplinas')
+    .select('id, disciplina_id, campo_experiencia_catalogo_id')
+    .in('id', matrizIds)
+
+  const matrizPorId = new Map<string, { id: string; disciplina_id: string | null; campo_experiencia_catalogo_id: string | null }>()
+  for (const item of (itens || []) as Array<{
+    id: string
+    disciplina_id: string | null
+    campo_experiencia_catalogo_id: string | null
+  }>) {
+    matrizPorId.set(item.id, item)
+  }
+
+  const discIds = [...new Set([...matrizPorId.values()].map(i => i.disciplina_id).filter(Boolean))] as string[]
+  const catalogoIds = [...new Set(
+    [...matrizPorId.values()].map(i => i.campo_experiencia_catalogo_id).filter(Boolean)
+  )] as string[]
+
+  const [discsRes, catalogoRes] = await Promise.all([
+    discIds.length > 0
+      ? supabase.from('academico_disciplinas').select('id, nome').in('id', discIds)
+      : Promise.resolve({ data: [] as Array<{ id: string; nome: string }> }),
+    catalogoIds.length > 0
+      ? supabase
+          .from('academico_campos_experiencia_catalogo')
+          .select('id, campo_experiencia_id')
+          .in('id', catalogoIds)
+      : Promise.resolve({ data: [] as Array<{ id: string; campo_experiencia_id: string }> }),
+  ])
+
+  const nomesDisciplina = new Map<string, string>()
+  for (const d of (discsRes.data || []) as Array<{ id: string; nome: string }>) {
+    nomesDisciplina.set(d.id, d.nome)
+  }
+
+  const catalogoPorId = new Map(
+    ((catalogoRes.data || []) as Array<{ id: string; campo_experiencia_id: string }>).map(c => [c.id, c.campo_experiencia_id])
+  )
+  const campoIds = [...new Set([...catalogoPorId.values()].filter(Boolean))]
+  const nomesCampo = new Map<string, string>()
+  if (campoIds.length > 0) {
+    const { data: campos } = await supabase
+      .from('bncc_campos_experiencia')
+      .select('id, nome')
+      .in('id', campoIds)
+    for (const c of (campos || []) as Array<{ id: string; nome: string }>) {
+      nomesCampo.set(c.id, c.nome)
+    }
+  }
+
+  const nomeCampoPorMatriz = new Map<string, string>()
+  for (const [matrizId, item] of matrizPorId) {
+    if (item.campo_experiencia_catalogo_id) {
+      const campoId = catalogoPorId.get(item.campo_experiencia_catalogo_id)
+      const nome = campoId ? nomesCampo.get(campoId) : null
+      if (nome) nomeCampoPorMatriz.set(matrizId, nome)
+    }
+  }
+
+  const disciplinas: DisciplinaContextoPedagogico[] = []
+  for (const td of (turmasDisc || []) as Array<{ matriz_disciplina_id: string | null }>) {
+    const matrizId = td.matriz_disciplina_id
+    if (!matrizId) continue
+    const item = matrizPorId.get(matrizId)
+    const nome = item?.disciplina_id
+      ? nomesDisciplina.get(item.disciplina_id) || ''
+      : nomeCampoPorMatriz.get(matrizId) || ''
+    if (!nome) continue
+    disciplinas.push({
+      matriz_disciplina_id: matrizId,
+      disciplina_id: item?.disciplina_id || '',
+      nome,
+    })
+  }
+  disciplinas.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+  return disciplinas
+}
+
+export type DisciplinaProfissionaisPainel = {
+  matriz_disciplina_id: string
+  nome: string
+  profissionais: string[]
+}
+
+export type DisciplinasProfissionaisTurma = {
+  turma_nome: string
+  disciplinas: DisciplinaProfissionaisPainel[]
+}
+
+export async function getDisciplinasProfissionaisTurma(
+  turmaId: string,
+  pessoaLogadaId?: string | null
+): Promise<DisciplinasProfissionaisTurma> {
   await validarPermRead(pessoaLogadaId)
 
+  const { data: turma } = await supabase
+    .from('turmas')
+    .select('id, nome, school_id')
+    .eq('id', turmaId)
+    .maybeSingle()
+
+  if (!turma) throw new Error('Turma não encontrada')
+  if (pessoaLogadaId) {
+    const { validarEscolaDaPessoa } = await import('./perfis')
+    await validarEscolaDaPessoa(pessoaLogadaId, turma.school_id)
+  }
+
+  const disciplinas = await carregarDisciplinasDaTurma(turmaId)
+  const nomesPorMatriz = new Map<string, Set<string>>()
+  const adicionarProf = (matrizId: string, nome: string) => {
+    if (!nome) return
+    const set = nomesPorMatriz.get(matrizId) || new Set<string>()
+    set.add(nome)
+    nomesPorMatriz.set(matrizId, set)
+  }
+
+  const { data: vinculos } = await supabase
+    .from('turmas_profissionais')
+    .select('person_id, disciplinas_ids, people(nome_completo)')
+    .eq('turma_id', turmaId)
+    .eq('ativo', true)
+
+  type VinculoRow = {
+    disciplinas_ids: string[] | null
+    people: { nome_completo: string | null } | Array<{ nome_completo: string | null }> | null
+  }
+  for (const v of (vinculos || []) as unknown as VinculoRow[]) {
+    const nome = Array.isArray(v.people)
+      ? v.people[0]?.nome_completo || ''
+      : v.people?.nome_completo || ''
+    for (const matrizId of (v.disciplinas_ids || [])) {
+      adicionarProf(matrizId, nome)
+    }
+  }
+
+  // Fallback/complemento: professores alocados no Quadro de Aulas ativo
   const { data: quadro } = await supabase
     .from('quadro_aulas')
     .select('id')
@@ -1096,51 +1359,434 @@ export async function getQuadroAulas(
     .eq('ativo', true)
     .maybeSingle()
 
-  if (!quadro) return []
+  if (quadro?.id) {
+    const { data: horarios } = await supabase
+      .from('quadro_aulas_horarios')
+      .select('professor_id, disciplina_id')
+      .eq('quadro_aula_id', quadro.id)
+      .eq('ativo', true)
+      .not('professor_id', 'is', null)
+      .not('disciplina_id', 'is', null)
+
+    const profIds = [...new Set(((horarios || []) as Array<{ professor_id: string | null }>).map(h => h.professor_id).filter((id): id is string => Boolean(id)))]
+    if (profIds.length > 0) {
+      const { data: profs } = await supabase
+        .from('people')
+        .select('id, nome_completo')
+        .in('id', profIds)
+      const nomePorId = new Map(
+        ((profs || []) as Array<{ id: string; nome_completo: string | null }>).map(p => [p.id, p.nome_completo || ''])
+      )
+      for (const h of (horarios || []) as Array<{ professor_id: string | null; disciplina_id: string | null }>) {
+        if (h.professor_id && h.disciplina_id) {
+          adicionarProf(h.disciplina_id, nomePorId.get(h.professor_id) || '')
+        }
+      }
+    }
+  }
+
+  return {
+    turma_nome: turma.nome || '',
+    disciplinas: disciplinas.map(d => ({
+      matriz_disciplina_id: d.matriz_disciplina_id,
+      nome: d.nome,
+      profissionais: [...(nomesPorMatriz.get(d.matriz_disciplina_id) || new Set<string>())]
+        .sort((a, b) => a.localeCompare(b, 'pt-BR')),
+    })),
+  }
+}
+
+type TurmaInfoContexto = {
+  school_id: string
+  ano_letivo_id: string
+  etapa_ensino_id: string | null
+}
+
+async function obterContextoPedagogicoTurmaRaw(
+  turmaId: string,
+  turmaDada?: TurmaInfoContexto | null
+): Promise<ContextoPedagogicoTurma | null> {
+  let turma = turmaDada ?? null
+  const disciplinasPromise = carregarDisciplinasDaTurma(turmaId)
+
+  if (!turma) {
+    const { data } = await supabase
+      .from('turmas')
+      .select('school_id, ano_letivo_id, etapa_ensino_id')
+      .eq('id', turmaId)
+      .maybeSingle()
+    turma = (data as TurmaInfoContexto | null) ?? null
+  }
+
+  const disciplinas = await disciplinasPromise
+  if (!turma) return null
+  if (!turma.etapa_ensino_id) return null
+
+  const { data: matriz } = await supabase
+    .from('academico_matrizes_curriculares')
+    .select('metodo_avaliacao_id')
+    .eq('school_id', turma.school_id)
+    .eq('ano_letivo_id', turma.ano_letivo_id)
+    .eq('etapa_ensino_id', turma.etapa_ensino_id)
+    .limit(1)
+    .maybeSingle()
+
+  if (!matriz?.metodo_avaliacao_id) return null
+
+  const [{ data: metodo }, { data: parecerConfig }] = await Promise.all([
+    supabase
+      .from('academico_metodos_avaliacao')
+      .select('tipos_avaliacao, quantidade_periodos_numerico, quantidade_periodos_parecer, quantidade_periodos_nivel')
+      .eq('id', matriz.metodo_avaliacao_id)
+      .maybeSingle(),
+    supabase
+      .from('academico_metodos_parecer')
+      .select('registro_geral')
+      .eq('metodo_id', matriz.metodo_avaliacao_id)
+      .maybeSingle(),
+  ])
+
+  if (!metodo) return null
+
+  const tipos = (metodo.tipos_avaliacao || {}) as Record<string, unknown>
+  const flagAtiva = (valor: unknown) => valor === true || valor === 'true'
+
+  return {
+    temParecer: flagAtiva(tipos.parecer),
+    temIndicador: flagAtiva(tipos.nivel),
+    registroGeralParecer: parecerConfig?.registro_geral === true,
+    quantidadePeriodosParecer: Number(metodo.quantidade_periodos_parecer) || 4,
+    quantidadePeriodosNivel: Number(metodo.quantidade_periodos_nivel) || 4,
+    quantidadePeriodosNumerico: Number(metodo.quantidade_periodos_numerico) || 0,
+    disciplinas,
+  }
+}
+
+export async function getContextoPedagogicoTurma(
+  turmaId: string,
+  pessoaLogadaId?: string | null
+): Promise<ContextoPedagogicoTurma | null> {
+  await validarPermRead(pessoaLogadaId)
+  const schoolId = await validarEscolaDaTurma(turmaId, pessoaLogadaId)
+  if (!schoolId) return null
+  return obterContextoPedagogicoTurmaRaw(turmaId)
+}
+
+async function obterPareceresPainelRaw(alunoId: string, schoolId: string): Promise<ParecerPainel[]> {
+  const { data, error } = await supabase
+    .from('academico_pareceres_descritivos')
+    .select('id, disciplina_id, periodo, texto_parecer, updated_at')
+    .eq('aluno_id', alunoId)
+    .eq('school_id', schoolId)
+    .order('periodo')
+
+  if (error) throw error
+
+  return ((data || []) as Array<{
+    id: string
+    disciplina_id: string | null
+    periodo: number
+    texto_parecer: string | null
+    updated_at: string | null
+  }>).map((p) => ({
+    id: p.id,
+    disciplina_id: p.disciplina_id ?? null,
+    periodo: Number(p.periodo) || 0,
+    texto_parecer: sanitizarParecerLeitura(p.texto_parecer),
+    updated_at: p.updated_at,
+  }))
+}
+
+export async function getPareceresPainelAluno(
+  alunoId: string,
+  turmaId: string,
+  pessoaLogadaId?: string | null
+): Promise<ParecerPainel[]> {
+  await validarPermRead(pessoaLogadaId)
+  const schoolId = await validarEscolaDaTurma(turmaId, pessoaLogadaId)
+  if (!schoolId) return []
+  return obterPareceresPainelRaw(alunoId, schoolId)
+}
+
+export async function getDesempenhoPainel(
+  pessoaId: string,
+  turmaId: string,
+  pessoaLogadaId?: string | null
+): Promise<DesempenhoPainelDados> {
+  const { obterPermissoesAtor } = await import('./perfis')
+  const [ator, turmaRes] = await Promise.all([
+    obterPermissoesAtor(pessoaLogadaId, [RESOURCE], 'visualizar'),
+    supabase
+      .from('turmas')
+      .select('school_id, ano_letivo_id, etapa_ensino_id')
+      .eq('id', turmaId)
+      .maybeSingle(),
+  ])
+
+  if (!ator.autenticado || !ator.permissoes[RESOURCE]) {
+    throw new Error('Acesso negado: permissão insuficiente')
+  }
+
+  const schoolId = turmaRes.data?.school_id as string | undefined
+  if (!schoolId) {
+    return {
+      contexto: null,
+      periodos: [],
+      comparativos: [],
+      pareceres: [],
+      indicadores: { disciplinas: [] },
+    }
+  }
+  if (!ator.isSuperAdmin && ator.schoolId !== schoolId) {
+    throw new Error('Acesso negado: permissão insuficiente')
+  }
+
+  const turmaInfo = turmaRes.data as {
+    school_id: string
+    ano_letivo_id: string
+    etapa_ensino_id: string | null
+  } | null
+
+  const [contexto, pareceres, indicadores, notasRes] = await Promise.all([
+    obterContextoPedagogicoTurmaRaw(turmaId, turmaInfo),
+    obterPareceresPainelRaw(pessoaId, schoolId),
+    obterIndicadoresAvaliadosRaw(pessoaId, turmaId),
+    supabase
+      .from('academico_notas')
+      .select('aluno_id, disciplina_id, valor, periodo')
+      .eq('turma_id', turmaId)
+      .not('valor', 'is', null),
+  ])
+
+  const quantidadePeriodos = contexto?.quantidadePeriodosNumerico || 0
+  const periodos: PeriodoAvaliacao[] = Array.from({ length: quantidadePeriodos }, (_, i) => ({
+    numero: i + 1,
+    label: `${i + 1}º Período`,
+  }))
+
+  const notas = (notasRes.data || []) as Array<{
+    aluno_id: string
+    disciplina_id: string | null
+    valor: number | string | null
+    periodo: number | null
+  }>
+
+  const nomePorDisciplina = new Map<string, string>()
+  for (const d of contexto?.disciplinas || []) {
+    nomePorDisciplina.set(d.matriz_disciplina_id, d.nome)
+  }
+
+  const idsSemNome = [...new Set(
+    notas
+      .map(n => n.disciplina_id)
+      .filter((id): id is string => Boolean(id) && !nomePorDisciplina.has(id as string))
+  )]
+  if (idsSemNome.length > 0) {
+    const { data: matrizes } = await supabase
+      .from('academico_matriz_disciplinas')
+      .select('id, disciplina:disciplina_id(nome)')
+      .in('id', idsSemNome)
+    for (const m of (matrizes || []) as unknown as Array<{
+      id: string
+      disciplina: { nome: string } | Array<{ nome: string }> | null
+    }>) {
+      const disciplina = Array.isArray(m.disciplina) ? m.disciplina[0] : m.disciplina
+      nomePorDisciplina.set(m.id, disciplina?.nome || m.id)
+    }
+  }
+
+  const comparativos: Array<DesempenhoComparativo | null> = periodos.map((p) => {
+    const notasPeriodo = notas.filter(n => Number(n.periodo) === p.numero)
+    if (notasPeriodo.length === 0) return null
+
+    const porDisciplina = new Map<string, { notasAluno: number[]; notasTurma: number[] }>()
+    for (const n of notasPeriodo) {
+      if (!n.disciplina_id || n.valor === null || n.valor === undefined) continue
+      const valor = Number(n.valor)
+      if (!Number.isFinite(valor)) continue
+      const entry = porDisciplina.get(n.disciplina_id) || { notasAluno: [], notasTurma: [] }
+      if (n.aluno_id === pessoaId) entry.notasAluno.push(valor)
+      entry.notasTurma.push(valor)
+      porDisciplina.set(n.disciplina_id, entry)
+    }
+
+    const disciplinas = [...porDisciplina.entries()]
+      .map(([disciplina_id, entry]) => {
+        const aluno_nota = entry.notasAluno.length
+          ? Math.round((entry.notasAluno.reduce((a, b) => a + b, 0) / entry.notasAluno.length) * 100) / 100
+          : null
+        const turma_media = Math.round((entry.notasTurma.reduce((a, b) => a + b, 0) / entry.notasTurma.length) * 100) / 100
+        return {
+          disciplina_id,
+          disciplina_nome: nomePorDisciplina.get(disciplina_id) || disciplina_id,
+          aluno_nota,
+          turma_media,
+        }
+      })
+      .sort((a, b) => a.disciplina_nome.localeCompare(b.disciplina_nome, 'pt-BR'))
+
+    return { periodo: p.numero, disciplinas }
+  })
+
+  return { contexto, periodos, comparativos, pareceres, indicadores }
+}
+
+export async function getPainelAlunoOverview(
+  pessoaId: string,
+  turmaId: string | null,
+  matriculaId: string | null,
+  schoolId: string | null,
+  pessoaLogadaId?: string | null
+): Promise<PainelAlunoOverview> {
+  const { validarPermissoesComEscola } = await import('./perfis')
+  const ator = await validarPermissoesComEscola(
+    pessoaLogadaId,
+    schoolId,
+    [RESOURCE, 'faturamento.visao-geral', 'faturamento.cobrancas'],
+    'visualizar'
+  )
+  if (!ator.autenticado || !ator.permissoes[RESOURCE]) {
+    throw new Error('Acesso negado: permissão insuficiente')
+  }
+  const podeFinanceiro = ator.permissoes['faturamento.visao-geral'] || ator.permissoes['faturamento.cobrancas']
+
+  const financeiroPromise = (async (): Promise<{
+    financeiro: PainelAlunoOverview['financeiro']
+    financeiroErro: string | null
+  }> => {
+    if (!turmaId || !matriculaId || !podeFinanceiro) return { financeiro: null, financeiroErro: null }
+    try {
+      const carregado = await carregarFinanceiroMatriculaRaw(matriculaId)
+      if (!carregado) return { financeiro: null, financeiroErro: 'Matrícula não encontrada' }
+      if (schoolId && carregado.schoolId !== schoolId) {
+        return { financeiro: null, financeiroErro: 'Acesso negado: permissão insuficiente' }
+      }
+      return { financeiro: carregado.dados, financeiroErro: null }
+    } catch (e: unknown) {
+      return {
+        financeiro: null,
+        financeiroErro: e instanceof Error ? e.message : 'Não foi possível carregar os dados financeiros.',
+      }
+    }
+  })()
+
+  const [dadosPessoais, saude, resumo, situacao, financeiroResult] = await Promise.all([
+    obterDadosPessoaisRaw(pessoaId),
+    obterSaudeEstudanteRaw(pessoaId, schoolId),
+    turmaId ? obterResumoAlunoRaw(pessoaId, turmaId, schoolId).catch(() => null) : Promise.resolve(null),
+    turmaId ? obterSituacaoMatriculaRaw(pessoaId, turmaId).catch(() => null) : Promise.resolve(null),
+    financeiroPromise,
+  ])
+
+  return {
+    dadosPessoais,
+    saude,
+    resumo,
+    situacao,
+    financeiro: financeiroResult.financeiro,
+    financeiroErro: financeiroResult.financeiroErro,
+  }
+}
+
+export async function getQuadroAulas(
+  turmaId: string,
+  pessoaLogadaId?: string | null
+): Promise<QuadroAulasPainel> {
+  const { obterPermissoesAtor } = await import('./perfis')
+  const [ator, turmaRes] = await Promise.all([
+    obterPermissoesAtor(pessoaLogadaId, [RESOURCE], 'visualizar'),
+    supabase.from('turmas').select('school_id').eq('id', turmaId).maybeSingle(),
+  ])
+  if (!ator.autenticado || !ator.permissoes[RESOURCE]) {
+    throw new Error('Acesso negado: permissão insuficiente')
+  }
+  const schoolIdTurma = turmaRes.data?.school_id as string | undefined
+  if (!schoolIdTurma) return { aulas: [], intervalos: [] }
+  if (!ator.isSuperAdmin && ator.schoolId !== schoolIdTurma) {
+    throw new Error('Acesso negado: permissão insuficiente')
+  }
+
+  const { data: quadro } = await supabase
+    .from('quadro_aulas')
+    .select('id, intervalos')
+    .eq('turma_id', turmaId)
+    .eq('ativo', true)
+    .maybeSingle()
+
+  if (!quadro) return { aulas: [], intervalos: [] }
 
   const { data: horarios } = await supabase
     .from('quadro_aulas_horarios')
-    .select('dia_semana, horario_inicial, horario_final, disciplina_id')
+    .select('dia_semana, horario_inicial, horario_final, disciplina_id, professor_id')
     .eq('quadro_aula_id', quadro.id)
     .eq('ativo', true)
     .order('dia_semana')
     .order('horario_inicial')
 
-  if (!horarios) return []
+  const rows = (horarios || []) as Array<{
+    dia_semana: number
+    horario_inicial: string
+    horario_final: string
+    disciplina_id: string | null
+    professor_id: string | null
+  }>
 
-  const discIds = [...new Set(horarios.map(h => h.disciplina_id).filter(Boolean as unknown as any))] as string[]
+  const discIds = [...new Set(rows.map(h => h.disciplina_id).filter((id): id is string => Boolean(id)))]
+  const profIds = [...new Set(rows.map(h => h.professor_id).filter((id): id is string => Boolean(id)))]
 
-  const { data: discNames } = discIds.length
-    ? await supabase
-        .from('academico_matriz_disciplinas')
-        .select('id, disciplina:disciplina_id(nome)')
-        .in('id', discIds)
-    : { data: [] }
+  const [{ data: discNames }, { data: profNames }] = await Promise.all([
+    discIds.length
+      ? supabase
+          .from('academico_matriz_disciplinas')
+          .select('id, disciplina:disciplina_id(nome)')
+          .in('id', discIds)
+      : Promise.resolve({ data: [] }),
+    profIds.length
+      ? supabase.from('people').select('id, nome_completo').in('id', profIds)
+      : Promise.resolve({ data: [] }),
+  ])
 
   const mapaNomes = new Map<string, string>()
   if (discNames) {
-    for (const d of discNames) {
+    for (const d of discNames as Array<{ id: string; disciplina: { nome: string } | null }>) {
       const disciplina = d.disciplina as unknown as { nome: string } | null
       mapaNomes.set(d.id, disciplina?.nome || d.id)
     }
   }
 
-  return horarios.map(h => ({
-    dia_semana: h.dia_semana,
-    horario_inicial: h.horario_inicial.slice(0, 5),
-    horario_final: h.horario_final.slice(0, 5),
-    disciplina_nome: h.disciplina_id ? mapaNomes.get(h.disciplina_id) || '' : '',
-    professor_nome: null,
-  }))
+  const mapaProfs = new Map<string, string>()
+  for (const p of (profNames || []) as Array<{ id: string; nome_completo: string | null }>) {
+    if (p.nome_completo) mapaProfs.set(p.id, p.nome_completo)
+  }
+
+  const intervalos: IntervaloQuadroItem[] = []
+  const intervalosRaw = Array.isArray(quadro.intervalos) ? quadro.intervalos : []
+  for (const item of intervalosRaw as Array<{ hora_inicial?: string; hora_final?: string }>) {
+    const horaInicial = String(item?.hora_inicial || '').slice(0, 5)
+    const horaFinal = String(item?.hora_final || '').slice(0, 5)
+    if (!/^\d{2}:\d{2}$/.test(horaInicial) || !/^\d{2}:\d{2}$/.test(horaFinal) || horaFinal <= horaInicial) {
+      continue
+    }
+    intervalos.push({ hora_inicial: horaInicial, hora_final: horaFinal })
+  }
+  intervalos.sort((a, b) => a.hora_inicial.localeCompare(b.hora_inicial))
+
+  return {
+    aulas: rows.map(h => ({
+      dia_semana: h.dia_semana,
+      horario_inicial: String(h.horario_inicial).slice(0, 5),
+      horario_final: String(h.horario_final).slice(0, 5),
+      disciplina_nome: h.disciplina_id ? mapaNomes.get(h.disciplina_id) || '' : '',
+      professor_nome: h.professor_id ? mapaProfs.get(h.professor_id) || null : null,
+    })),
+    intervalos,
+  }
 }
 
-export async function getOcorrencias(
+async function obterOcorrenciasRaw(
   pessoaId: string,
-  schoolId: string | null,
-  pessoaLogadaId?: string | null
+  schoolId: string | null
 ): Promise<Ocorrencia[]> {
-  await validarPermRead(pessoaLogadaId)
-
   // Schema canônico (spec 026): vínculo N:N via ocorrencias_alunos
   const { data: vinc } = await supabase
     .from('ocorrencias_alunos')
@@ -1220,6 +1866,40 @@ export async function getOcorrencias(
     .slice(0, 50)
 }
 
+export async function getOcorrencias(
+  pessoaId: string,
+  schoolId: string | null,
+  pessoaLogadaId?: string | null
+): Promise<Ocorrencia[]> {
+  await validarPermRead(pessoaLogadaId)
+  return obterOcorrenciasRaw(pessoaId, schoolId)
+}
+
+export type HistoricoPainelDados = {
+  sistema: HistoricoAno[]
+  manual: HistoricoManualRecord[]
+  ocorrencias: Ocorrencia[]
+}
+
+export async function getHistoricoPainelDados(
+  pessoaId: string,
+  schoolId: string | null,
+  pessoaLogadaId?: string | null
+): Promise<HistoricoPainelDados> {
+  await validarPermRead(pessoaLogadaId)
+
+  const [sistema, manual, ocorrencias] = await Promise.all([
+    obterHistoricoSistemaRaw(pessoaId),
+    (async () => {
+      const { listarHistoricoManual } = await import('./historico-manual')
+      return listarHistoricoManual(pessoaId, pessoaLogadaId)
+    })(),
+    obterOcorrenciasRaw(pessoaId, schoolId),
+  ])
+
+  return { sistema, manual, ocorrencias }
+}
+
 export async function getCriterioFrequenciaTurma(
   turmaId: string,
   pessoaLogadaId?: string | null
@@ -1253,13 +1933,7 @@ export async function getCriterioFrequenciaTurma(
   return metodo?.criterio_frequencia || null
 }
 
-export async function getSituacaoMatricula(
-  pessoaId: string,
-  turmaId: string,
-  pessoaLogadaId?: string | null
-): Promise<string | null> {
-  await validarPermRead(pessoaLogadaId)
-
+async function obterSituacaoMatriculaRaw(pessoaId: string, turmaId: string): Promise<string | null> {
   const { data } = await supabase
     .from('academico_matriculas')
     .select('situacao')
@@ -1268,6 +1942,15 @@ export async function getSituacaoMatricula(
     .maybeSingle()
 
   return data?.situacao || null
+}
+
+export async function getSituacaoMatricula(
+  pessoaId: string,
+  turmaId: string,
+  pessoaLogadaId?: string | null
+): Promise<string | null> {
+  await validarPermRead(pessoaLogadaId)
+  return obterSituacaoMatriculaRaw(pessoaId, turmaId)
 }
 
 export async function getDisciplinasDaTurma(
@@ -1294,27 +1977,90 @@ export type ResumoAluno = {
   total_ocorrencias: number
 }
 
-export async function getResumoAluno(
+async function obterResumoAlunoRaw(
   pessoaId: string,
   turmaId: string,
-  schoolId: string | null,
-  pessoaLogadaId?: string | null
+  schoolId: string | null
 ): Promise<ResumoAluno | null> {
-  await validarPermRead(pessoaLogadaId)
+  // Rodada 1: consultas independentes entre si.
+  const [turmaRes, matriculaRes, disciplinasRes, vincOcoRes] = await Promise.all([
+    supabase
+      .from('turmas')
+      .select('school_id, ano_letivo_id, etapa_ensino_id')
+      .eq('id', turmaId)
+      .maybeSingle(),
+    supabase
+      .from('academico_matriculas')
+      .select('data_matricula, data_saida')
+      .eq('aluno_id', pessoaId)
+      .eq('turma_id', turmaId)
+      .maybeSingle(),
+    supabase
+      .from('turmas_disciplinas')
+      .select('id', { count: 'exact', head: true })
+      .eq('turma_id', turmaId),
+    supabase
+      .from('ocorrencias_alunos')
+      .select('ocorrencia_id')
+      .eq('aluno_id', pessoaId),
+  ])
 
-  const criterio = await getCriterioFrequenciaTurma(turmaId, pessoaLogadaId)
+  const turma = turmaRes.data
+  const matricula = matriculaRes.data
+  const totalDisciplinas = disciplinasRes.count || 0
+  const idsOco = [...new Set(((vincOcoRes.data ?? []) as Array<{ ocorrencia_id: string }>).map(v => v.ocorrencia_id))]
+
+  // Rodada 2: matriz (método), ocorrências novas e legadas.
+  const [matrizRes, totalNovas, totalLegadas] = await Promise.all([
+    turma?.etapa_ensino_id
+      ? supabase
+          .from('academico_matrizes_curriculares')
+          .select('metodo_avaliacao_id')
+          .eq('school_id', turma.school_id)
+          .eq('ano_letivo_id', turma.ano_letivo_id)
+          .eq('etapa_ensino_id', turma.etapa_ensino_id)
+          .limit(1)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    (async () => {
+      if (idsOco.length === 0) return 0
+      let q = supabase
+        .from('ocorrencias')
+        .select('id', { count: 'exact', head: true })
+        .in('id', idsOco)
+      if (schoolId) q = q.eq('school_id', schoolId)
+      const { count } = await q
+      return count || 0
+    })(),
+    (async () => {
+      try {
+        let q = supabase
+          .from('ocorrencias')
+          .select('id', { count: 'exact', head: true })
+          .eq('person_id', pessoaId)
+        if (schoolId) q = q.eq('school_id', schoolId)
+        if (idsOco.length > 0) q = q.not('id', 'in', `(${idsOco.join(',')})`)
+        const { count, error } = await q.eq('turma_id', turmaId)
+        if (error) throw error
+        return count || 0
+      } catch {
+        return 0
+      }
+    })(),
+  ])
+
+  const metodoId = (matrizRes.data as { metodo_avaliacao_id?: string | null } | null)?.metodo_avaliacao_id
+  const metodoRes = metodoId
+    ? await supabase
+        .from('academico_metodos_avaliacao')
+        .select('criterio_frequencia')
+        .eq('id', metodoId)
+        .maybeSingle()
+    : { data: null }
+
+  const criterio = (metodoRes.data as { criterio_frequencia?: string | null } | null)?.criterio_frequencia || null
   const freqTable = criterio === 'por_aula' ? 'academico_frequencias_aula' : 'academico_frequencias_dia'
   const dateCol = criterio === 'por_aula' ? 'data_aula' : 'dia_letivo'
-
-  const { data: matricula } = await supabase
-    .from('academico_matriculas')
-    .select('data_matricula, data_saida')
-    .eq('aluno_id', pessoaId)
-    .eq('turma_id', turmaId)
-    .maybeSingle()
-
-  const dataInicio = matricula?.data_matricula || null
-  const dataFim = matricula?.data_saida || null
 
   let registrosQuery = supabase
     .from(freqTable)
@@ -1323,8 +2069,8 @@ export async function getResumoAluno(
     .eq('turma_id', turmaId)
     .not('status', 'is', null)
 
-  if (dataInicio) registrosQuery = registrosQuery.gte(dateCol, dataInicio)
-  if (dataFim) registrosQuery = registrosQuery.lte(dateCol, dataFim)
+  if (matricula?.data_matricula) registrosQuery = registrosQuery.gte(dateCol, matricula.data_matricula)
+  if (matricula?.data_saida) registrosQuery = registrosQuery.lte(dateCol, matricula.data_saida)
 
   const { data: registros } = await registrosQuery
 
@@ -1339,86 +2085,25 @@ export async function getResumoAluno(
 
   const freqPerc = totalFreq ? Math.round((presencas / totalFreq) * 100) : null
 
-  const { count: totalDisciplinas } = await supabase
-    .from('turmas_disciplinas')
-    .select('id', { count: 'exact', head: true })
-    .eq('turma_id', turmaId)
-
-  // Schema canônico (spec 026): vínculo N:N via ocorrencias_alunos (sem turma vinculada)
-  const { data: vincOco } = await supabase
-    .from('ocorrencias_alunos')
-    .select('ocorrencia_id')
-    .eq('aluno_id', pessoaId)
-
-  const idsOco = [...new Set(((vincOco ?? []) as Array<{ ocorrencia_id: string }>).map(v => v.ocorrencia_id))]
-
-  let totalNovas = 0
-  if (idsOco.length > 0) {
-    let novasCountQuery = supabase
-      .from('ocorrencias')
-      .select('id', { count: 'exact', head: true })
-      .in('id', idsOco)
-
-    if (schoolId) novasCountQuery = novasCountQuery.eq('school_id', schoolId)
-
-    const { count } = await novasCountQuery
-    totalNovas = count || 0
-  }
-
-  // Compatibilidade legada: registros antigos com person_id/turma_id diretos
-  let totalLegadas = 0
-  try {
-    let legCountQuery = supabase
-      .from('ocorrencias')
-      .select('id', { count: 'exact', head: true })
-      .eq('person_id', pessoaId)
-
-    if (schoolId) legCountQuery = legCountQuery.eq('school_id', schoolId)
-    if (idsOco.length > 0) legCountQuery = legCountQuery.not('id', 'in', `(${idsOco.join(',')})`)
-
-    const { count, error } = await legCountQuery.eq('turma_id', turmaId)
-    if (error) throw error
-    totalLegadas = count || 0
-  } catch {
-    totalLegadas = 0
-  }
-
-  const totalOcorrencias = totalNovas + totalLegadas
-
-  const { data: notasAluno } = await supabase
-    .from('academico_notas')
-    .select('valor')
-    .eq('aluno_id', pessoaId)
-    .eq('turma_id', turmaId)
-    .not('valor', 'is', null)
-
-  const { data: notasTurma } = await supabase
-    .from('academico_notas')
-    .select('valor')
-    .eq('turma_id', turmaId)
-    .not('valor', 'is', null)
-
-  let desempenhoPerc: number | null = null
-  if (notasAluno && notasAluno.length > 0) {
-    const soma = notasAluno.reduce((acc, n) => acc + Number(n.valor), 0)
-    desempenhoPerc = Math.round((soma / notasAluno.length) * 10) / 10
-  }
-
-  let desempenhoTurma: number | null = null
-  if (notasTurma && notasTurma.length > 0) {
-    const soma = notasTurma.reduce((acc, n) => acc + Number(n.valor), 0)
-    desempenhoTurma = Math.round((soma / notasTurma.length) * 10) / 10
-  }
-
   return {
     frequencia_percentual: freqPerc,
-    frequencia_presencas: presencas ?? null,
-    frequencia_total: totalFreq ?? null,
-    desempenho_percentual: desempenhoPerc,
-    desempenho_turma: desempenhoTurma,
-    total_disciplinas: totalDisciplinas || 0,
-    total_ocorrencias: totalOcorrencias || 0,
+    frequencia_presencas: presencas,
+    frequencia_total: totalFreq,
+    desempenho_percentual: null,
+    desempenho_turma: null,
+    total_disciplinas: totalDisciplinas,
+    total_ocorrencias: totalNovas + totalLegadas,
   }
+}
+
+export async function getResumoAluno(
+  pessoaId: string,
+  turmaId: string,
+  schoolId: string | null,
+  pessoaLogadaId?: string | null
+): Promise<ResumoAluno | null> {
+  await validarPermRead(pessoaLogadaId)
+  return obterResumoAlunoRaw(pessoaId, turmaId, schoolId)
 }
 
 export async function listarAnosLetivos(schoolId: string | null): Promise<{ id: string; ano: number }[]> {

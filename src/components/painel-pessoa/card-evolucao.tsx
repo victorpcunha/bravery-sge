@@ -1,47 +1,24 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
-import { getPeriodosAvaliacao, getDesempenhoComparativo, type PeriodoAvaliacao, type DesempenhoComparativo } from '@/lib/actions/painel-pessoa'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useMemo, useState } from 'react'
+import type { PeriodoAvaliacao, DesempenhoComparativo } from '@/lib/actions/painel-pessoa'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Label } from '@/components/ui/label'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts'
-import { TrendingUp, Loader2 } from 'lucide-react'
 
 type Props = {
-  pessoaId: string
-  turmaId: string
-  pessoaLogadaId: string | null
+  periodos: PeriodoAvaliacao[]
+  comparativos: Array<DesempenhoComparativo | null>
+  loading: boolean
 }
 
 const TODAS_DISCIPLINAS = 'todas'
 
-export default function CardEvolucao({ pessoaId, turmaId, pessoaLogadaId }: Props) {
-  const [periodos, setPeriodos] = useState<PeriodoAvaliacao[]>([])
-  const [loading, setLoading] = useState(true)
-  const [comparativos, setComparativos] = useState<Array<DesempenhoComparativo | null>>([])
+export default function CardEvolucao({ periodos, comparativos, loading }: Props) {
+  const isMobile = useIsMobile()
   const [compararTurma, setCompararTurma] = useState(false)
   const [disciplinaId, setDisciplinaId] = useState<string>(TODAS_DISCIPLINAS)
-
-  useEffect(() => {
-    setLoading(true)
-    setDisciplinaId(TODAS_DISCIPLINAS)
-    getPeriodosAvaliacao(turmaId, pessoaLogadaId)
-      .then(async per => {
-        setPeriodos(per)
-        if (per.length === 0) {
-          setComparativos([])
-          return
-        }
-
-        const results = await Promise.all(
-          per.map(p => getDesempenhoComparativo(pessoaId, turmaId, p.numero, pessoaLogadaId).catch(() => null))
-        )
-
-        setComparativos(results)
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false))
-  }, [pessoaId, turmaId, pessoaLogadaId])
 
   const disciplinas = useMemo(() => {
     const map = new Map<string, string>()
@@ -74,85 +51,110 @@ export default function CardEvolucao({ pessoaId, turmaId, pessoaLogadaId }: Prop
   const temDados = chartData.some(d => d.aluno != null || d.turma != null)
 
   return (
-    <Card className="h-full">
-      <CardHeader className="pb-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="text-[15px] font-semibold flex items-center gap-2">
-            <TrendingUp className="h-4 w-4 text-accent" />
-            Evolução do Aluno
-          </CardTitle>
-          <div className="flex flex-wrap items-center gap-2">
-            {disciplinas.length > 1 && (
-              <Select value={disciplinaId} onValueChange={setDisciplinaId}>
-                <SelectTrigger size="sm" className="w-[200px] shrink-0" aria-label="Filtrar por disciplina">
-                  <SelectValue placeholder="Disciplina" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={TODAS_DISCIPLINAS}>Todas as disciplinas</SelectItem>
-                  {disciplinas.map(d => (
-                    <SelectItem key={d.id} value={d.id}>
-                      {d.nome}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            <Select value={compararTurma ? 'comparar' : 'geral'} onValueChange={v => setCompararTurma(v === 'comparar')}>
-              <SelectTrigger size="sm" className="w-[220px] shrink-0">
-                <SelectValue />
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-end gap-3">
+        {disciplinas.length > 1 && (
+          <div className="w-full sm:w-[220px]">
+            <Label htmlFor="evolucao-disciplina" className="mb-1.5 block text-[14px] font-medium text-foreground">
+              Disciplina
+            </Label>
+            <Select value={disciplinaId} onValueChange={setDisciplinaId}>
+              <SelectTrigger id="evolucao-disciplina" size="sm" className="w-full">
+                <SelectValue placeholder="Disciplina" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="geral">Média Geral</SelectItem>
-                <SelectItem value="comparar">Comparar com a turma</SelectItem>
+                <SelectItem value={TODAS_DISCIPLINAS}>Todas as disciplinas</SelectItem>
+                {disciplinas.map(d => (
+                  <SelectItem key={d.id} value={d.id}>
+                    {d.nome}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
+        )}
+        <div className="w-full sm:w-[220px]">
+          <Label htmlFor="evolucao-comparacao" className="mb-1.5 block text-[14px] font-medium text-foreground">
+            Comparação
+          </Label>
+          <Select value={compararTurma ? 'comparar' : 'geral'} onValueChange={v => setCompararTurma(v === 'comparar')}>
+            <SelectTrigger id="evolucao-comparacao" size="sm" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="geral">Média Geral</SelectItem>
+              <SelectItem value="comparar">Comparar com a turma</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
-      </CardHeader>
-      <CardContent>
-        {loading ? (
-          <div className="h-64 animate-pulse bg-muted rounded-lg" />
-        ) : chartData.length === 0 || !temDados ? (
-          <p className="text-[14px] text-muted-foreground text-center py-12">
-            {disciplinaId === TODAS_DISCIPLINAS
-              ? 'Nenhum dado de evolução disponível.'
-              : 'Nenhuma nota lançada para esta disciplina nos períodos avaliados.'}
-          </p>
-        ) : (
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={chartData} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
-                <XAxis dataKey="periodo" tick={{ fontSize: 11 }} />
-                <YAxis domain={[0, 10]} tick={{ fontSize: 11 }} />
-                <Tooltip
-                  contentStyle={{ fontSize: 13, borderRadius: 8, border: '1px solid var(--border)' }}
-                  formatter={(value: unknown) => Number(value).toFixed(2)}
+      </div>
+      {loading ? (
+        <div className="h-64 animate-pulse bg-muted rounded-lg" />
+      ) : chartData.length === 0 || !temDados ? (
+        <p className="text-[14px] text-muted-foreground text-center py-12">
+          {disciplinaId === TODAS_DISCIPLINAS
+            ? 'Nenhum dado de evolução disponível.'
+            : 'Nenhuma nota lançada para esta disciplina nos períodos avaliados.'}
+        </p>
+      ) : (
+        <div className="h-64">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart
+              data={chartData}
+              margin={isMobile ? { top: 5, right: 8, left: 0, bottom: 0 } : { top: 5, right: 20, left: 0, bottom: 5 }}
+            >
+              <XAxis
+                dataKey="periodo"
+                tick={{ fontSize: isMobile ? 10 : 11 }}
+                tickMargin={isMobile ? 4 : 8}
+                interval={isMobile && chartData.length > 6 ? 'preserveStartEnd' : 0}
+                tickFormatter={value => {
+                  const texto = String(value)
+                  return isMobile && texto.length > 7 ? texto.split(' ')[0] : texto
+                }}
+              />
+              <YAxis
+                domain={[0, 10]}
+                ticks={[0, 5, 10]}
+                width={isMobile ? 24 : 36}
+                tick={{ fontSize: isMobile ? 10 : 11 }}
+                tickLine={false}
+                axisLine={false}
+              />
+              <Tooltip
+                contentStyle={{ fontSize: isMobile ? 12 : 13, borderRadius: 8, border: '1px solid var(--border)' }}
+                formatter={(value: unknown) => Number(value).toFixed(2)}
+              />
+              {compararTurma && (
+                <Legend
+                  verticalAlign="bottom"
+                  iconSize={isMobile ? 8 : 10}
+                  wrapperStyle={{ fontSize: isMobile ? 11 : 12 }}
                 />
-                {compararTurma && <Legend fontSize={12} />}
+              )}
+              <Line
+                type="monotone"
+                dataKey="aluno"
+                stroke="var(--chart-1)"
+                strokeWidth={2}
+                dot={{ r: isMobile ? 3 : 4 }}
+                name="Aluno"
+              />
+              {compararTurma && (
                 <Line
                   type="monotone"
-                  dataKey="aluno"
-                  stroke="var(--chart-1)"
+                  dataKey="turma"
+                  stroke="var(--muted-foreground)"
                   strokeWidth={2}
-                  dot={{ r: 4 }}
-                  name="Aluno"
+                  strokeDasharray="5 5"
+                  dot={{ r: isMobile ? 3 : 4 }}
+                  name="Média da Turma"
                 />
-                {compararTurma && (
-                  <Line
-                    type="monotone"
-                    dataKey="turma"
-                    stroke="var(--muted-foreground)"
-                    strokeWidth={2}
-                    strokeDasharray="5 5"
-                    dot={{ r: 4 }}
-                    name="Média da Turma"
-                  />
-                )}
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-      </CardContent>
-    </Card>
+              )}
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </div>
   )
 }

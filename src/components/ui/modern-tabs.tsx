@@ -22,6 +22,8 @@ type ModernTabsProps = {
   fullWidth?: boolean
   listClassName?: string
   onValueChange?: (value: string) => void
+  /** Mantém montadas (ocultas) as abas já visitadas para preservar estado e evitar nova carga. */
+  keepMounted?: boolean
 }
 
 export function ModernTabs({
@@ -34,6 +36,7 @@ export function ModernTabs({
   fullWidth = false,
   listClassName,
   onValueChange,
+  keepMounted = false,
 }: ModernTabsProps) {
   const router = useRouter()
   const searchParams = useTabSearchParams()
@@ -46,9 +49,20 @@ export function ModernTabs({
   const [activeTab, setActiveTab] = useState<string>(
     isValid(tabFromUrl) ? (tabFromUrl as string) : fallback
   )
+  const [abasVisitadas, setAbasVisitadas] = useState<Set<string>>(
+    () => new Set([isValid(tabFromUrl) ? (tabFromUrl as string) : fallback])
+  )
 
   const handleChange = (value: string) => {
     setActiveTab(value)
+    if (keepMounted) {
+      setAbasVisitadas((anterior) => {
+        if (anterior.has(value)) return anterior
+        const proximo = new Set(anterior)
+        proximo.add(value)
+        return proximo
+      })
+    }
     if (!urlSync) return
     const params = new URLSearchParams(searchParams.toString())
     if (value === firstValue) {
@@ -87,7 +101,7 @@ export function ModernTabs({
                 'group/tab h-full shrink-0 rounded-md px-4 whitespace-nowrap',
                 scroll ? 'flex-none' : 'flex-1',
                 'text-[14px] font-semibold text-muted-foreground transition-colors',
-                'hover:bg-accent/15 hover:text-foreground',
+                'hover:bg-accent hover:text-foreground',
                 'data-active:bg-primary data-active:text-primary-foreground data-active:shadow-sm data-active:hover:bg-primary data-active:hover:text-primary-foreground',
                 'data-active:[&_span.badge]:bg-primary-foreground/20 data-active:[&_span.badge]:text-primary-foreground'
               )}
@@ -104,15 +118,19 @@ export function ModernTabs({
           ))}
         </TabsList>
       </div>
-      {tabs.map((tab, i) => (
-        <TabsContent
-          key={tab.value}
-          value={tab.value}
-          className="mt-0 min-w-0 focus-visible:outline-none"
-        >
-          {childArray[i]}
-        </TabsContent>
-      ))}
+      {tabs.map((tab, i) => {
+        const visitada = !keepMounted || abasVisitadas.has(tab.value)
+        return (
+          <TabsContent
+            key={tab.value}
+            value={tab.value}
+            forceMount={keepMounted && visitada ? true : undefined}
+            className="mt-0 min-w-0 focus-visible:outline-none"
+          >
+            {visitada ? childArray[i] : null}
+          </TabsContent>
+        )
+      })}
     </Tabs>
   )
 }

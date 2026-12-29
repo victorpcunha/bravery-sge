@@ -11,7 +11,9 @@ import type {
   DashboardFinanceiroVisaoLinha,
   FiltroSituacaoCobranca,
   FiltroTipoCobranca,
+  MensalidadePainel,
   ParcelaFinanceira,
+  ResumoFinanceiroPainel,
   SituacaoMatriculaFat,
   SituacaoMensalidade,
   SituacaoMensalidadeDerivada,
@@ -171,6 +173,42 @@ export function derivarSituacaoMatricula(
     temPendente = true
   }
   return temPendente ? 'pendente' : 'em_dia'
+}
+
+/**
+ * Resumo financeiro de uma matrícula (spec 059). Canceladas/isentas ficam fora
+ * dos totais; pendentes com vencimento anterior a hoje compõem "vencido";
+ * as demais pendentes compõem "em aberto" (a vencer).
+ */
+export function calcularResumoMensalidades(
+  mensalidades: Array<Pick<MensalidadePainel, 'valor' | 'vencimento' | 'situacao'>>,
+  hoje: string = hojeISO()
+): ResumoFinanceiroPainel {
+  const hojeDia = textoDataISO(hoje)
+  let previsto = 0
+  let pago = 0
+  let emAberto = 0
+  let vencido = 0
+
+  for (const m of mensalidades) {
+    if (m.situacao === 'cancelado' || m.situacao === 'isento') continue
+    const valor = Number(m.valor) || 0
+    previsto += valor
+    if (m.situacao === 'pago') {
+      pago += valor
+      continue
+    }
+    const derivada = derivarSituacaoMensalidade(m.situacao, m.vencimento, hojeDia)
+    if (derivada === 'vencida') vencido += valor
+    else emAberto += valor
+  }
+
+  return {
+    previsto: arredondarValor(previsto),
+    pago: arredondarValor(pago),
+    emAberto: arredondarValor(emAberto),
+    vencido: arredondarValor(vencido),
+  }
 }
 
 export function resolverConfiguracao(

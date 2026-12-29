@@ -406,8 +406,8 @@ export function DescontoAntecipacaoDialog({
                 )}
               </div>
               {formatoValue === 'consolidada' && (
-                <div className="rounded-lg border border-accent/50 bg-accent/10 p-4 text-[14px] text-foreground">
-                  <AlertTriangle className="mb-1 h-4 w-4 text-accent-foreground" aria-hidden="true" />
+                <div className="rounded-lg border border-warning/50 bg-warning/10 p-4 text-[14px] text-foreground">
+                  <AlertTriangle className="mb-1 h-4 w-4 text-warning" aria-hidden="true" />
                   Será criada uma única fatura no Asaas no valor de{' '}
                   <strong className="tabular-nums">
                     {formatarMoeda(previa.totais?.totalFinal ?? 0)}

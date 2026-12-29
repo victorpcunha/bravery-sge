@@ -60,8 +60,8 @@ export function DetailPage() {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-accent/10 shrink-0">
-              <Phone className="h-4 w-4 text-accent" />
+            <div className="p-2.5 rounded-xl bg-primary/10 shrink-0">
+              <Phone className="h-4 w-4 text-primary" />
             </div>
             <div>
               <p className="text-sm text-muted-foreground">Telefone</p>

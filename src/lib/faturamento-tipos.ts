@@ -476,3 +476,57 @@ export type ResultadoAntecipacao = {
     proximoPasso?: string
   }>
 }
+
+// ------- Painel do Aluno — leitura financeira por matrícula (spec 059) -------
+
+export type FiltroSituacaoMensalidadePainel =
+  | 'todas'
+  | 'pagas'
+  | 'em_aberto'
+  | 'vencidas'
+  | 'isentas'
+  | 'canceladas'
+
+export type ResumoFinanceiroPainel = {
+  previsto: number
+  pago: number
+  emAberto: number
+  vencido: number
+}
+
+export type MensalidadePainel = {
+  id: string
+  competencia: string
+  numero_parcela: number
+  vencimento: string
+  valor: number
+  valor_original: number | null
+  desconto_valor: number
+  desconto_percentual: number | null
+  situacao: SituacaoMensalidade
+  situacao_derivada: SituacaoMensalidadeDerivada
+  pago_em: string | null
+  forma_baixa: string | null
+  cobranca_antecipada: boolean
+}
+
+export type FinanceiroMatriculaPainel = {
+  matricula: {
+    id: string
+    aluno_id: string
+    turma_id: string
+    turma_nome: string
+    ano_letivo_id: string
+    ano_letivo_descricao: string
+    etapa_nome: string | null
+  }
+  plano: {
+    id: string
+    origem: 'padrao' | 'individual'
+    situacao: 'ativo' | 'encerrado'
+    valor_mensalidade: number
+    responsavel_nome: string | null
+  } | null
+  resumo: ResumoFinanceiroPainel | null
+  mensalidades: MensalidadePainel[]
+}

@@ -60,7 +60,7 @@ export function CopyChip({ raw, display }: CopyChipProps) {
           e.stopPropagation()
           copyValue(raw, display)
         }}
-        className="rounded-sm p-1 text-muted-foreground transition-colors hover:bg-accent/15 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="rounded-sm p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Copy className="h-3.5 w-3.5" aria-hidden="true" />
       </button>

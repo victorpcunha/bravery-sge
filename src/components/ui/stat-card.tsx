@@ -1,5 +1,8 @@
+import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import type { LucideIcon } from 'lucide-react'
+import { CircleHelp } from 'lucide-react'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 type StatCardProps = {
   icon: LucideIcon
@@ -9,6 +12,9 @@ type StatCardProps = {
   variant?: 'default' | 'success' | 'warning' | 'destructive'
   size?: 'default' | 'hero'
   className?: string
+  plainIcon?: boolean
+  tooltip?: string
+  action?: ReactNode
 }
 
 const variantStyles = {
@@ -35,8 +41,38 @@ const sizeStyles = {
   },
 }
 
-export function StatCard({ icon: Icon, value, label, trend, variant = 'default', size = 'default', className }: StatCardProps) {
+export function StatCard({
+  icon: Icon,
+  value,
+  label,
+  trend,
+  variant = 'default',
+  size = 'default',
+  className,
+  plainIcon = false,
+  tooltip,
+  action,
+}: StatCardProps) {
   const s = sizeStyles[size]
+  const labelContent = tooltip ? (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          tabIndex={0}
+          className="inline-flex cursor-help items-center gap-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          {label}
+          <CircleHelp className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-xs">
+        <p className="text-[13px]">{tooltip}</p>
+      </TooltipContent>
+    </Tooltip>
+  ) : (
+    label
+  )
+
   return (
     <div className={cn(
       'rounded-xl border border-border bg-card shadow-xs transition-all duration-200 hover:shadow-md hover:-translate-y-0.5',
@@ -44,9 +80,13 @@ export function StatCard({ icon: Icon, value, label, trend, variant = 'default',
       className
     )}>
       <div className="flex items-start justify-between">
-        <div className={cn(s.iconBox, variantStyles[variant])}>
-          <Icon className={s.icon} />
-        </div>
+        {plainIcon ? (
+          <Icon className={cn(s.icon, 'text-primary')} aria-hidden="true" />
+        ) : (
+          <div className={cn(s.iconBox, variantStyles[variant])}>
+            <Icon className={s.icon} />
+          </div>
+        )}
         {trend && (
           <span className={cn(
             'text-xs font-medium px-2 py-0.5 rounded-full',
@@ -64,8 +104,9 @@ export function StatCard({ icon: Icon, value, label, trend, variant = 'default',
           {value}
         </p>
         <p className={cn('font-medium text-muted-foreground', s.label)}>
-          {label}
+          {labelContent}
         </p>
+        {action && <div className="mt-3">{action}</div>}
       </div>
     </div>
   )

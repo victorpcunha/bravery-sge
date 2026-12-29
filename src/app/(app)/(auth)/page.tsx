@@ -303,14 +303,18 @@ export default function DashboardPage() {
       ? abaUrl
       : 'visao-geral'
   const [activeTab, setActiveTab] = useState<DashboardAba>(abaInicial)
-  const cacheDashboardRef = useRef<Map<string, DashboardData>>(new Map())
-  const [data, setData] = useState<DashboardData | null>(null)
+  const activeTabRef = useRef<DashboardAba>(activeTab)
+  useEffect(() => {
+    activeTabRef.current = activeTab
+  }, [activeTab])
+  const [dadosPorAba, setDadosPorAba] = useState<Partial<Record<DashboardAba, DashboardData>>>({})
+  const [errosPorAba, setErrosPorAba] = useState<Partial<Record<DashboardAba, string>>>({})
+  const prefetchSeqRef = useRef(0)
   const [preferenciasState, setPreferenciasState] = useState<{
     pessoaId: string | null
     loaded: boolean
     mapa: Record<string, boolean>
   }>({ pessoaId: null, loaded: false, mapa: {} })
-  const [error, setError] = useState<string | null>(null)
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null)
   const [configOpen, setConfigOpen] = useState(false)
 
@@ -328,36 +332,50 @@ export default function DashboardPage() {
     if (!effectiveSchoolId) return
     if (!permissoesLoaded) return
 
-    let cancelled = false
-    const chave = `${effectiveSchoolId}|${pessoaParaDados || ''}|${activeTab}`
-    const cache = cacheDashboardRef.current.get(chave)
-    if (cache) {
-      setData(cache)
-      setError(null)
-      return
+    const seq = ++prefetchSeqRef.current
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- limpa o cache local ao trocar escola/usuário antes do prefetch
+    setDadosPorAba({})
+    setErrosPorAba({})
+
+    // As abas do Dashboard são carregadas em segundo plano, independentemente
+    // de qual está ativa. Isso mantém o badge de Alertas correto e evita espera
+    // ao alternar entre as abas. Quando a aba ativa é Financeiro, o prefetch
+    // aguarda a primeira ação do Financeiro para não enfileirar atrás dela.
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const iniciarPrefetch = () => {
+      const abas: DashboardAba[] = ['visao-geral', 'academico', 'alertas', 'financeiro']
+      for (const aba of abas) {
+        getDashboardData(effectiveSchoolId, pessoaParaDados, aba)
+          .then((resultado) => {
+            if (seq !== prefetchSeqRef.current) return
+            setDadosPorAba((anterior) => ({ ...anterior, [aba]: resultado }))
+            setErrosPorAba((anterior) => {
+              if (!anterior[aba]) return anterior
+              const proximo = { ...anterior }
+              delete proximo[aba]
+              return proximo
+            })
+          })
+          .catch((err) => {
+            if (seq !== prefetchSeqRef.current) return
+            setErrosPorAba((anterior) => ({
+              ...anterior,
+              [aba]: err instanceof Error ? err.message : 'Erro ao carregar dados do dashboard',
+            }))
+          })
+      }
     }
 
-    setError(null)
-    if (activeTab !== 'financeiro') setData(null)
-
-    getDashboardData(effectiveSchoolId, pessoaParaDados, activeTab)
-      .then((resultado) => {
-        if (cancelled) return
-        cacheDashboardRef.current.set(chave, resultado)
-        setData(resultado)
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(
-            err instanceof Error ? err.message : 'Erro ao carregar dados do dashboard'
-          )
-        }
-      })
+    if (activeTabRef.current === 'financeiro') {
+      timer = setTimeout(iniciarPrefetch, 900)
+    } else {
+      iniciarPrefetch()
+    }
 
     return () => {
-      cancelled = true
+      if (timer) clearTimeout(timer)
     }
-  }, [user, effectiveSchoolId, pessoaParaDados, permissoesLoaded, activeTab])
+  }, [user, effectiveSchoolId, pessoaParaDados, permissoesLoaded])
 
   useEffect(() => {
     if (!pessoaParaDados) return
@@ -388,9 +406,18 @@ export default function DashboardPage() {
     }
   }, [pessoaParaDados])
 
-  const dataExibido = effectiveSchoolId ? data : null
+  const dataAtiva = dadosPorAba[activeTab] ?? null
+  const dataExibido = effectiveSchoolId ? dataAtiva : null
+  const erroAtivo = errosPorAba[activeTab] ?? null
+  const dataContexto =
+    dadosPorAba['visao-geral'] ||
+    dadosPorAba['academico'] ||
+    dadosPorAba['alertas'] ||
+    dadosPorAba['financeiro'] ||
+    null
   const carregando =
-    Boolean(effectiveSchoolId) && (!permissoesLoaded || (data === null && !error))
+    Boolean(effectiveSchoolId) &&
+    (!permissoesLoaded || (dataExibido === null && !erroAtivo))
   const preferencias =
     preferenciasState.pessoaId === pessoaParaDados ? preferenciasState.mapa : {}
   const preferenciasProntas =
@@ -455,13 +482,13 @@ export default function DashboardPage() {
 
   if (!user) return null
 
-  if (error) {
+  if (erroAtivo) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
         <div className="text-center">
           <AlertTriangle className="mx-auto mb-4 h-10 w-10 text-destructive" />
           <p className="font-medium text-foreground">Erro ao carregar dashboard</p>
-          <p className="mt-1 text-sm text-muted-foreground">{error}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{erroAtivo}</p>
         </div>
       </div>
     )
@@ -484,7 +511,7 @@ export default function DashboardPage() {
     label: tab.label,
     badge:
       tab.id === 'alertas' && visivel('alertas.risco-evasao')
-        ? dataExibido?.riscoEvasao.length
+        ? dadosPorAba['alertas']?.riscoEvasao.length
         : undefined,
   }))
 
@@ -494,16 +521,15 @@ export default function DashboardPage() {
         <DashboardHero
           userName={nomeCompleto || 'Profissional'}
           schoolName={schoolName}
-          anoLetivoDescricao={dataExibido?.anoLetivo?.descricao ?? null}
+          anoLetivoDescricao={dataContexto?.anoLetivo?.descricao ?? null}
           anoLetivoCarregando={carregando}
           onOpenConfig={() => setConfigOpen(true)}
           showSchoolSelect={isSuperAdmin}
           selectedSchoolId={selectedSchoolId}
           allSchools={allSchools}
           onSelectSchool={(valor) => {
-            setError(null)
-            cacheDashboardRef.current.clear()
-            setData(null)
+            setDadosPorAba({})
+            setErrosPorAba({})
             setSelectedSchoolId(valor)
           }}
         />
@@ -521,8 +547,8 @@ export default function DashboardPage() {
               return (
                 <VisaoGeralTab
                   key={tab.id}
-                  data={dataExibido}
-                  loading={carregando}
+                  data={dadosPorAba['visao-geral'] ?? null}
+                  loading={Boolean(effectiveSchoolId) && !dadosPorAba['visao-geral'] && !errosPorAba['visao-geral']}
                   visivel={visivel}
                   onOpenConfig={() => setConfigOpen(true)}
                 />
@@ -532,8 +558,8 @@ export default function DashboardPage() {
               return (
                 <AcademicoTab
                   key={tab.id}
-                  data={dataExibido}
-                  loading={carregando}
+                  data={dadosPorAba['academico'] ?? null}
+                  loading={Boolean(effectiveSchoolId) && !dadosPorAba['academico'] && !errosPorAba['academico']}
                   visivel={visivel}
                   onOpenConfig={() => setConfigOpen(true)}
                 />
@@ -543,8 +569,8 @@ export default function DashboardPage() {
               return (
                 <AlertasTab
                   key={tab.id}
-                  data={dataExibido}
-                  loading={carregando}
+                  data={dadosPorAba['alertas'] ?? null}
+                  loading={Boolean(effectiveSchoolId) && !dadosPorAba['alertas'] && !errosPorAba['alertas']}
                   visivel={visivel}
                   onOpenConfig={() => setConfigOpen(true)}
                 />

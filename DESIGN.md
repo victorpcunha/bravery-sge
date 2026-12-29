@@ -6,8 +6,8 @@ colors:
   primary-foreground: "#FAFAFA"
   secondary: "#F1F2F9"
   secondary-foreground: "#1E1B4B"
-  accent: "#F59E0B"
-  accent-foreground: "#1C1917"
+  accent: "#EEF2FF"
+  accent-foreground: "#1E1B4B"
   page-bg: "#F8F9FC"
   card-bg: "#FFFFFF"
   ink: "#1E1B4B"
@@ -28,7 +28,7 @@ colors:
   chart-2: "#3B82F6"
   chart-3: "#312E81"
   chart-4: "#22C55E"
-  chart-5: "#F59E0B"
+  chart-5: "#7C3AED"
 typography:
   display:
     fontFamily: "Spectral, Georgia, serif"
@@ -139,14 +139,15 @@ components:
 Bravery SGE is an Operate-mode workspace: secretaries, principals, and teachers complete structured
 tasks all day, so the interface disappears into the job. Titles speak with a screen-cut serif voice,
 like the heading of an official school record; everything operable stays in a quiet sans. One
-indigo voice with an amber spark for rare highlights, tonal surfaces instead of shadows, and the
-same five page compositions everywhere. Density is welcome (wide tables, information-rich cards);
-decoration is not.
+indigo voice carries action, selection, highlights, and soft hover surfaces; amber appears only in
+semantic warnings and calendar recesses. Tonal surfaces instead of shadows, and the same five page
+compositions everywhere. Density is welcome (wide tables, information-rich cards); decoration is
+not.
 
 **Key Characteristics:**
 
-- Indigo system: deep indigo carries action, selection, and focus; amber appears only in rare,
-  pointed highlights.
+- Indigo system: deep indigo carries action, selection, and focus; a soft indigo wash
+  (`--accent`) carries hover/focus surfaces; amber is reserved for semantic warnings/recesses.
 - Two type voices with strict jobs: Spectral for titles, Plus Jakarta Sans for everything operable.
 - Composition over invention: PageContainer, PageHeader, PageSection, FilterBar, FormCard,
   StatusBadge, ConfirmDialog, EmptyState, StatCard.
@@ -159,7 +160,8 @@ decoration is not.
 ## Colors
 
 An indigo institutional palette, measured end to end: app tokens, charts, sidebar, document PDFs,
-and states. Indigo leads every action; amber highlights rarely and loudly.
+and states. Indigo leads every action and highlight; amber appears only in semantic warnings and
+calendar recesses.
 
 ### Primary
 
@@ -169,9 +171,12 @@ and states. Indigo leads every action; amber highlights rarely and loudly.
 - **Soft Lavender** (#F1F2F9): secondary buttons, chips, neutral fills (`--secondary`, `--muted`).
   Ink on Lavender **14.32:1**.
 - **Ink on Secondary** (#1E1B4B): text on secondary surfaces.
-- **Amber Spark** (#F59E0B): rare pointed highlights only (`--accent`, warnings, recess days).
-  Espresso on Amber **8.14:1 (AA)**. Amber never carries body text on light surfaces and never
-  fills large areas.
+- **Accent Mist** (#EEF2FF): soft indigo hover/focus/selection surface (`--accent`), paired with
+  **Indigo Ink** (#1E1B4B) text (`--accent-foreground`, ≥ 12:1). Never used as a brand highlight —
+  highlights use primary.
+- **Warning Amber** (#F59E0B): semantic warnings and calendar recesses only (`--warning`,
+  `--calendar-recesso`). Espresso on Amber **8.14:1 (AA)**. Amber never carries body text on light
+  surfaces and never fills large areas.
 - **Focus Indigo** (#4F46E5): `--ring` follows primary.
 
 ### Neutral
@@ -198,7 +203,7 @@ light fills and semibold 12px labels, never running copy.
 ### Charts
 
 Five persistent series colors, always in order: Indigo `#4F46E5`, Blue `#3B82F6`, Deep Indigo
-`#312E81`, Green `#22C55E`, Amber `#F59E0B`. Single-series charts use Indigo. Frequency/occupancy
+`#312E81`, Green `#22C55E`, Violet `#7C3AED`. Single-series charts use Indigo. Frequency/occupancy
 charts override with semantic color (success/warning/destructive) plus a `SemanticLegend` — the only place
 where status color, not series color, leads.
 
@@ -216,9 +221,10 @@ carry zero loose hex.
 - **The Token-Only Rule.** No hex in components, pages, or PDF stylesheets; every on-screen
   color resolves to a `globals.css` token (`bg-primary`, `text-muted-foreground`, `border-border`)
   and every print color to `src/lib/pdf-palette.ts`.
-- **The One-Voice Rule.** Indigo marks the primary action, current selection, and state indicators
-  only — never decoration or large fills. Secondary actions sit on soft lavender with ink text.
-  Amber highlights rarely and loudly, never as fill or body text.
+- **The One-Voice Rule.** Indigo marks the primary action, current selection, brand highlights, and
+  state indicators only — never decoration or large fills. Secondary actions sit on soft lavender
+  with ink text. Soft indigo `accent` is reserved for hover/focus/selection surfaces; amber is
+  reserved for semantic warnings and calendar recesses.
 - **The Sidebar-Is-Indigo Rule.** Light-mode sidebar is deep indigo, never white; text is
   lavender; the active tile is indigo with white glyphs; hover is the deeper indigo wash.
 
@@ -300,7 +306,7 @@ no `rounded-3xl/4xl`.
 
 Buttons lead with a single confident voice; cards stay flat; inputs stay calm until focus.
 Variants below are token-bound (`button.tsx` cva): default/secondary/outline/ghost/destructive/
-link/accent — all resolve to Atlas tokens, zero literals.
+link — all resolve to Atlas tokens, zero literals.
 
 ### Buttons
 
@@ -311,7 +317,7 @@ link/accent — all resolve to Atlas tokens, zero literals.
   calm surface, ink text, quieter than primary.
 - **Focus:** `focus-visible` ring + border in indigo (`ring-ring/50`, `border-ring`). List actions
   use `variant="ghost" size="icon-sm"` with destructive icons in `text-destructive`; gradients only
-  as `from-primary to-accent` for logo/avatar/hero marks.
+  as `from-primary to-primary/80` for logo/avatar/hero marks.
 
 ### Chips
 
@@ -386,6 +392,10 @@ link/accent — all resolve to Atlas tokens, zero literals.
 
 ## Changelog
 
+- **v7 (2026-12-28):** `accent` redefined from amber to soft indigo surface (`#EEF2FF` /
+  `#1E1B4B`); brand highlights, “today”, and informative/action accents migrate to `primary`/`info`;
+  amber remains only in `warning` and `calendar-recesso`; `chart-5` becomes violet `#7C3AED`;
+  gradients become `from-primary to-primary/80`; `Button` accent variant removed.
 - **v6 (2026-09-15):** user-provided indigo palette applied to light only. Primary `#4F46E5`
   (6.02:1), secondary/muted lavender `#F1F2F9`, amber accent `#F59E0B` for rare highlights,
   semantic set (green/blue/amber/red) with light fills, sidebar deep indigo `#1E1B4B` with lavender

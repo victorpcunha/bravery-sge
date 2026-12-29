@@ -1,16 +1,15 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { getDadosPessoais, type DadosPessoais } from '@/lib/actions/painel-pessoa'
+import { type DadosPessoais } from '@/lib/actions/painel-pessoa'
 import { StatusBadge } from '@/components/feedback/status-badge'
 import { getMunicipioByCodigo } from '@/data/municipios'
-import { Calendar, IdCard, MapPin, Mail, Mars, Venus, Phone, Users, Loader2 } from 'lucide-react'
+import { Calendar, IdCard, MapPin, Mail, Mars, Venus, Phone, Users } from 'lucide-react'
 
 type Props = {
-  pessoaId: string
-  pessoaLogadaId: string | null
+  dados: DadosPessoais | null
+  loading?: boolean
   situacao?: string | null
-  turmaNome?: string | null
+  turmas?: { nome: string }[]
 }
 
 function calcularIdade(dataNasc: string | null): number | null {
@@ -52,14 +51,6 @@ function formatarCpf(cpf: string | null | undefined): string {
   return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`
 }
 
-function iniciais(nome: string): string {
-  const partes = nome.trim().split(/\s+/).filter(Boolean)
-  if (partes.length === 0) return '?'
-  const primeira = partes[0][0] || ''
-  const ultima = partes.length > 1 ? partes[partes.length - 1][0] : ''
-  return (primeira + ultima).toUpperCase()
-}
-
 function formatarEndereco(dados: DadosPessoais): string {
   const partes: string[] = []
   if (dados.logradouro) {
@@ -78,32 +69,18 @@ function formatarDataNascimento(dataNasc: string | null): string {
   return new Date(dataNasc + 'T12:00:00').toLocaleDateString('pt-BR')
 }
 
-export default function CardIdentificacao({ pessoaId, pessoaLogadaId, situacao, turmaNome }: Props) {
-  const [dados, setDados] = useState<DadosPessoais | null>(null)
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    setLoading(true)
-    getDadosPessoais(pessoaId, pessoaLogadaId)
-      .then(setDados)
-      .catch(() => {})
-      .finally(() => setLoading(false))
-  }, [pessoaId, pessoaLogadaId])
-
+export default function CardIdentificacao({ dados, loading = false, situacao, turmas = [] }: Props) {
   if (loading) {
     return (
       <div className="space-y-4" aria-busy="true">
-        <div className="flex items-center gap-3">
-          <div className="h-12 w-12 rounded-full bg-muted animate-pulse" />
-          <div className="space-y-2">
-            <div className="h-5 w-48 bg-muted rounded-md animate-pulse" />
-            <div className="h-4 w-32 bg-muted rounded-md animate-pulse" />
-          </div>
+        <div className="space-y-2">
+          <div className="h-6 w-56 bg-muted rounded-md animate-pulse" />
+          <div className="h-4 w-40 bg-muted rounded-md animate-pulse" />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {[0, 1, 2, 3, 4, 5].map(i => (
-            <div key={i} className="flex items-center gap-3">
-              <div className="h-9 w-9 rounded-lg bg-muted animate-pulse" />
+            <div key={i} className="flex items-start gap-2.5">
+              <div className="h-4 w-4 mt-0.5 rounded-sm bg-muted animate-pulse" />
               <div className="flex-1 space-y-1.5">
                 <div className="h-3 w-20 bg-muted rounded-md animate-pulse" />
                 <div className="h-4 w-32 bg-muted rounded-md animate-pulse" />
@@ -122,20 +99,20 @@ export default function CardIdentificacao({ pessoaId, pessoaLogadaId, situacao, 
   const temFiliacao1 = !!dados.filiacao_1
   const temFiliacao2 = !!dados.filiacao_2
   const filiacaoDeclarada = dados.filiacao_declarada === '1' || temFiliacao1 || temFiliacao2
+  const nomesTurmas = turmas.map(t => t.nome).filter(Boolean)
+  const rotuloTurmas = nomesTurmas.length > 1 ? 'Turmas:' : 'Turma:'
+  const textoTurmas = nomesTurmas.length > 0 ? `${rotuloTurmas} ${nomesTurmas.join(' · ')}` : null
 
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-accent text-[15px] font-bold text-primary-foreground">
-            {iniciais(dados.nome_completo)}
-          </div>
-          <div className="min-w-0">
-            <h2 className="text-[20px] font-bold text-foreground leading-tight truncate">
-              {dados.nome_completo}
-            </h2>
-            {turmaNome && <p className="text-[14px] text-muted-foreground mt-0.5">{turmaNome}</p>}
-          </div>
+        <div className="min-w-0">
+          <h2 className="text-[20px] font-bold text-foreground leading-tight break-words">
+            {dados.nome_completo}
+          </h2>
+          {textoTurmas && (
+            <p className="text-[14px] text-muted-foreground mt-0.5 break-words">{textoTurmas}</p>
+          )}
         </div>
         {badge && (
           <StatusBadge status={badge.status} className="shrink-0">
@@ -145,10 +122,8 @@ export default function CardIdentificacao({ pessoaId, pessoaLogadaId, situacao, 
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <Calendar className="h-4 w-4" aria-hidden="true" />
-          </div>
+        <div className="flex items-start gap-2.5 min-w-0">
+          <Calendar className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
           <div className="min-w-0">
             <p className="text-[13px] font-medium text-muted-foreground">Nascimento</p>
             <p className="text-[15px] font-medium text-foreground">
@@ -158,64 +133,52 @@ export default function CardIdentificacao({ pessoaId, pessoaLogadaId, situacao, 
           </div>
         </div>
 
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
-            {isSexoMasculino(dados.sexo) ? (
-              <Mars className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <Venus className="h-4 w-4" aria-hidden="true" />
-            )}
-          </div>
+        <div className="flex items-start gap-2.5 min-w-0">
+          {isSexoMasculino(dados.sexo) ? (
+            <Mars className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          ) : (
+            <Venus className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          )}
           <div className="min-w-0">
             <p className="text-[13px] font-medium text-muted-foreground">Sexo</p>
             <p className="text-[15px] font-medium text-foreground">{formatarSexo(dados.sexo)}</p>
           </div>
         </div>
 
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-secondary/10 text-secondary">
-            <IdCard className="h-4 w-4" aria-hidden="true" />
-          </div>
+        <div className="flex items-start gap-2.5 min-w-0">
+          <IdCard className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
           <div className="min-w-0">
             <p className="text-[13px] font-medium text-muted-foreground">CPF</p>
             <p className="text-[15px] font-medium text-foreground tabular-nums">{formatarCpf(dados.cpf)}</p>
           </div>
         </div>
 
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-success/10 text-success">
-            <Phone className="h-4 w-4" aria-hidden="true" />
-          </div>
+        <div className="flex items-start gap-2.5 min-w-0">
+          <Phone className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
           <div className="min-w-0">
             <p className="text-[13px] font-medium text-muted-foreground">Telefone principal (WhatsApp)</p>
             <p className="text-[15px] font-medium text-foreground tabular-nums">{dados.whatsapp || '—'}</p>
           </div>
         </div>
 
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-warning/10 text-warning">
-            <Phone className="h-4 w-4" aria-hidden="true" />
-          </div>
+        <div className="flex items-start gap-2.5 min-w-0">
+          <Phone className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
           <div className="min-w-0">
             <p className="text-[13px] font-medium text-muted-foreground">Telefone secundário</p>
             <p className="text-[15px] font-medium text-foreground tabular-nums">{dados.telefone_secundario || '—'}</p>
           </div>
         </div>
 
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-info/10 text-info">
-            <Mail className="h-4 w-4" aria-hidden="true" />
-          </div>
+        <div className="flex items-start gap-2.5 min-w-0">
+          <Mail className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
           <div className="min-w-0">
             <p className="text-[13px] font-medium text-muted-foreground">E-mail</p>
             <p className="text-[15px] font-medium text-foreground truncate">{dados.email || '—'}</p>
           </div>
         </div>
 
-        <div className="flex items-start gap-3 min-w-0 sm:col-span-2">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-warning/10 text-warning">
-            <MapPin className="h-4 w-4" aria-hidden="true" />
-          </div>
+        <div className="flex items-start gap-2.5 min-w-0 sm:col-span-2">
+          <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
           <div className="min-w-0">
             <p className="text-[13px] font-medium text-muted-foreground">Endereço</p>
             <p className="text-[15px] font-medium text-foreground">{formatarEndereco(dados)}</p>
@@ -223,10 +186,8 @@ export default function CardIdentificacao({ pessoaId, pessoaLogadaId, situacao, 
         </div>
 
         {filiacaoDeclarada && (
-          <div className="flex items-start gap-3 min-w-0 sm:col-span-2">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <Users className="h-4 w-4" aria-hidden="true" />
-            </div>
+          <div className="flex items-start gap-2.5 min-w-0 sm:col-span-2">
+            <Users className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 min-w-0 flex-1">
               <div className="min-w-0">
                 <p className="text-[13px] font-medium text-muted-foreground">Filiação 1 (mãe)</p>

@@ -265,7 +265,7 @@ export function DatePicker({
           "rounded-md font-medium transition-all duration-150 cursor-pointer",
           isDisabled ? "text-muted-foreground opacity-40 cursor-not-allowed" : "text-foreground hover:bg-muted",
           isSelected && "bg-primary text-primary-foreground hover:bg-primary",
-          isToday && !isSelected && "bg-accent/20 text-accent font-bold"
+          isToday && !isSelected && "bg-primary/10 text-primary font-bold"
         )}
       >
         {day}

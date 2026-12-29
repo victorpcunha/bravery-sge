@@ -61,7 +61,7 @@ export function PortalTopbar() {
                 )}
                 aria-label="Menu do usuário"
               >
-                <div className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-primary/80 flex items-center justify-center shrink-0">
                   {nome ? (
                     <span className="text-[13px] font-bold text-primary-foreground">{iniciais(nome)}</span>
                   ) : (
@@ -80,7 +80,7 @@ export function PortalTopbar() {
             <DropdownMenuContent align="end" sideOffset={8} className="w-72">
               <DropdownMenuLabel className="font-normal">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary to-primary/80 flex items-center justify-center shrink-0">
                     {nome ? (
                       <span className="text-[14px] font-bold text-primary-foreground">{iniciais(nome)}</span>
                     ) : (

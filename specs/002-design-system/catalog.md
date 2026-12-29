@@ -304,7 +304,7 @@ O estado de permissão insuficiente usa um componente visual que informa o usuá
 
 ## Gradientes
 
-Use tokens: `from-primary to-accent`, `from-primary to-primary/80`, etc.
+Use tokens: `from-primary to-primary/80` (variações do índigo primário). `accent` é superfície clara de hover/foco/seleção, não cor de gradiente.
 
 **Proibido**: `from-[#1D3557] to-[#457B9D]`, `from-blue-500 to-emerald-500`
 
@@ -320,16 +320,16 @@ Use `text-primary-foreground` (ou variante padrão do Button que já usa a cor c
 
 **Proibido**: `text-white` em botões sobre fundo primary
 
-## Design Tokens v6 (Atlas índigo — material do usuário)
+## Design Tokens v7 (Atlas índigo — accent como superfície)
 
 ### Tokens de Cor (Light Mode)
 
 | Token | Valor | Contraste | Uso |
 |-------|-------|-----------|-----|
-| `--primary` | `#4F46E5` | 6.02:1 c/ `#FAFAFA` (AA) | Marca, botão primário, logo, ring |
+| `--primary` | `#4F46E5` | 6.02:1 c/ `#FAFAFA` (AA) | Marca, botão primário, logo, ring, ícones/badges de destaque |
 | `--primary-foreground` | `#FAFAFA` | — | Texto sobre primary |
-| `--accent` | `#F59E0B` | 8.14:1 c/ `#1C1917` | Destaques pontuais (nunca fill grande, nunca corpo) |
-| `--accent-foreground` | `#1C1917` | — | Texto sobre accent |
+| `--accent` | `#EEF2FF` | 12:1+ c/ `#1E1B4B` | Superfície suave de hover/foco/seleção (nunca destaque de marca) |
+| `--accent-foreground` | `#1E1B4B` | — | Texto sobre accent |
 | `--secondary` | `#F1F2F9` | 14.32:1 c/ ink | Botão secundário, chips, fills neutros |
 | `--secondary-foreground` | `#1E1B4B` | — | Texto sobre secondary |
 | `--background` | `#F8F9FC` | — | Fundo da página (névoa; distingue do card branco) |
@@ -342,7 +342,7 @@ Use `text-primary-foreground` (ou variante padrão do Button que já usa a cor c
 | `--ring` | `#4F46E5` | (= primary) | Cor de foco |
 | `--destructive` | `#DC2626` | 4.83:1 c/ branco | Erro/destruição |
 | `--success` | `#22C55E` | só c/ fill `#DCFCE7` | Sucesso (texto puro abaixo de AA) |
-| `--warning` | `#F59E0B` | (= accent) | Atenção |
+| `--warning` | `#F59E0B` | 8.14:1 c/ `#1C1917` | Aviso (único uso decorativo do âmbar com calendar-recesso) |
 | `--info` | `#3B82F6` | só c/ fill `#DBEAFE` | Informação (texto puro abaixo de AA) |
 | `--sidebar` | `#1E1B4B` | 12.98:1 c/ lavanda | Fundo da sidebar (índigo profundo) |
 | `--sidebar-foreground` | `#E0E7FF` | — | Texto da sidebar |
@@ -350,8 +350,9 @@ Use `text-primary-foreground` (ou variante padrão do Button que já usa a cor c
 | `--sidebar-accent` | `#312E81` | — | Hover da sidebar (índigo fundo) |
 
 **Regras**:
-- `--primary` (`#4F46E5`) é a cor de marca — botão primário, logo, links, ring.
-- `--accent` âmbar é destaque pontual — nunca fill grande, nunca corpo de texto.
+- `--primary` (`#4F46E5`) é a cor de marca/destaque — botão primário, logo, links, ring, ícones e badges de destaque.
+- `--accent` (`#EEF2FF`) é superfície suave de hover/foco/seleção — nunca destaque de marca, nunca fill grande.
+- `--warning` (`#F59E0B`) e `--calendar-recesso` são os únicos usos do âmbar; `--info` para informativo.
 - `--success`/`--info` sempre pareados aos fills claros; nunca corpo corrido.
 - Sidebar é **índigo profundo** em light mode, **slate-950** em dark mode.
 
@@ -360,7 +361,7 @@ Use `text-primary-foreground` (ou variante padrão do Button que já usa a cor c
 | Token | Valor |
 |-------|-------|
 | `--primary` | `#1F88EB` (preservado) |
-| `--accent` | `#4FC3D7` (preservado) |
+| `--accent` | `#334155` (superfície de hover; accent-foreground `#F1F5F9`) |
 | `--secondary` | `#4FC3D7` (cianês como apoio em dark) |
 | `--background` | `#0F172A` (slate-950) |
 | `--card` | `#1E293B` (slate-800) |

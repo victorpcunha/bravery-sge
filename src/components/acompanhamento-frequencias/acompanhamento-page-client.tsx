@@ -5,6 +5,7 @@ import { Activity, AlertCircle, ArrowLeft, CalendarDays, ShieldAlert, Users } fr
 import { toast } from 'sonner'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
+import { useTabSearchParams } from '@/lib/tab-params'
 import { PageHeader } from '@/components/layout/page-header'
 import { PageSection } from '@/components/layout/page-section'
 import { Button } from '@/components/ui/button'
@@ -67,14 +68,19 @@ export default function AcompanhamentoPageClient({ schoolId }: Props) {
   } = usePermissoes(schoolId || '')
 
   const pessoaId = pessoaPerm || pessoaAuth || null
+  const searchParams = useTabSearchParams()
+  const paramEscola = searchParams.get('escola') || ''
+  const paramAno = searchParams.get('ano') || ''
+  const paramTurma = searchParams.get('turma') || ''
+  const paramAluno = searchParams.get('aluno') || ''
 
-  const [escolaId, setEscolaId] = useState('')
+  const [escolaId, setEscolaId] = useState(paramEscola)
   const [anos, setAnos] = useState<AnoLetivo[]>([])
   const [anoId, setAnoId] = useState('')
   const [turmas, setTurmas] = useState<TurmaAcompanhamento[]>([])
-  const [turmaId, setTurmaId] = useState('')
+  const [turmaId, setTurmaId] = useState(paramTurma)
   const [alunos, setAlunos] = useState<AlunoAcompanhamento[]>([])
-  const [alunoId, setAlunoId] = useState('')
+  const [alunoId, setAlunoId] = useState(paramAluno)
   const [mes, setMes] = useState<string | null>(null)
 
   const [dadosAluno, setDadosAluno] = useState<AcompanhamentoAluno | null>(null)
@@ -113,7 +119,9 @@ export default function AcompanhamentoPageClient({ schoolId }: Props) {
         if (cancelado) return
         setAnos(lista || [])
         const ativo = (lista || []).find((ano) => ano.status === 'ativo')
-        setAnoId(ativo?.id || lista?.[0]?.id || '')
+        const anoPreferido =
+          paramAno && (lista || []).some((ano) => ano.id === paramAno) ? paramAno : ''
+        setAnoId(anoPreferido || ativo?.id || lista?.[0]?.id || '')
       })
       .catch((error) => {
         if (cancelado) return
@@ -128,7 +136,7 @@ export default function AcompanhamentoPageClient({ schoolId }: Props) {
     return () => {
       cancelado = true
     }
-  }, [escolaOperacional])
+  }, [escolaOperacional, paramAno])
 
   useEffect(() => {
     if (!escolaOperacional || !anoId || !pessoaId) return
@@ -139,7 +147,11 @@ export default function AcompanhamentoPageClient({ schoolId }: Props) {
 
     listarTurmasAcompanhamento(escolaOperacional, anoId, pessoaId)
       .then((lista) => {
-        if (!cancelado) setTurmas(lista)
+        if (cancelado) return
+        setTurmas(lista)
+        if (paramTurma && !lista.some((turma) => turma.id === paramTurma)) {
+          setTurmaId('')
+        }
       })
       .catch((error) => {
         if (cancelado) return
@@ -153,7 +165,7 @@ export default function AcompanhamentoPageClient({ schoolId }: Props) {
     return () => {
       cancelado = true
     }
-  }, [escolaOperacional, anoId, pessoaId])
+  }, [escolaOperacional, anoId, pessoaId, paramTurma])
 
   useEffect(() => {
     if (!escolaOperacional || !turmaId || !pessoaId) return
@@ -164,7 +176,11 @@ export default function AcompanhamentoPageClient({ schoolId }: Props) {
 
     listarAlunosAcompanhamento(turmaId, escolaOperacional, pessoaId)
       .then((lista) => {
-        if (!cancelado) setAlunos(lista)
+        if (cancelado) return
+        setAlunos(lista)
+        if (paramAluno && !lista.some((aluno) => aluno.alunoId === paramAluno)) {
+          setAlunoId('')
+        }
       })
       .catch((error) => {
         if (cancelado) return
@@ -178,7 +194,7 @@ export default function AcompanhamentoPageClient({ schoolId }: Props) {
     return () => {
       cancelado = true
     }
-  }, [escolaOperacional, turmaId, pessoaId])
+  }, [escolaOperacional, turmaId, pessoaId, paramAluno])
 
   const carregarDados = useCallback(async () => {
     if (!escolaOperacional || !anoId || !turmaId || !pessoaId) return

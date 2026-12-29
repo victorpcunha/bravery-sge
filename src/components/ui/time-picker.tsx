@@ -212,7 +212,7 @@ export function TimePicker({ value, onChange, disabled, placeholder = 'Seleciona
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   hora === horaSelecionada
                     ? 'bg-primary text-primary-foreground shadow-xs'
-                    : 'text-foreground hover:bg-accent/10'
+                    : 'text-foreground hover:bg-accent'
                 )}
               >
                 {hora}
@@ -240,7 +240,7 @@ export function TimePicker({ value, onChange, disabled, placeholder = 'Seleciona
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   minuto === minutoSelecionado
                     ? 'bg-primary text-primary-foreground shadow-xs'
-                    : 'text-foreground hover:bg-accent/10'
+                    : 'text-foreground hover:bg-accent'
                 )}
               >
                 {minuto}

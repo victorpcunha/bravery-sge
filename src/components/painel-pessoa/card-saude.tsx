@@ -1,14 +1,12 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { getSaudeEstudante, type SaudeEstudante } from '@/lib/actions/painel-pessoa'
+import { type SaudeEstudante } from '@/lib/actions/painel-pessoa'
 import { StatusBadge } from '@/components/feedback/status-badge'
-import { Heart, Pill, Activity, Stethoscope, Brain, Loader2 } from 'lucide-react'
+import { Heart, Pill, Activity, Stethoscope, Brain } from 'lucide-react'
 
 type Props = {
-  pessoaId: string
-  schoolId: string | null
-  pessoaLogadaId: string | null
+  dados: SaudeEstudante | null
+  loading?: boolean
 }
 
 const CONDICOES_FISICAS: Record<string, string> = {
@@ -53,32 +51,18 @@ const RECURSOS_SAEB: Record<string, string> = {
 type SectionHeaderProps = {
   icon: React.ReactNode
   title: string
-  chipClass: string
 }
 
-function SectionHeader({ icon, title, chipClass }: SectionHeaderProps) {
+function SectionHeader({ icon, title }: SectionHeaderProps) {
   return (
     <div className="flex items-center gap-2.5">
-      <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${chipClass}`}>
-        {icon}
-      </div>
+      <span className="shrink-0 text-primary">{icon}</span>
       <h4 className="text-[14px] font-semibold text-foreground">{title}</h4>
     </div>
   )
 }
 
-export default function CardSaude({ pessoaId, schoolId, pessoaLogadaId }: Props) {
-  const [dados, setDados] = useState<SaudeEstudante | null>(null)
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    setLoading(true)
-    getSaudeEstudante(pessoaId, schoolId, pessoaLogadaId)
-      .then(setDados)
-      .catch(() => {})
-      .finally(() => setLoading(false))
-  }, [pessoaId, schoolId, pessoaLogadaId])
-
+export default function CardSaude({ dados, loading = false }: Props) {
   if (loading) {
     return (
       <div className="space-y-4" aria-busy="true">
@@ -92,16 +76,17 @@ export default function CardSaude({ pessoaId, schoolId, pessoaLogadaId }: Props)
     )
   }
 
+  const flagsSaude = (dados || {}) as unknown as Record<string, unknown>
   const condicoesAtivas = Object.entries(CONDICOES_FISICAS)
-    .filter(([key]) => (dados as any)?.[key])
+    .filter(([key]) => Boolean(flagsSaude[key]))
     .map(([, label]) => label)
 
   const transtornosAtivos = Object.entries(TRANSTORNOS)
-    .filter(([key]) => (dados as any)?.[key])
+    .filter(([key]) => Boolean(flagsSaude[key]))
     .map(([, label]) => label)
 
   const recursosSaeb = Object.entries(RECURSOS_SAEB)
-    .filter(([key]) => (dados as any)?.[key])
+    .filter(([key]) => Boolean(flagsSaude[key]))
     .map(([, label]) => label)
 
   const temMedicamentos = !!dados?.medicamentos
@@ -109,10 +94,8 @@ export default function CardSaude({ pessoaId, schoolId, pessoaLogadaId }: Props)
 
   if (!temAlgo) {
     return (
-      <div className="flex items-center gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
-          <Heart className="h-4 w-4" aria-hidden="true" />
-        </div>
+      <div className="flex items-center gap-2.5">
+        <Heart className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
         <p className="text-[15px] text-muted-foreground">Nenhuma informação de saúde cadastrada.</p>
       </div>
     )
@@ -125,11 +108,10 @@ export default function CardSaude({ pessoaId, schoolId, pessoaLogadaId }: Props)
           <SectionHeader
             icon={<Stethoscope className="h-4 w-4" aria-hidden="true" />}
             title="Tipos de Deficiência"
-            chipClass="bg-destructive/10 text-destructive"
           />
-          <div className="flex flex-wrap gap-1.5 pl-10">
+          <div className="flex flex-wrap gap-1.5 pl-6">
             {condicoesAtivas.map(c => (
-              <StatusBadge key={c} status="destructive">
+              <StatusBadge key={c} status="primary">
                 {c}
               </StatusBadge>
             ))}
@@ -142,11 +124,10 @@ export default function CardSaude({ pessoaId, schoolId, pessoaLogadaId }: Props)
           <SectionHeader
             icon={<Brain className="h-4 w-4" aria-hidden="true" />}
             title="Tipos de Transtorno"
-            chipClass="bg-warning/10 text-warning"
           />
-          <div className="flex flex-wrap gap-1.5 pl-10">
+          <div className="flex flex-wrap gap-1.5 pl-6">
             {transtornosAtivos.map(t => (
-              <StatusBadge key={t} status="warning">
+              <StatusBadge key={t} status="primary">
                 {t}
               </StatusBadge>
             ))}
@@ -159,11 +140,10 @@ export default function CardSaude({ pessoaId, schoolId, pessoaLogadaId }: Props)
           <SectionHeader
             icon={<Activity className="h-4 w-4" aria-hidden="true" />}
             title="Recursos de Acessibilidade"
-            chipClass="bg-info/10 text-info"
           />
-          <div className="flex flex-wrap gap-1.5 pl-10">
+          <div className="flex flex-wrap gap-1.5 pl-6">
             {recursosSaeb.map(r => (
-              <StatusBadge key={r} status="info">
+              <StatusBadge key={r} status="primary">
                 {r}
               </StatusBadge>
             ))}
@@ -175,10 +155,9 @@ export default function CardSaude({ pessoaId, schoolId, pessoaLogadaId }: Props)
         <div className="space-y-1.5">
           <SectionHeader
             icon={<Pill className="h-4 w-4" aria-hidden="true" />}
-            title="Medicamentos / Outras informações"
-            chipClass="bg-muted text-muted-foreground"
+            title="Outras informações de saúde"
           />
-          <p className="text-[15px] text-foreground whitespace-pre-wrap pl-10">{dados.medicamentos}</p>
+          <p className="text-[15px] text-foreground whitespace-pre-wrap pl-6">{dados.medicamentos}</p>
         </div>
       )}
 
@@ -187,9 +166,8 @@ export default function CardSaude({ pessoaId, schoolId, pessoaLogadaId }: Props)
           <SectionHeader
             icon={<Heart className="h-4 w-4" aria-hidden="true" />}
             title="Condições de Saúde"
-            chipClass="bg-primary/10 text-primary"
           />
-          <p className="text-[15px] text-foreground whitespace-pre-wrap pl-10">{dados.condicoes}</p>
+          <p className="text-[15px] text-foreground whitespace-pre-wrap pl-6">{dados.condicoes}</p>
         </div>
       )}
     </div>
