@@ -5,6 +5,7 @@ import { registrarAuditoriaAgregada } from '@/lib/auditoria'
 import { verificarTurmaFechada } from './fechamento-turma'
 import { pessoaUsaVinculoTurma } from './perfis'
 import { carregarContextoCalendarioTurma } from '@/lib/calendario-turma'
+import { exigirSessaoInterna } from '@/lib/sessoes/sessao-interna'
 import {
   carregarExtrasDoPeriodo,
   carregarHorariosAtivosPorQuadro,
@@ -19,6 +20,33 @@ import {
 import { acumularRegistrosFrequencia } from '@/lib/frequencia-calculo'
 
 const supabase = getSupabaseAdmin()
+
+/**
+ * Carga agregada inicial da página do Diário de uma turma: valida sessão e
+ * devolve info, disciplinas, método, profissionais, alunos e frequências em
+ * uma única Server Action (evita a cascata de 4–6 ações no cliente).
+ */
+export async function getDiarioTurmaInicial(turmaId: string, pessoaId: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
+
+  const [info, disciplinas, metodo, profissionais, alunosBase] = await Promise.all([
+    getTurmaDiarioInfo(turmaId, pessoaId).catch(() => null),
+    getDisciplinasDiario(turmaId, pessoaId).catch(() => []),
+    getMetodoAvaliacaoDaTurma(turmaId).catch(() => null),
+    getProfissionaisDaTurma(turmaId, pessoaId).catch(() => []),
+    getAlunosDaTurmaComPeriodo(turmaId, pessoaId).catch(() => [] as Array<Awaited<ReturnType<typeof getAlunosDaTurmaComPeriodo>>[number]>),
+  ])
+
+  let alunos = alunosBase
+  const criterio = metodo?.criterio_frequencia
+  if (alunos.length > 0 && criterio) {
+    const frequencias = await getFrequenciasAlunosTurma(turmaId, criterio, pessoaId).catch(() => [])
+    const freqMap = new Map(frequencias.map((f) => [f.aluno_id, f.frequencia]))
+    alunos = alunos.map((a) => ({ ...a, frequencia: freqMap.get(a.id) ?? null }))
+  }
+
+  return { info, disciplinas, metodo, profissionais, alunos }
+}
 
 async function contextoTurmaAuditoria(turmaId: string): Promise<{ school_id?: string; nome?: string }> {
   const { data } = await supabase.from('turmas').select('school_id, nome').eq('id', turmaId).maybeSingle()
@@ -85,6 +113,92 @@ export type AlunoMatriculado = {
   data_nascimento?: string | null
   situacao?: string
   frequencia?: number | null
+}
+
+export type AnoLetivoOpcaoDiario = {
+  id: string
+  descricao: string | null
+  data_inicio: string | null
+  data_termino: string | null
+  status: string | null
+}
+
+export type EtapaOpcaoDiario = {
+  id: string
+  etapa_codigo: number
+  etapa_nome: string
+  etapa_tipo: string
+  ativa: boolean
+  school_id: string
+  ano_letivo_id: string | null
+}
+
+export type DiarioClassePagina = {
+  anos: AnoLetivoOpcaoDiario[]
+  etapas: EtapaOpcaoDiario[]
+  anoId: string
+  turmas: TurmaDiario[]
+}
+
+/**
+ * Carga agregada da listagem do Diário de Classe: valida sessão, busca anos/etapas
+ * e turmas em uma única Server Action (evita 3 ações separadas na abertura).
+ */
+export async function getDiarioClassePagina(
+  schoolId: string | null,
+  pessoaId: string | null,
+  opcoes?: {
+    anoLetivoId?: string | null
+    searchNome?: string
+    etapaTipo?: string
+    turno?: string
+  }
+): Promise<DiarioClassePagina> {
+  await exigirSessaoInterna({ tocarPresenca: false })
+
+  let qAnos = supabase
+    .from('academico_anos_letivos')
+    .select('id, descricao, data_inicio, data_termino, status')
+    .order('descricao', { ascending: false })
+  if (schoolId) qAnos = qAnos.eq('school_id', schoolId)
+
+  let qEtapas = supabase
+    .from('academico_etapas_ensino')
+    .select('id, etapa_codigo, etapa_nome, etapa_tipo, ativa, school_id, ano_letivo_id')
+    .eq('ativa', true)
+    .order('etapa_codigo')
+  if (schoolId) qEtapas = qEtapas.eq('school_id', schoolId)
+
+  const [{ data: anosData }, { data: etapasData }] = await Promise.all([qAnos, qEtapas])
+  const anos = ((anosData ?? []) as unknown as AnoLetivoOpcaoDiario[]).map((a) => ({
+    id: String(a.id),
+    descricao: a.descricao ?? null,
+    data_inicio: a.data_inicio ?? null,
+    data_termino: a.data_termino ?? null,
+    status: a.status ?? null,
+  }))
+
+  const vistas = new Set<number>()
+  const etapas = ((etapasData ?? []) as unknown as EtapaOpcaoDiario[]).filter((e) => {
+    if (vistas.has(e.etapa_codigo)) return false
+    vistas.add(e.etapa_codigo)
+    return true
+  })
+
+  const anoDaUrl =
+    opcoes?.anoLetivoId && anos.some((a) => a.id === opcoes.anoLetivoId) ? opcoes.anoLetivoId : ''
+  const anoAtivo = anos.find((a) => a.status === 'ativo')
+  const anoId = anoDaUrl || anoAtivo?.id || anos[0]?.id || ''
+
+  const turmas = anoId
+    ? await listarTurmasDiario(schoolId, pessoaId, anoId, {
+        searchNome: opcoes?.searchNome,
+        etapaTipo: opcoes?.etapaTipo,
+        turno: opcoes?.turno,
+      })
+    : []
+
+  return { anos, etapas, anoId, turmas }
 }
 
 export async function listarTurmasDiario(

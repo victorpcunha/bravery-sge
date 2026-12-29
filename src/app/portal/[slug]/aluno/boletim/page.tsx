@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BookOpen, Info } from 'lucide-react'
 import { PageContainer } from '@/components/layout/page-container'
 import { PageHeader } from '@/components/layout/page-header'
@@ -28,14 +28,24 @@ export default function PortalBoletimPage() {
   const [aba, setAba] = useState<string>('')
   const [loading, setLoading] = useState(true)
   const bloqueado = escola?.modulosVisiveis.boletim === false
+  const periodoInicialRef = useRef<string | null>(null)
 
   useEffect(() => {
     if (!sessao || !aluno || bloqueado) return
+    // Evita refetch do 1º período logo após a auto-seleção do período inicial.
+    if (aba && periodoInicialRef.current === aba) {
+      periodoInicialRef.current = null
+      return
+    }
     setLoading(true)
     getBoletimPortal(sessao.responsavel.id, aluno.alunoId, aba ? Number(aba) : undefined, escola?.schoolId)
       .then(d => {
         setDados(d)
-        if (!aba && d.periodos.length > 0) setAba(String(d.periodos[0].ordem))
+        if (!aba && d.periodos.length > 0) {
+          const primeiro = String(d.periodos[0].ordem)
+          periodoInicialRef.current = primeiro
+          setAba(primeiro)
+        }
       })
       .catch(() => setDados(null))
       .finally(() => setLoading(false))

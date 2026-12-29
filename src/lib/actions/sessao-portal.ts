@@ -14,6 +14,10 @@ import {
 } from '@/lib/sessoes/sessao-portal'
 import { COOKIE_SESSAO_PORTAL } from '@/lib/sessoes/constantes'
 import { exigirSessaoPortal } from '@/lib/sessoes/sessao-portal'
+import {
+  carregarSessaoPortalDados,
+  type SessaoPortalDados,
+} from '@/lib/sessoes/sessao-portal-dados'
 
 const ERRO_GENERICO = 'Usuário ou senha inválidos'
 
@@ -61,8 +65,9 @@ export async function iniciarLoginPortal(input: {
   email: string
   senha: string
   slug?: string | null
+  schoolId?: string | null
 }): Promise<
-  | { status: 'autenticado'; sessao: EstadoSessaoPortal }
+  | { status: 'autenticado'; estado: EstadoSessaoPortal; sessao: SessaoPortalDados }
   | { status: 'invalido'; mensagem: string }
 > {
   const email = String(input?.email || '').trim().toLowerCase()
@@ -93,12 +98,22 @@ export async function iniciarLoginPortal(input: {
   }
   if (!personId) return { status: 'invalido', mensagem: ERRO_GENERICO }
 
-  const { token, sessao } = await criarSessaoPortalServidor({
-    authUserId: user.id,
-    personId,
-  })
+  // Cria a sessão e carrega os dados do responsável em paralelo: o bootstrap
+  // completo volta no mesmo login, sem uma segunda Server Action depois.
+  const [{ token, sessao }, dados] = await Promise.all([
+    criarSessaoPortalServidor({ authUserId: user.id, personId }),
+    carregarSessaoPortalDados(personId, input.schoolId || undefined).catch(() => null),
+  ])
+
+  if (!dados) {
+    await definirCookieSessaoPortal(token)
+    await encerrarSessaoPortalServidor('acesso_negado').catch(() => undefined)
+    await limparCookieSessaoPortal().catch(() => undefined)
+    return { status: 'invalido', mensagem: ERRO_GENERICO }
+  }
+
   await definirCookieSessaoPortal(token)
-  return { status: 'autenticado', sessao: mapearEstado(sessao) }
+  return { status: 'autenticado', estado: mapearEstado(sessao), sessao: dados }
 }
 
 export async function obterSessaoPortalAtual(): Promise<EstadoSessaoPortal> {

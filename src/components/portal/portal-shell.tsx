@@ -8,7 +8,7 @@ import { PortalTopbar } from '@/components/portal/portal-topbar'
 
 export function PortalShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  const { loading, escola } = usePortal()
+  const { loading, escola, aluno } = usePortal()
   const base = escola ? `/portal/${escola.slug}` : '/portal'
   // Rotas sem shell (login e termo não exibem Sidebar/Topbar de dados)
   const ehRotaNua = pathname === `${base}/login` || pathname === `${base}/termo`
@@ -31,7 +31,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       <PortalSidebar />
       <div className="lg:pl-64">
         <PortalTopbar />
-        <main className="py-6">{children}</main>
+        <main key={aluno?.alunoId ?? 'sem-aluno'} className="py-6">{children}</main>
       </div>
     </div>
   )

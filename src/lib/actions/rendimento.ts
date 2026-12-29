@@ -978,6 +978,48 @@ function agregarRecorte(
   }
 }
 
+export type RendimentoPagina = {
+  anos: Array<{ id: string; descricao: string; status: string | null }>
+  anoId: string
+  panorama: PanoramaRendimento | null
+}
+
+/**
+ * Carga agregada inicial do Rendimento Escolar: valida permissão uma vez e
+ * devolve anos letivos + panorama do ano resolvido em uma única Server Action.
+ */
+export async function getRendimentoPagina(
+  schoolId: string | null,
+  pessoaId: string | null | undefined,
+  opcoes?: { anoLetivoId?: string | null }
+): Promise<RendimentoPagina> {
+  await validarRendimento(pessoaId)
+
+  let q = supabase
+    .from('academico_anos_letivos')
+    .select('id, descricao, status')
+    .order('descricao', { ascending: false })
+  if (schoolId) q = q.eq('school_id', schoolId)
+  const { data, error } = await q
+  if (error) throw new Error('Erro ao carregar anos letivos')
+
+  const anos = ((data ?? []) as Array<Record<string, unknown>>).map((a) => ({
+    id: String(a.id),
+    descricao: String(a.descricao ?? ''),
+    status: (a.status as string | null) ?? null,
+  }))
+  const preferido =
+    opcoes?.anoLetivoId && anos.some((a) => a.id === opcoes.anoLetivoId)
+      ? opcoes.anoLetivoId
+      : ''
+  const ativo = anos.find((a) => a.status === 'ativo')
+  const anoId = preferido || ativo?.id || anos[0]?.id || ''
+  if (!schoolId || !anoId) return { anos, anoId: '', panorama: null }
+
+  const panorama = await getPanoramaRendimento({ schoolId, anoLetivoId: anoId }, pessoaId)
+  return { anos, anoId, panorama }
+}
+
 export async function getPanoramaRendimento(
   filtros: FiltrosPanoramaInput,
   pessoaId?: string | null

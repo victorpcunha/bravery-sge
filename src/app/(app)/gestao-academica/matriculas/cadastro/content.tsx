@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useAuth } from '@/components/providers/auth-provider'
@@ -33,9 +33,9 @@ import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
 import {
   getMatricula, deleteMatricula,
   getMovimentacoes, salvarMovimentacoes, getVinculosAtivosAluno,
-  getAlunos, getTurmasAtivas, getEtapasDaTurma, getSubetapasDaEtapa,
+  getMatriculasCadastroBase, getTurmasAtivas, getEtapasDaTurma, getSubetapasDaEtapa,
   getEtapaById, getSubetapaById,
-  getAnoLetivoAtivo, getNomesReferenciaMovimentacoes,
+  getNomesReferenciaMovimentacoes,
   type Movimentacao,
 } from '@/lib/actions/matriculas'
 import { ResumoVinculosAluno } from '@/components/matriculas/resumo-vinculos-aluno'
@@ -197,6 +197,7 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
   const [planoExistente, setPlanoExistente] = useState<PlanoDetalhado | null>(null)
   const [planoErrors, setPlanoErrors] = useState<Partial<Record<keyof PlanoCobrancaInput, string>>>({})
   const [responsavelFinanceiro, setResponsavelFinanceiro] = useState<ResponsavelFinanceiroAluno | null>(null)
+  const responsavelCarregadoRef = useRef<string | null>(null)
 
   // Movimentações (estado pendente)
   const [movimentacoes, setMovimentacoes] = useState<any[]>([])
@@ -287,13 +288,18 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
 
   useEffect(() => {
     if (!form.aluno_id) {
+      responsavelCarregadoRef.current = null
       setResponsavelFinanceiro(null)
       return
     }
+    if (responsavelCarregadoRef.current === form.aluno_id) return
+    const alunoId = form.aluno_id
     let ativo = true
-    getResponsavelFinanceiroDoAluno(form.aluno_id)
+    getResponsavelFinanceiroDoAluno(alunoId)
       .then((resp) => {
-        if (ativo) setResponsavelFinanceiro(resp)
+        if (!ativo) return
+        responsavelCarregadoRef.current = alunoId
+        setResponsavelFinanceiro(resp)
       })
       .catch(() => {
         if (ativo) setResponsavelFinanceiro(null)
@@ -303,15 +309,12 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
 
   const loadInitial = async () => {
     try {
-      const [ativo, alunosList] = await Promise.all([
-        getAnoLetivoAtivo(effectiveSchoolId),
-        getAlunos(effectiveSchoolId),
-      ])
+      const { anoLetivo: ativo, alunos: alunosList, turmas: turmasDoAno } =
+        await getMatriculasCadastroBase(effectiveSchoolId)
       setAnoLetivo(ativo)
       setAlunos(alunosList)
 
       if (ativo) {
-        const turmasDoAno = await getTurmasAtivas(effectiveSchoolId, ativo.id)
         setTurmas(turmasDoAno)
         setPlano(planoInicial(ativo))
         setForm(p => ({ ...p, data_matricula: hojeLocalIso() }))
@@ -381,6 +384,7 @@ export default function MatriculaCadastroContent({ searchParams }: { searchParam
       setMovimentacoes(movs)
       setMovSalvas(movs.length > 0)
       setPlanoExistente(planoAtual)
+      responsavelCarregadoRef.current = m.aluno_id
       setResponsavelFinanceiro(responsavelAtual)
       setPlano(planoAtual
         ? {

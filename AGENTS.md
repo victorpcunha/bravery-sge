@@ -692,13 +692,22 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
   - **Verificado**: `npx tsc --noEmit` limpo, `npx eslint` sem achados nos arquivos novos/alterados, `npx next build` verde; smoke Node (paridade catálogo×SQL, validação/operadores, formatação, descrição de filtros, contagens) OK; **pendências de ambiente**: aplicar migration no SQL Editor e executar QA manual A–M do `quickstart.md`
   - Notas: 1 migration (a aplicar); 0 novas deps npm; 0 novas rotas; 0 novos recursos de permissão
 
+- **Auditoria de Desempenho e Requisições (spec 061, implementada 2026-12-29)**:
+  - Spec/plan/research/data-model/contracts/quickstart/tasks em `specs/061-auditoria-desempenho-sistema/`; relatório e JSONs em `specs/061-auditoria-desempenho-sistema/auditoria/`.
+  - **Harness**: `scripts/audit-desempenho.mjs` (CDP/Network nativo, sem deps) com inventário de 72 unidades, classificação dados/sessão/background/asset, medições baseline/depois, screenshots, ociosidade e seleção automática de escola.
+  - **Padrões compartilhados**: `src/lib/consulta-chave.ts` (chave de contexto), `src/hooks/use-consulta.ts` (carga agregada por chave), `useListagem` sem refetch ao alternar módulos (revalida só ao retornar de sub-tela do mesmo módulo ou por recarregar()), `ModernTabs` com `keepMounted` padrão (lazy keep-alive por aba visitada).
+  - **Ações agregadas**: `getVisaoGeralPagina`, `getFaturamentoCobrancasContexto`, `getFaturamentoConfiguracaoContexto`, `getDiarioClassePagina`, `getDiarioTurmaInicial`, `getMatriculasPagina`, `getMatriculasCadastroBase`, `getComunicadosPagina`, `getRendimentoPagina`, `getPortalSessaoCompleta`; Dashboard carrega só aba ativa (preferências incluídas no DTO), `PortalShell` remonta conteúdo por aluno, `modal-historico-manual` cacheia opções, `escola-form` carrega profissionais apenas ao abrir a aba.
+  - **Resultado**: 50 rotas estáticas medidas sem erros de console e 0 duplicidades; ociosidade de 15 s com 0 requisições de dados (só heartbeats de sessão); reduções ex.: Faturamento Visão Geral 4→1, Comunicados 4–5→1, Diário/Matrículas 3→1, Portal bootstrap 2→1, rotas sem contexto com prefetch oculto 1→0. `tsc`, `next build` verdes; 65/65 tarefas no `tasks.md`; sem migrations.
+  - **Login do Portal (medição real em produção 2026-12-29)**: produção levava ~10,8 s até conteúdo útil (login ~2 s + `getSessaoPortal` de 3,5–4,6 s repetido 2×). Correções locais: `src/lib/sessoes/sessao-portal-dados.ts` (queries paralelas + matrículas em lote), `getPortalSessaoCompleta` sem RPC de sessão duplicado, `iniciarLoginPortal` cria sessão e carrega dados em paralelo devolvendo o bootstrap completo, `PortalProvider.aplicarLogin` + dependência por `escola.schoolId` (sem recarga ao navegar), login redireciona direto para termo/aluno/selecionar-aluno, `getEscolaPortal`/`listarPeriodosAvaliativos`/`getInicioPortal`/`validarVinculoPortal` com consultas paralelas. Medido localmente: login ~0,8–0,9 s (antes 2,77 s) e Início ao clicar no aluno ~1,1–1,4 s (antes ~2,2 s). **Pendente de deploy para medir produção.**
+  - **Portal — demais módulos (auditoria 2026-12-29)**: em produção o build antigo também estava lento em todas as telas do Portal (SPA 1,6–7,3 s; reload 5,7–11,7 s) por consultas sequenciais nas ações e bootstrap de sessão em toda carga. Otimizações locais: `getInicioPortal`/`getMediasInicio`, `getBoletimPortal`, `getFrequenciaPortal` (e aba Bimestre lazy, sem 2ª ação), `getHorariosPortal`, `getOcorrenciasPortal`/`getComunicadosPortal` (leituras em paralelo), `listarDocumentosDisponiveisPortal`/`ctxDocumentoPortal`, `getFinanceiroPortal`, `listarPeriodosAvaliativos` (2 ondas) e motor de documentos (Declaração/Ficha/Histórico/Boletim + `montarEscola`) paralelizado. **Correção**: geração de documentos no Portal dava 500 por `validarPermissaoDocumentos` exigir sessão interna; criado `src/lib/documentos-autorizacao.ts` (AsyncLocalStorage) usado só nos wrappers do Portal. Local pós-otimização: SPA 0,3–1,2 s e reload 1,0–1,9 s; Declaração ~1,2–1,4 s total. Avaliar co-localização Vercel × Supabase se a latência por consulta persistir em produção.
+
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/060-relatorios-customizados/plan.md
-Feature: Relatórios Customizados em Documentos
-Spec: specs/060-relatorios-customizados/spec.md
-Data model: specs/060-relatorios-customizados/data-model.md
-Quickstart: specs/060-relatorios-customizados/quickstart.md
-Contracts: specs/060-relatorios-customizados/contracts/
+Current plan: specs/061-auditoria-desempenho-sistema/plan.md
+Feature: Auditoria de Desempenho e Requisições
+Spec: specs/061-auditoria-desempenho-sistema/spec.md
+Data model: specs/061-auditoria-desempenho-sistema/data-model.md
+Quickstart: specs/061-auditoria-desempenho-sistema/quickstart.md
+Contracts: specs/061-auditoria-desempenho-sistema/contracts/
 <!-- SPECKIT END -->

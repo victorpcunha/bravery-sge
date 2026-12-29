@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useTabParams } from '@/lib/tab-params'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
-import { getAlunosDaTurmaComPeriodo, getDisciplinasDiario, gerarNumeroChamada, bloquearNumeracaoChamada, getMetodoAvaliacaoDaTurma, getTurmaDiarioInfo, getFrequenciasAlunosTurma, getProfissionaisDaTurma, type AlunoMatriculado, type TurmaDiarioInfo, type ProfissionalTurma } from '@/lib/actions/diario-classe'
+import { getAlunosDaTurmaComPeriodo, getDiarioTurmaInicial, gerarNumeroChamada, bloquearNumeracaoChamada, getTurmaDiarioInfo, getFrequenciasAlunosTurma, type AlunoMatriculado, type TurmaDiarioInfo, type ProfissionalTurma } from '@/lib/actions/diario-classe'
 import FrequenciaPorDia from '@/components/diario-classe/frequencia-por-dia'
 import FrequenciaPorAula from '@/components/diario-classe/frequencia-por-aula'
 import ParecerDescritivo from '@/components/diario-classe/parecer-descritivo'
@@ -83,17 +83,12 @@ export default function TurmaDiarioPage() {
 
     const carregar = async () => {
       try {
-        const [info, disciplinasData, metodoData, profissionaisData] = await Promise.all([
-          getTurmaDiarioInfo(turmaId, pessoaId).catch(() => null),
-          getDisciplinasDiario(turmaId, pessoaId).catch(() => []),
-          getMetodoAvaliacaoDaTurma(turmaId).catch(() => null),
-          getProfissionaisDaTurma(turmaId, pessoaId).catch(() => []),
-        ])
-        setTurmaInfo(info)
-        setAlunos(await carregarAlunosComFrequencia(metodoData?.criterio_frequencia))
-        setDisciplinas(disciplinasData)
-        setProfissionais(profissionaisData)
-        setMetodo(metodoData)
+        const resultado = await getDiarioTurmaInicial(turmaId, pessoaId)
+        setTurmaInfo(resultado.info)
+        setAlunos(resultado.alunos)
+        setDisciplinas(resultado.disciplinas)
+        setProfissionais(resultado.profissionais)
+        setMetodo(resultado.metodo)
       } catch {
         toast.error('Erro ao carregar dados da turma')
       } finally {
@@ -102,7 +97,7 @@ export default function TurmaDiarioPage() {
     }
 
     carregar()
-  }, [turmaId, pessoaId, permissoesResolvidas, carregarAlunosComFrequencia])
+  }, [turmaId, pessoaId, permissoesResolvidas])
 
   const handleGerarChamada = async () => {
     setGerando(true)
@@ -408,7 +403,7 @@ export default function TurmaDiarioPage() {
             </CardContent>
           </Card>
 
-          <ModernTabs tabs={abas} scroll urlSync={false} defaultValue="alunos">
+          <ModernTabs tabs={abas} scroll urlSync={false} defaultValue="alunos" keepMounted>
             {abas.map(aba => {
               if (aba.value === 'alunos') return (
                 <Fragment key="alunos">

@@ -1,12 +1,17 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useTabActive } from '@/lib/tab-params'
+import { useTabActive, useTabActivePathname } from '@/lib/tab-params'
 
 type Opcoes<T> = {
   habilitado: boolean
   chave: string
   buscar: () => Promise<T[]>
+  /**
+   * Opt-in: força revalidação a cada reativação da aba.
+   * Por padrão, os dados só são atualizados quando o usuário retorna de outra
+   * tela do mesmo módulo (ex.: cadastro/edição) ou por `recarregar()`.
+   */
   revalidarNaAba?: boolean
 }
 
@@ -24,13 +29,15 @@ export type EstadoListagem<T> = {
  * - uma única carga por chave (escopo + filtros) e skeleton apenas na primeira;
  * - atualização em segundo plano preservando os dados exibidos;
  * - descarte de respostas fora de ordem;
- * - revalidação silenciosa ao reativar a aba.
+ * - sem recarga ao alternar abas de módulos diferentes;
+ * - revalidação apenas ao retornar de uma sub-tela do mesmo módulo
+ *   (ex.: cadastro/edição) ou quando `recarregar()` é chamado.
  */
 export function useListagem<T>({
   habilitado,
   chave,
   buscar,
-  revalidarNaAba = true,
+  revalidarNaAba = false,
 }: Opcoes<T>): EstadoListagem<T> {
   const [dados, setDados] = useState<T[]>([])
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
@@ -41,7 +48,9 @@ export function useListagem<T>({
   const buscarRef = useRef(buscar)
   const chaveCarregadaRef = useRef<string | null>(null)
   const primeiraAtivacaoRef = useRef(true)
+  const saiuParaSubTelaRef = useRef(false)
   const tabActive = useTabActive()
+  const activePathname = useTabActivePathname()
 
   useEffect(() => {
     buscarRef.current = buscar
@@ -72,17 +81,25 @@ export function useListagem<T>({
     void executar()
   }, [habilitado, chave, executar])
 
+  // Enquanto a entrada está inativa, `activePathname` só é preenchido quando
+  // outra tela do mesmo módulo está ativa (ex.: cadastro/edição). Ao alternar
+  // para outra aba/módulo, `activePathname` é null — nesse caso não revalidamos.
   useEffect(() => {
-    if (!revalidarNaAba) return
     if (!tabActive) {
+      if (activePathname) saiuParaSubTelaRef.current = true
       primeiraAtivacaoRef.current = false
-      return
     }
+  }, [tabActive, activePathname])
+
+  useEffect(() => {
+    if (!tabActive) return
     if (primeiraAtivacaoRef.current) return
     if (!habilitado) return
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- revalidação silenciosa ao reativar a aba
+    const deveRevalidar = revalidarNaAba || saiuParaSubTelaRef.current
+    if (!deveRevalidar) return
+    saiuParaSubTelaRef.current = false
     void executar()
-  }, [tabActive, habilitado, revalidarNaAba, executar])
+  }, [tabActive, activePathname, habilitado, revalidarNaAba, executar])
 
   return { dados, hasLoadedOnce, refreshing, erro, recarregar: executar, setDados }
 }

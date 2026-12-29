@@ -1,12 +1,11 @@
 'use client'
 
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
-import { listarTurmasDiario, type TurmaDiario } from '@/lib/actions/diario-classe'
-import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
-import { getEtapasEnsino, type EtapaEnsino } from '@/lib/actions/etapas-ensino'
+import { getDiarioClassePagina, type TurmaDiario } from '@/lib/actions/diario-classe'
+import type { EtapaEnsino } from '@/lib/actions/etapas-ensino'
 import { PageContainer } from '@/components/layout/page-container'
 import { PageHeader } from '@/components/layout/page-header'
 import { PageSection } from '@/components/layout/page-section'
@@ -46,28 +45,15 @@ export default function DiarioClassePage() {
   const [anosLetivos, setAnosLetivos] = useState<any[]>([])
   const [turmas, setTurmas] = useState<TurmaDiario[]>([])
   const [loading, setLoading] = useState(true)
-  const [pessoaId, setPessoaId] = useState<string | null>(null)
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [etapaFiltro, setEtapaFiltro] = useState('')
   const [turnoFiltro, setTurnoFiltro] = useState('')
   const [etapas, setEtapas] = useState<EtapaEnsino[]>([])
   const { loaded: permLoaded, pessoaId: pid } = usePermissoes(schoolId || '')
-
-  useEffect(() => {
-    if (pid !== undefined) setPessoaId(pid)
-  }, [pid])
+  const pessoaId = pid ?? null
 
   const effectiveSchoolId = isSuperAdmin ? selectedSchoolId : schoolId
-
-  useEffect(() => {
-    getAnosLetivosAtivos(effectiveSchoolId).then(setAnosLetivos).catch(() => {})
-  }, [effectiveSchoolId])
-
-  useEffect(() => {
-    if (!effectiveSchoolId) return
-    getEtapasEnsino(effectiveSchoolId).then(setEtapas).catch(() => {})
-  }, [effectiveSchoolId])
 
   const etapaTiposUnicos = useMemo(() => {
     const seen = new Set<string>()
@@ -78,30 +64,38 @@ export default function DiarioClassePage() {
     })
   }, [etapas])
 
-  const loadTurmas = useCallback(async () => {
-    if (!permLoaded || !anoLetivoId) return
+  const chaveCarregadaRef = useRef('')
+  const carregarPagina = useCallback(async () => {
+    if (!permLoaded) return
+    if (isSuperAdmin && allSchools.length > 0 && !selectedSchoolId) return
+    const chave = `${effectiveSchoolId ?? ''}|${pessoaId ?? ''}|${anoLetivoId}|${search}|${etapaFiltro}|${turnoFiltro}`
+    if (chaveCarregadaRef.current === chave) return
+    chaveCarregadaRef.current = chave
     setLoading(true)
     try {
-      const data = await listarTurmasDiario(effectiveSchoolId, pessoaId, anoLetivoId, {
+      const resultado = await getDiarioClassePagina(effectiveSchoolId, pessoaId, {
+        anoLetivoId: anoLetivoId || null,
         searchNome: search || undefined,
         etapaTipo: etapaFiltro || undefined,
         turno: turnoFiltro || undefined,
       })
-      setTurmas(data)
+      // Evita segunda chamada quando o ano ativo é auto-selecionado.
+      chaveCarregadaRef.current = `${effectiveSchoolId ?? ''}|${pessoaId ?? ''}|${resultado.anoId}|${search}|${etapaFiltro}|${turnoFiltro}`
+      setAnosLetivos(resultado.anos)
+      setEtapas(resultado.etapas)
+      setAnoLetivoId(resultado.anoId)
+      setTurmas(resultado.turmas)
     } catch {
+      chaveCarregadaRef.current = ''
       toast.error('Erro ao carregar turmas')
     } finally {
       setLoading(false)
     }
-  }, [effectiveSchoolId, pessoaId, anoLetivoId, search, etapaFiltro, turnoFiltro, permLoaded])
+  }, [effectiveSchoolId, pessoaId, permLoaded, isSuperAdmin, allSchools.length, selectedSchoolId, anoLetivoId, search, etapaFiltro, turnoFiltro])
 
   useEffect(() => {
-    loadTurmas()
-  }, [loadTurmas])
-
-  useEffect(() => {
-    setAnoLetivoId('')
-  }, [effectiveSchoolId])
+    void carregarPagina()
+  }, [carregarPagina])
 
   const filtrosAtivos = search.trim() !== '' || etapaFiltro !== '' || turnoFiltro !== ''
 

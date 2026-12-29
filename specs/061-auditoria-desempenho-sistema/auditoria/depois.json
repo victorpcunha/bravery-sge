@@ -1,0 +1,3641 @@
+{
+  "meta": {
+    "fase": "depois",
+    "base_url": "http://localhost:3001",
+    "viewport_principal": "1366x900",
+    "rodadas": 1,
+    "iniciado_em": "2026-12-29T14:07:38.804Z",
+    "gerado_por": "scripts/audit-desempenho.mjs",
+    "total_unidades_inventario": 72,
+    "unidades_medidas": 50,
+    "screenshots_dir": null
+  },
+  "inventario": [
+    {
+      "id": "pagina:/",
+      "modulo": "Dashboard",
+      "rota": "/",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P1",
+      "status": "medido",
+      "interacoes": [
+        "alternar abas do dashboard"
+      ]
+    },
+    {
+      "id": "pagina:/auditoria",
+      "modulo": "auditoria",
+      "rota": "/auditoria",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/bncc/areas-conhecimento",
+      "modulo": "bncc",
+      "rota": "/bncc/areas-conhecimento",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/bncc/campos-experiencia",
+      "modulo": "bncc",
+      "rota": "/bncc/campos-experiencia",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/bncc/competencias-habilidades",
+      "modulo": "bncc",
+      "rota": "/bncc/competencias-habilidades",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/bncc/consulta",
+      "modulo": "bncc",
+      "rota": "/bncc/consulta",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/bncc/direitos-aprendizagem",
+      "modulo": "bncc",
+      "rota": "/bncc/direitos-aprendizagem",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/bncc/habilidades",
+      "modulo": "bncc",
+      "rota": "/bncc/habilidades",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/bncc/objetivos",
+      "modulo": "bncc",
+      "rota": "/bncc/objetivos",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/bncc/objetos-conhecimento",
+      "modulo": "bncc",
+      "rota": "/bncc/objetos-conhecimento",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/bncc/unidades-tematicas",
+      "modulo": "bncc",
+      "rota": "/bncc/unidades-tematicas",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/censo-escolar",
+      "modulo": "censo-escolar",
+      "rota": "/censo-escolar",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/comunicados",
+      "modulo": "comunicados",
+      "rota": "/comunicados",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/comunicados/[id]",
+      "modulo": "comunicados",
+      "rota": "/comunicados/[id]",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P3",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "pagina:/comunicados/novo",
+      "modulo": "comunicados",
+      "rota": "/comunicados/novo",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/configuracoes/justificativas-falta",
+      "modulo": "configuracoes",
+      "rota": "/configuracoes/justificativas-falta",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/docentes",
+      "modulo": "docentes",
+      "rota": "/docentes",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/documentos",
+      "modulo": "documentos",
+      "rota": "/documentos",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P1",
+      "status": "medido",
+      "interacoes": [
+        "alternar abas",
+        "carregar relatórios"
+      ]
+    },
+    {
+      "id": "pagina:/escolas",
+      "modulo": "escolas",
+      "rota": "/escolas",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/escolas/[id]",
+      "modulo": "escolas",
+      "rota": "/escolas/[id]",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P3",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "pagina:/escolas/novo",
+      "modulo": "escolas",
+      "rota": "/escolas/novo",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/faturamento",
+      "modulo": "faturamento",
+      "rota": "/faturamento",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P1",
+      "status": "medido",
+      "interacoes": [
+        "carregar visão geral"
+      ]
+    },
+    {
+      "id": "pagina:/faturamento/cobrancas",
+      "modulo": "faturamento",
+      "rota": "/faturamento/cobrancas",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P1",
+      "status": "medido",
+      "interacoes": [
+        "filtrar",
+        "paginar"
+      ]
+    },
+    {
+      "id": "pagina:/faturamento/configuracao",
+      "modulo": "faturamento",
+      "rota": "/faturamento/configuracao",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P1",
+      "status": "medido",
+      "interacoes": [
+        "listar"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-academica",
+      "modulo": "gestao-academica",
+      "rota": "/gestao-academica",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-academica/acompanhamento-frequencias",
+      "modulo": "gestao-academica",
+      "rota": "/gestao-academica/acompanhamento-frequencias",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-academica/entrega-uniformes",
+      "modulo": "gestao-academica",
+      "rota": "/gestao-academica/entrega-uniformes",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-academica/estrutura-academica",
+      "modulo": "gestao-academica",
+      "rota": "/gestao-academica/estrutura-academica",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/gestao-academica/estrutura-academica/matrizes/[id]",
+      "modulo": "gestao-academica",
+      "rota": "/gestao-academica/estrutura-academica/matrizes/[id]",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P3",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-academica/estrutura-academica/matrizes/novo",
+      "modulo": "gestao-academica",
+      "rota": "/gestao-academica/estrutura-academica/matrizes/novo",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-academica/faltas-justificadas",
+      "modulo": "gestao-academica",
+      "rota": "/gestao-academica/faltas-justificadas",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-academica/matriculas",
+      "modulo": "gestao-academica",
+      "rota": "/gestao-academica/matriculas",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P1",
+      "status": "medido",
+      "interacoes": [
+        "listar",
+        "abrir cadastro"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-academica/matriculas/cadastro",
+      "modulo": "gestao-academica",
+      "rota": "/gestao-academica/matriculas/cadastro",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-academica/metodos",
+      "modulo": "gestao-academica",
+      "rota": "/gestao-academica/metodos",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/gestao-academica/metodos/[id]",
+      "modulo": "gestao-academica",
+      "rota": "/gestao-academica/metodos/[id]",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P3",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-academica/metodos/novo",
+      "modulo": "gestao-academica",
+      "rota": "/gestao-academica/metodos/novo",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-academica/rematriculas",
+      "modulo": "gestao-academica",
+      "rota": "/gestao-academica/rematriculas",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-pedagogica/conselho-classe",
+      "modulo": "gestao-pedagogica",
+      "rota": "/gestao-pedagogica/conselho-classe",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-pedagogica/diario-classe",
+      "modulo": "gestao-pedagogica",
+      "rota": "/gestao-pedagogica/diario-classe",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P1",
+      "status": "medido",
+      "interacoes": [
+        "selecionar turma",
+        "alternar abas"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/gestao-pedagogica/diario-classe/[turmaId]",
+      "modulo": "gestao-pedagogica",
+      "rota": "/gestao-pedagogica/diario-classe/[turmaId]",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P3",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/gestao-pedagogica/diario-classe/[turmaId]/fechamento",
+      "modulo": "gestao-pedagogica",
+      "rota": "/gestao-pedagogica/diario-classe/[turmaId]/fechamento",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P3",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-pedagogica/disciplinas",
+      "modulo": "gestao-pedagogica",
+      "rota": "/gestao-pedagogica/disciplinas",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-pedagogica/indicadores",
+      "modulo": "gestao-pedagogica",
+      "rota": "/gestao-pedagogica/indicadores",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-pedagogica/plano-ensino",
+      "modulo": "gestao-pedagogica",
+      "rota": "/gestao-pedagogica/plano-ensino",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/gestao-pedagogica/plano-ensino/[id]",
+      "modulo": "gestao-pedagogica",
+      "rota": "/gestao-pedagogica/plano-ensino/[id]",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P3",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-pedagogica/plano-ensino/criar",
+      "modulo": "gestao-pedagogica",
+      "rota": "/gestao-pedagogica/plano-ensino/criar",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/gestao-pedagogica/plano-ensino/turma/[turmaId]",
+      "modulo": "gestao-pedagogica",
+      "rota": "/gestao-pedagogica/plano-ensino/turma/[turmaId]",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P3",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-pedagogica/rendimento",
+      "modulo": "gestao-pedagogica",
+      "rota": "/gestao-pedagogica/rendimento",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-turmas/quadro-aulas",
+      "modulo": "gestao-turmas",
+      "rota": "/gestao-turmas/quadro-aulas",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-turmas/quadro-aulas/cadastro",
+      "modulo": "gestao-turmas",
+      "rota": "/gestao-turmas/quadro-aulas/cadastro",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-turmas/turmas",
+      "modulo": "gestao-turmas",
+      "rota": "/gestao-turmas/turmas",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-usuarios/funcoes",
+      "modulo": "gestao-usuarios",
+      "rota": "/gestao-usuarios/funcoes",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-usuarios/painel-aluno",
+      "modulo": "gestao-usuarios",
+      "rota": "/gestao-usuarios/painel-aluno",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P1",
+      "status": "medido",
+      "interacoes": [
+        "selecionar aluno",
+        "alternar abas"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-usuarios/perfis",
+      "modulo": "gestao-usuarios",
+      "rota": "/gestao-usuarios/perfis",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/gestao-usuarios/perfis/[id]",
+      "modulo": "gestao-usuarios",
+      "rota": "/gestao-usuarios/perfis/[id]",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P3",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "pagina:/gestao-usuarios/usuarios",
+      "modulo": "gestao-usuarios",
+      "rota": "/gestao-usuarios/usuarios",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P1",
+      "status": "medido",
+      "interacoes": [
+        "buscar",
+        "paginar"
+      ]
+    },
+    {
+      "id": "pagina:/importacao-inicial",
+      "modulo": "importacao-inicial",
+      "rota": "/importacao-inicial",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "pagina:/ocorrencias",
+      "modulo": "ocorrencias",
+      "rota": "/ocorrencias",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/ocorrencias/[id]",
+      "modulo": "ocorrencias",
+      "rota": "/ocorrencias/[id]",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P3",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "pagina:/ocorrencias/novo",
+      "modulo": "ocorrencias",
+      "rota": "/ocorrencias/novo",
+      "tipo": "pagina",
+      "perfis": [
+        "superadmin",
+        "escola"
+      ],
+      "prioridade": "P2",
+      "status": "medido",
+      "interacoes": [
+        "abrir tela"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/portal/[slug]",
+      "modulo": "portal",
+      "rota": "/portal/[slug]",
+      "tipo": "pagina",
+      "perfis": [
+        "responsavel_portal"
+      ],
+      "prioridade": "P1",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/portal/[slug]/aluno",
+      "modulo": "portal",
+      "rota": "/portal/[slug]/aluno",
+      "tipo": "pagina",
+      "perfis": [
+        "responsavel_portal"
+      ],
+      "prioridade": "P1",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/portal/[slug]/aluno/boletim",
+      "modulo": "portal",
+      "rota": "/portal/[slug]/aluno/boletim",
+      "tipo": "pagina",
+      "perfis": [
+        "responsavel_portal"
+      ],
+      "prioridade": "P1",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/portal/[slug]/aluno/comunicados",
+      "modulo": "portal",
+      "rota": "/portal/[slug]/aluno/comunicados",
+      "tipo": "pagina",
+      "perfis": [
+        "responsavel_portal"
+      ],
+      "prioridade": "P1",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/portal/[slug]/aluno/documentos",
+      "modulo": "portal",
+      "rota": "/portal/[slug]/aluno/documentos",
+      "tipo": "pagina",
+      "perfis": [
+        "responsavel_portal"
+      ],
+      "prioridade": "P1",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/portal/[slug]/aluno/financeiro",
+      "modulo": "portal",
+      "rota": "/portal/[slug]/aluno/financeiro",
+      "tipo": "pagina",
+      "perfis": [
+        "responsavel_portal"
+      ],
+      "prioridade": "P1",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/portal/[slug]/aluno/frequencia",
+      "modulo": "portal",
+      "rota": "/portal/[slug]/aluno/frequencia",
+      "tipo": "pagina",
+      "perfis": [
+        "responsavel_portal"
+      ],
+      "prioridade": "P1",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/portal/[slug]/aluno/horarios",
+      "modulo": "portal",
+      "rota": "/portal/[slug]/aluno/horarios",
+      "tipo": "pagina",
+      "perfis": [
+        "responsavel_portal"
+      ],
+      "prioridade": "P1",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/portal/[slug]/aluno/ocorrencias",
+      "modulo": "portal",
+      "rota": "/portal/[slug]/aluno/ocorrencias",
+      "tipo": "pagina",
+      "perfis": [
+        "responsavel_portal"
+      ],
+      "prioridade": "P1",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/portal/[slug]/login",
+      "modulo": "portal",
+      "rota": "/portal/[slug]/login",
+      "tipo": "pagina",
+      "perfis": [
+        "responsavel_portal"
+      ],
+      "prioridade": "P1",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/portal/[slug]/selecionar-aluno",
+      "modulo": "portal",
+      "rota": "/portal/[slug]/selecionar-aluno",
+      "tipo": "pagina",
+      "perfis": [
+        "responsavel_portal"
+      ],
+      "prioridade": "P1",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    },
+    {
+      "id": "rota-dinamica:/portal/[slug]/termo",
+      "modulo": "portal",
+      "rota": "/portal/[slug]/termo",
+      "tipo": "pagina",
+      "perfis": [
+        "responsavel_portal"
+      ],
+      "prioridade": "P1",
+      "status": "pendente",
+      "interacoes": [
+        "requer contexto dinâmico"
+      ]
+    }
+  ],
+  "medicoes": [
+    {
+      "id": "depois.pagina:/.1",
+      "cenario_id": "depois.pagina:/",
+      "unidade_id": "pagina:/",
+      "rota": "/",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:05:45.281Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getDashboardData",
+          "inicio_ms": 978,
+          "duracao_ms": 358,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/",
+          "inicio_ms": 79,
+          "duracao_ms": 299,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/",
+          "inicio_ms": 393,
+          "duracao_ms": 94,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/",
+          "inicio_ms": 593,
+          "duracao_ms": 88,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 1580,
+      "tempo_estabilizacao_ms": 2187,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/auditoria.1",
+      "cenario_id": "depois.pagina:/auditoria",
+      "unidade_id": "pagina:/auditoria",
+      "rota": "/auditoria",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:05:47.143Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "listarModulosAuditoria",
+          "inicio_ms": 349,
+          "duracao_ms": 165,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 2,
+          "acao": "listarProfissionaisAuditoria",
+          "inicio_ms": 514,
+          "duracao_ms": 162,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 3,
+          "acao": "listarAuditoria",
+          "inicio_ms": 676,
+          "duracao_ms": 389,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/auditoria",
+          "inicio_ms": 54,
+          "duracao_ms": 174,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/auditoria",
+          "inicio_ms": 250,
+          "duracao_ms": 99,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 1107,
+      "tempo_estabilizacao_ms": 1711,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/bncc/areas-conhecimento.1",
+      "cenario_id": "depois.pagina:/bncc/areas-conhecimento",
+      "unidade_id": "pagina:/bncc/areas-conhecimento",
+      "rota": "/bncc/areas-conhecimento",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:05:48.709Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/bncc/areas-conhecimento",
+          "inicio_ms": 54,
+          "duracao_ms": 144,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/bncc/areas-conhecimento",
+          "inicio_ms": 221,
+          "duracao_ms": 108,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 746,
+      "tempo_estabilizacao_ms": 1414,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/bncc/campos-experiencia.1",
+      "cenario_id": "depois.pagina:/bncc/campos-experiencia",
+      "unidade_id": "pagina:/bncc/campos-experiencia",
+      "rota": "/bncc/campos-experiencia",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:05:50.266Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/bncc/campos-experiencia",
+          "inicio_ms": 50,
+          "duracao_ms": 218,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/bncc/campos-experiencia",
+          "inicio_ms": 287,
+          "duracao_ms": 83,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 740,
+      "tempo_estabilizacao_ms": 1407,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/bncc/competencias-habilidades.1",
+      "cenario_id": "depois.pagina:/bncc/competencias-habilidades",
+      "unidade_id": "pagina:/bncc/competencias-habilidades",
+      "rota": "/bncc/competencias-habilidades",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:05:51.830Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/bncc/competencias-habilidades",
+          "inicio_ms": 58,
+          "duracao_ms": 167,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/bncc/competencias-habilidades",
+          "inicio_ms": 246,
+          "duracao_ms": 78,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 746,
+      "tempo_estabilizacao_ms": 1412,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/bncc/consulta.1",
+      "cenario_id": "depois.pagina:/bncc/consulta",
+      "unidade_id": "pagina:/bncc/consulta",
+      "rota": "/bncc/consulta",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:05:53.419Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getEtapasEnsino",
+          "inicio_ms": 317,
+          "duracao_ms": 203,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/bncc/consulta",
+          "inicio_ms": 47,
+          "duracao_ms": 181,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/bncc/consulta",
+          "inicio_ms": 244,
+          "duracao_ms": 73,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 742,
+      "tempo_estabilizacao_ms": 1437,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/bncc/direitos-aprendizagem.1",
+      "cenario_id": "depois.pagina:/bncc/direitos-aprendizagem",
+      "unidade_id": "pagina:/bncc/direitos-aprendizagem",
+      "rota": "/bncc/direitos-aprendizagem",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:05:54.974Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/bncc/direitos-aprendizagem",
+          "inicio_ms": 48,
+          "duracao_ms": 175,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/bncc/direitos-aprendizagem",
+          "inicio_ms": 238,
+          "duracao_ms": 97,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 739,
+      "tempo_estabilizacao_ms": 1404,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/bncc/habilidades.1",
+      "cenario_id": "depois.pagina:/bncc/habilidades",
+      "unidade_id": "pagina:/bncc/habilidades",
+      "rota": "/bncc/habilidades",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:05:56.531Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/bncc/habilidades",
+          "inicio_ms": 49,
+          "duracao_ms": 190,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/bncc/habilidades",
+          "inicio_ms": 256,
+          "duracao_ms": 99,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 738,
+      "tempo_estabilizacao_ms": 1406,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/bncc/objetivos.1",
+      "cenario_id": "depois.pagina:/bncc/objetivos",
+      "unidade_id": "pagina:/bncc/objetivos",
+      "rota": "/bncc/objetivos",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:05:58.089Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/bncc/objetivos",
+          "inicio_ms": 52,
+          "duracao_ms": 189,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/bncc/objetivos",
+          "inicio_ms": 302,
+          "duracao_ms": 86,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 737,
+      "tempo_estabilizacao_ms": 1407,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/bncc/objetos-conhecimento.1",
+      "cenario_id": "depois.pagina:/bncc/objetos-conhecimento",
+      "unidade_id": "pagina:/bncc/objetos-conhecimento",
+      "rota": "/bncc/objetos-conhecimento",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:05:59.657Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/bncc/objetos-conhecimento",
+          "inicio_ms": 51,
+          "duracao_ms": 171,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/bncc/objetos-conhecimento",
+          "inicio_ms": 248,
+          "duracao_ms": 89,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 741,
+      "tempo_estabilizacao_ms": 1416,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/bncc/unidades-tematicas.1",
+      "cenario_id": "depois.pagina:/bncc/unidades-tematicas",
+      "unidade_id": "pagina:/bncc/unidades-tematicas",
+      "rota": "/bncc/unidades-tematicas",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:01.226Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/bncc/unidades-tematicas",
+          "inicio_ms": 66,
+          "duracao_ms": 187,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/bncc/unidades-tematicas",
+          "inicio_ms": 279,
+          "duracao_ms": 84,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 753,
+      "tempo_estabilizacao_ms": 1418,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/censo-escolar.1",
+      "cenario_id": "depois.pagina:/censo-escolar",
+      "unidade_id": "pagina:/censo-escolar",
+      "rota": "/censo-escolar",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:09:01.080Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getAnosLetivosAtivos",
+          "inicio_ms": 435,
+          "duracao_ms": 75,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/censo-escolar",
+          "inicio_ms": 80,
+          "duracao_ms": 207,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/censo-escolar",
+          "inicio_ms": 314,
+          "duracao_ms": 122,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 749,
+      "tempo_estabilizacao_ms": 1417,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/comunicados.1",
+      "cenario_id": "depois.pagina:/comunicados",
+      "unidade_id": "pagina:/comunicados",
+      "rota": "/comunicados",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:05.232Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getComunicadosPagina",
+          "inicio_ms": 981,
+          "duracao_ms": 647,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/comunicados",
+          "inicio_ms": 53,
+          "duracao_ms": 157,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/comunicados",
+          "inicio_ms": 232,
+          "duracao_ms": 97,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/comunicados",
+          "inicio_ms": 592,
+          "duracao_ms": 83,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/comunicados",
+          "inicio_ms": 675,
+          "duracao_ms": 126,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 1644,
+      "tempo_estabilizacao_ms": 2248,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/comunicados/novo.1",
+      "cenario_id": "depois.pagina:/comunicados/novo",
+      "unidade_id": "pagina:/comunicados/novo",
+      "rota": "/comunicados/novo",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:06.794Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/comunicados/novo",
+          "inicio_ms": 56,
+          "duracao_ms": 153,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/comunicados/novo",
+          "inicio_ms": 226,
+          "duracao_ms": 73,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 747,
+      "tempo_estabilizacao_ms": 1411,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/configuracoes/justificativas-falta.1",
+      "cenario_id": "depois.pagina:/configuracoes/justificativas-falta",
+      "unidade_id": "pagina:/configuracoes/justificativas-falta",
+      "rota": "/configuracoes/justificativas-falta",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:08.356Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "listarJustificativasFalta",
+          "inicio_ms": 339,
+          "duracao_ms": 416,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/configuracoes/justificativas-falta",
+          "inicio_ms": 55,
+          "duracao_ms": 187,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/configuracoes/justificativas-falta",
+          "inicio_ms": 264,
+          "duracao_ms": 75,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 807,
+      "tempo_estabilizacao_ms": 1411,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/docentes.1",
+      "cenario_id": "depois.pagina:/docentes",
+      "unidade_id": "pagina:/docentes",
+      "rota": "/docentes",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:09.917Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/docentes",
+          "inicio_ms": 52,
+          "duracao_ms": 183,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/docentes",
+          "inicio_ms": 253,
+          "duracao_ms": 91,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 743,
+      "tempo_estabilizacao_ms": 1411,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/documentos.1",
+      "cenario_id": "depois.pagina:/documentos",
+      "unidade_id": "pagina:/documentos",
+      "rota": "/documentos",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:11.528Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/documentos",
+          "inicio_ms": 52,
+          "duracao_ms": 172,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/documentos",
+          "inicio_ms": 244,
+          "duracao_ms": 79,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 734,
+      "tempo_estabilizacao_ms": 1460,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/escolas.1",
+      "cenario_id": "depois.pagina:/escolas",
+      "unidade_id": "pagina:/escolas",
+      "rota": "/escolas",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:13.089Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getSchoolsEscopadas",
+          "inicio_ms": 316,
+          "duracao_ms": 95,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/escolas",
+          "inicio_ms": 53,
+          "duracao_ms": 146,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/escolas",
+          "inicio_ms": 220,
+          "duracao_ms": 97,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 743,
+      "tempo_estabilizacao_ms": 1409,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/escolas/novo.1",
+      "cenario_id": "depois.pagina:/escolas/novo",
+      "unidade_id": "pagina:/escolas/novo",
+      "rota": "/escolas/novo",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:14.641Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/escolas/novo",
+          "inicio_ms": 47,
+          "duracao_ms": 181,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/escolas/novo",
+          "inicio_ms": 263,
+          "duracao_ms": 81,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 736,
+      "tempo_estabilizacao_ms": 1402,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/faturamento.1",
+      "cenario_id": "depois.pagina:/faturamento",
+      "unidade_id": "pagina:/faturamento",
+      "rota": "/faturamento",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:17.035Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getVisaoGeralPagina",
+          "inicio_ms": 974,
+          "duracao_ms": 656,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/faturamento",
+          "inicio_ms": 55,
+          "duracao_ms": 160,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/faturamento",
+          "inicio_ms": 235,
+          "duracao_ms": 86,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/faturamento",
+          "inicio_ms": 589,
+          "duracao_ms": 87,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/faturamento",
+          "inicio_ms": 676,
+          "duracao_ms": 85,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [
+        {
+          "nome": "http://localhost:3001/api/asaas/fila",
+          "url": "http://localhost:3001/api/asaas/fila",
+          "inicio_ms": 973,
+          "duracao_ms": 1188,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/api/asaas/fila",
+          "url": "http://localhost:3001/api/asaas/fila",
+          "inicio_ms": 1636,
+          "duracao_ms": null,
+          "status": null
+        }
+      ],
+      "tempo_primeiro_conteudo_ms": 1638,
+      "tempo_estabilizacao_ms": 2244,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/faturamento/cobrancas.1",
+      "cenario_id": "depois.pagina:/faturamento/cobrancas",
+      "unidade_id": "pagina:/faturamento/cobrancas",
+      "rota": "/faturamento/cobrancas",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:19.671Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getFaturamentoCobrancasContexto",
+          "inicio_ms": 967,
+          "duracao_ms": 427,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 2,
+          "acao": "listarCobrancas",
+          "inicio_ms": 1398,
+          "duracao_ms": 477,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/faturamento/cobrancas",
+          "inicio_ms": 49,
+          "duracao_ms": 229,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/faturamento/cobrancas",
+          "inicio_ms": 305,
+          "duracao_ms": 73,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/faturamento/cobrancas",
+          "inicio_ms": 585,
+          "duracao_ms": 95,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/faturamento/cobrancas",
+          "inicio_ms": 680,
+          "duracao_ms": 80,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [
+        {
+          "nome": "http://localhost:3001/api/asaas/fila",
+          "url": "http://localhost:3001/api/asaas/fila",
+          "inicio_ms": 967,
+          "duracao_ms": 1182,
+          "status": 200
+        }
+      ],
+      "tempo_primeiro_conteudo_ms": 1880,
+      "tempo_estabilizacao_ms": 2486,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/faturamento/configuracao.1",
+      "cenario_id": "depois.pagina:/faturamento/configuracao",
+      "unidade_id": "pagina:/faturamento/configuracao",
+      "rota": "/faturamento/configuracao",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:21.995Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getFaturamentoConfiguracaoContexto",
+          "inicio_ms": 966,
+          "duracao_ms": 358,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 2,
+          "acao": "getConfiguracoes",
+          "inicio_ms": 1327,
+          "duracao_ms": 106,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/faturamento/configuracao",
+          "inicio_ms": 47,
+          "duracao_ms": 156,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/faturamento/configuracao",
+          "inicio_ms": 227,
+          "duracao_ms": 86,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/faturamento/configuracao",
+          "inicio_ms": 586,
+          "duracao_ms": 191,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/faturamento/configuracao",
+          "inicio_ms": 777,
+          "duracao_ms": 81,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [
+        {
+          "nome": "http://localhost:3001/api/asaas/fila",
+          "url": "http://localhost:3001/api/asaas/fila",
+          "inicio_ms": 966,
+          "duracao_ms": 1093,
+          "status": 200
+        }
+      ],
+      "tempo_primeiro_conteudo_ms": 1568,
+      "tempo_estabilizacao_ms": 2173,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-academica.1",
+      "cenario_id": "depois.pagina:/gestao-academica",
+      "unidade_id": "pagina:/gestao-academica",
+      "rota": "/gestao-academica",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:24.319Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getDashboardData",
+          "inicio_ms": 969,
+          "duracao_ms": 330,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-academica",
+          "inicio_ms": 52,
+          "duracao_ms": 166,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica",
+          "inicio_ms": 233,
+          "duracao_ms": 98,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica",
+          "inicio_ms": 591,
+          "duracao_ms": 75,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica",
+          "inicio_ms": 666,
+          "duracao_ms": 77,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 1570,
+      "tempo_estabilizacao_ms": 2173,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-academica/acompanhamento-frequencias.1",
+      "cenario_id": "depois.pagina:/gestao-academica/acompanhamento-frequencias",
+      "unidade_id": "pagina:/gestao-academica/acompanhamento-frequencias",
+      "rota": "/gestao-academica/acompanhamento-frequencias",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:26.110Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getAnosLetivos",
+          "inicio_ms": 349,
+          "duracao_ms": 147,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 2,
+          "acao": "listarTurmasAcompanhamento",
+          "inicio_ms": 499,
+          "duracao_ms": 546,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-academica/acompanhamento-frequencias",
+          "inicio_ms": 46,
+          "duracao_ms": 199,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica/acompanhamento-frequencias",
+          "inicio_ms": 261,
+          "duracao_ms": 88,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 736,
+      "tempo_estabilizacao_ms": 1641,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-academica/entrega-uniformes.1",
+      "cenario_id": "depois.pagina:/gestao-academica/entrega-uniformes",
+      "unidade_id": "pagina:/gestao-academica/entrega-uniformes",
+      "rota": "/gestao-academica/entrega-uniformes",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:28.143Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "listarAnosLetivosUniformes",
+          "inicio_ms": 312,
+          "duracao_ms": 414,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 2,
+          "acao": "listarTurmasUniformes",
+          "inicio_ms": 730,
+          "duracao_ms": 558,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-academica/entrega-uniformes",
+          "inicio_ms": 48,
+          "duracao_ms": 158,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica/entrega-uniformes",
+          "inicio_ms": 227,
+          "duracao_ms": 85,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 734,
+      "tempo_estabilizacao_ms": 1880,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-academica/estrutura-academica.1",
+      "cenario_id": "depois.pagina:/gestao-academica/estrutura-academica",
+      "unidade_id": "pagina:/gestao-academica/estrutura-academica",
+      "rota": "/gestao-academica/estrutura-academica",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:30.524Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getAnosLetivos",
+          "inicio_ms": 962,
+          "duracao_ms": 171,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 2,
+          "acao": "getCalendarios",
+          "inicio_ms": 1133,
+          "duracao_ms": 285,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 3,
+          "acao": "getEventos",
+          "inicio_ms": 1418,
+          "duracao_ms": 166,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-academica/estrutura-academica",
+          "inicio_ms": 47,
+          "duracao_ms": 150,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica/estrutura-academica",
+          "inicio_ms": 219,
+          "duracao_ms": 74,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica/estrutura-academica",
+          "inicio_ms": 599,
+          "duracao_ms": 114,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica/estrutura-academica",
+          "inicio_ms": 713,
+          "duracao_ms": 73,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 1625,
+      "tempo_estabilizacao_ms": 2230,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-academica/estrutura-academica/matrizes/novo.1",
+      "cenario_id": "depois.pagina:/gestao-academica/estrutura-academica/matrizes/novo",
+      "unidade_id": "pagina:/gestao-academica/estrutura-academica/matrizes/novo",
+      "rota": "/gestao-academica/estrutura-academica/matrizes/novo",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:32.091Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-academica/estrutura-academica/matrizes/novo",
+          "inicio_ms": 56,
+          "duracao_ms": 166,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica/estrutura-academica/matrizes/novo",
+          "inicio_ms": 245,
+          "duracao_ms": 99,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 746,
+      "tempo_estabilizacao_ms": 1416,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-academica/faltas-justificadas.1",
+      "cenario_id": "depois.pagina:/gestao-academica/faltas-justificadas",
+      "unidade_id": "pagina:/gestao-academica/faltas-justificadas",
+      "rota": "/gestao-academica/faltas-justificadas",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:34.106Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getAnosLetivos",
+          "inicio_ms": 353,
+          "duracao_ms": 205,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 2,
+          "acao": "listarTurmasFaltas",
+          "inicio_ms": 562,
+          "duracao_ms": 709,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-academica/faltas-justificadas",
+          "inicio_ms": 50,
+          "duracao_ms": 183,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica/faltas-justificadas",
+          "inicio_ms": 256,
+          "duracao_ms": 98,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 736,
+      "tempo_estabilizacao_ms": 1865,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-academica/matriculas.1",
+      "cenario_id": "depois.pagina:/gestao-academica/matriculas",
+      "unidade_id": "pagina:/gestao-academica/matriculas",
+      "rota": "/gestao-academica/matriculas",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:36.433Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getMatriculasPagina",
+          "inicio_ms": 969,
+          "duracao_ms": 328,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-academica/matriculas",
+          "inicio_ms": 46,
+          "duracao_ms": 191,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica/matriculas",
+          "inicio_ms": 261,
+          "duracao_ms": 86,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica/matriculas",
+          "inicio_ms": 589,
+          "duracao_ms": 114,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica/matriculas",
+          "inicio_ms": 703,
+          "duracao_ms": 78,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 1571,
+      "tempo_estabilizacao_ms": 2176,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-academica/matriculas/cadastro.1",
+      "cenario_id": "depois.pagina:/gestao-academica/matriculas/cadastro",
+      "unidade_id": "pagina:/gestao-academica/matriculas/cadastro",
+      "rota": "/gestao-academica/matriculas/cadastro",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:38.194Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-academica/matriculas/cadastro",
+          "inicio_ms": 319,
+          "duracao_ms": 160,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica/matriculas/cadastro",
+          "inicio_ms": 501,
+          "duracao_ms": 103,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 1005,
+      "tempo_estabilizacao_ms": 1611,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-academica/metodos.1",
+      "cenario_id": "depois.pagina:/gestao-academica/metodos",
+      "unidade_id": "pagina:/gestao-academica/metodos",
+      "rota": "/gestao-academica/metodos",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:40.523Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getMetodos",
+          "inicio_ms": 972,
+          "duracao_ms": 151,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-academica/metodos",
+          "inicio_ms": 56,
+          "duracao_ms": 195,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica/metodos",
+          "inicio_ms": 270,
+          "duracao_ms": 85,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica/metodos",
+          "inicio_ms": 590,
+          "duracao_ms": 82,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica/metodos",
+          "inicio_ms": 672,
+          "duracao_ms": 79,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 1573,
+      "tempo_estabilizacao_ms": 2178,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-academica/metodos/novo.1",
+      "cenario_id": "depois.pagina:/gestao-academica/metodos/novo",
+      "unidade_id": "pagina:/gestao-academica/metodos/novo",
+      "rota": "/gestao-academica/metodos/novo",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:42.081Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-academica/metodos/novo",
+          "inicio_ms": 55,
+          "duracao_ms": 178,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica/metodos/novo",
+          "inicio_ms": 251,
+          "duracao_ms": 78,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 742,
+      "tempo_estabilizacao_ms": 1407,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-academica/rematriculas.1",
+      "cenario_id": "depois.pagina:/gestao-academica/rematriculas",
+      "unidade_id": "pagina:/gestao-academica/rematriculas",
+      "rota": "/gestao-academica/rematriculas",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:43.631Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getAnosLetivos",
+          "inicio_ms": 368,
+          "duracao_ms": 204,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 2,
+          "acao": "getEtapasEnsino",
+          "inicio_ms": 572,
+          "duracao_ms": 175,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 3,
+          "acao": "getTurmasAtivas",
+          "inicio_ms": 747,
+          "duracao_ms": 80,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-academica/rematriculas",
+          "inicio_ms": 50,
+          "duracao_ms": 181,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-academica/rematriculas",
+          "inicio_ms": 255,
+          "duracao_ms": 113,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 733,
+      "tempo_estabilizacao_ms": 1400,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-pedagogica/conselho-classe.1",
+      "cenario_id": "depois.pagina:/gestao-pedagogica/conselho-classe",
+      "unidade_id": "pagina:/gestao-pedagogica/conselho-classe",
+      "rota": "/gestao-pedagogica/conselho-classe",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:45.961Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getAnosLetivosAtivos",
+          "inicio_ms": 971,
+          "duracao_ms": 83,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/conselho-classe",
+          "inicio_ms": 54,
+          "duracao_ms": 173,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/conselho-classe",
+          "inicio_ms": 258,
+          "duracao_ms": 78,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/conselho-classe",
+          "inicio_ms": 589,
+          "duracao_ms": 75,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/conselho-classe",
+          "inicio_ms": 664,
+          "duracao_ms": 81,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 1574,
+      "tempo_estabilizacao_ms": 2179,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-pedagogica/diario-classe.1",
+      "cenario_id": "depois.pagina:/gestao-pedagogica/diario-classe",
+      "unidade_id": "pagina:/gestao-pedagogica/diario-classe",
+      "rota": "/gestao-pedagogica/diario-classe",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:48.288Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getDiarioClassePagina",
+          "inicio_ms": 969,
+          "duracao_ms": 540,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/diario-classe",
+          "inicio_ms": 50,
+          "duracao_ms": 320,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/diario-classe",
+          "inicio_ms": 389,
+          "duracao_ms": 95,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/diario-classe",
+          "inicio_ms": 586,
+          "duracao_ms": 88,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/diario-classe",
+          "inicio_ms": 674,
+          "duracao_ms": 144,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 1571,
+      "tempo_estabilizacao_ms": 2177,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-pedagogica/disciplinas.1",
+      "cenario_id": "depois.pagina:/gestao-pedagogica/disciplinas",
+      "unidade_id": "pagina:/gestao-pedagogica/disciplinas",
+      "rota": "/gestao-pedagogica/disciplinas",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:49.848Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "listarDisciplinas",
+          "inicio_ms": 330,
+          "duracao_ms": 216,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 2,
+          "acao": "getAreasConhecimento",
+          "inicio_ms": 546,
+          "duracao_ms": 243,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/disciplinas",
+          "inicio_ms": 50,
+          "duracao_ms": 178,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/disciplinas",
+          "inicio_ms": 247,
+          "duracao_ms": 83,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 805,
+      "tempo_estabilizacao_ms": 1409,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-pedagogica/indicadores.1",
+      "cenario_id": "depois.pagina:/gestao-pedagogica/indicadores",
+      "unidade_id": "pagina:/gestao-pedagogica/indicadores",
+      "rota": "/gestao-pedagogica/indicadores",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:52.174Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getAnosLetivosAtivos",
+          "inicio_ms": 965,
+          "duracao_ms": 171,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 2,
+          "acao": "getEtapasEnsino",
+          "inicio_ms": 1136,
+          "duracao_ms": 185,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 3,
+          "acao": "getCamposExperiencia",
+          "inicio_ms": 1321,
+          "duracao_ms": 146,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 4,
+          "acao": "getDisciplinas",
+          "inicio_ms": 1467,
+          "duracao_ms": 123,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/indicadores",
+          "inicio_ms": 45,
+          "duracao_ms": 183,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/indicadores",
+          "inicio_ms": 248,
+          "duracao_ms": 78,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/indicadores",
+          "inicio_ms": 587,
+          "duracao_ms": 90,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/indicadores",
+          "inicio_ms": 677,
+          "duracao_ms": 69,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 1567,
+      "tempo_estabilizacao_ms": 2174,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-pedagogica/plano-ensino.1",
+      "cenario_id": "depois.pagina:/gestao-pedagogica/plano-ensino",
+      "unidade_id": "pagina:/gestao-pedagogica/plano-ensino",
+      "rota": "/gestao-pedagogica/plano-ensino",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:55.671Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getAnosLetivosAtivos",
+          "inicio_ms": 968,
+          "duracao_ms": 87,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 2,
+          "acao": "listarTurmasDiario",
+          "inicio_ms": 1058,
+          "duracao_ms": 446,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 3,
+          "acao": "listarPlanosEnsino",
+          "inicio_ms": 1504,
+          "duracao_ms": 1214,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/plano-ensino",
+          "inicio_ms": 49,
+          "duracao_ms": 154,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/plano-ensino",
+          "inicio_ms": 226,
+          "duracao_ms": 108,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/plano-ensino",
+          "inicio_ms": 603,
+          "duracao_ms": 69,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/plano-ensino",
+          "inicio_ms": 672,
+          "duracao_ms": 78,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 2741,
+      "tempo_estabilizacao_ms": 3347,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-pedagogica/plano-ensino/criar.1",
+      "cenario_id": "depois.pagina:/gestao-pedagogica/plano-ensino/criar",
+      "unidade_id": "pagina:/gestao-pedagogica/plano-ensino/criar",
+      "rota": "/gestao-pedagogica/plano-ensino/criar",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:06:57.230Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/plano-ensino/criar",
+          "inicio_ms": 58,
+          "duracao_ms": 181,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/plano-ensino/criar",
+          "inicio_ms": 257,
+          "duracao_ms": 89,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 743,
+      "tempo_estabilizacao_ms": 1408,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-pedagogica/rendimento.1",
+      "cenario_id": "depois.pagina:/gestao-pedagogica/rendimento",
+      "unidade_id": "pagina:/gestao-pedagogica/rendimento",
+      "rota": "/gestao-pedagogica/rendimento",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:07:00.560Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getRendimentoPagina",
+          "inicio_ms": 440,
+          "duracao_ms": 2078,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/rendimento",
+          "inicio_ms": 54,
+          "duracao_ms": 177,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-pedagogica/rendimento",
+          "inicio_ms": 254,
+          "duracao_ms": 186,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 2574,
+      "tempo_estabilizacao_ms": 3178,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-turmas/quadro-aulas.1",
+      "cenario_id": "depois.pagina:/gestao-turmas/quadro-aulas",
+      "unidade_id": "pagina:/gestao-turmas/quadro-aulas",
+      "rota": "/gestao-turmas/quadro-aulas",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:07:02.119Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getAnosLetivosAtivos",
+          "inicio_ms": 377,
+          "duracao_ms": 91,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 2,
+          "acao": "getQuadrosAulas",
+          "inicio_ms": 471,
+          "duracao_ms": 231,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-turmas/quadro-aulas",
+          "inicio_ms": 56,
+          "duracao_ms": 208,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-turmas/quadro-aulas",
+          "inicio_ms": 287,
+          "duracao_ms": 90,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 744,
+      "tempo_estabilizacao_ms": 1409,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-turmas/quadro-aulas/cadastro.1",
+      "cenario_id": "depois.pagina:/gestao-turmas/quadro-aulas/cadastro",
+      "unidade_id": "pagina:/gestao-turmas/quadro-aulas/cadastro",
+      "rota": "/gestao-turmas/quadro-aulas/cadastro",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:07:03.678Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getAnosLetivosAtivos",
+          "inicio_ms": 339,
+          "duracao_ms": 95,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 2,
+          "acao": "getTurmasAtivas",
+          "inicio_ms": 434,
+          "duracao_ms": 73,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-turmas/quadro-aulas/cadastro",
+          "inicio_ms": 60,
+          "duracao_ms": 160,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-turmas/quadro-aulas/cadastro",
+          "inicio_ms": 239,
+          "duracao_ms": 100,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 742,
+      "tempo_estabilizacao_ms": 1407,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-turmas/turmas.1",
+      "cenario_id": "depois.pagina:/gestao-turmas/turmas",
+      "unidade_id": "pagina:/gestao-turmas/turmas",
+      "rota": "/gestao-turmas/turmas",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:07:05.288Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getAnoLetivoAtivo",
+          "inicio_ms": 328,
+          "duracao_ms": 81,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 2,
+          "acao": "getAnosLetivosAdmin",
+          "inicio_ms": 409,
+          "duracao_ms": 91,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 3,
+          "acao": "getEtapasEnsino",
+          "inicio_ms": 500,
+          "duracao_ms": 141,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 4,
+          "acao": "getTurmas",
+          "inicio_ms": 644,
+          "duracao_ms": 114,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-turmas/turmas",
+          "inicio_ms": 53,
+          "duracao_ms": 177,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-turmas/turmas",
+          "inicio_ms": 252,
+          "duracao_ms": 76,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 796,
+      "tempo_estabilizacao_ms": 1460,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-usuarios/funcoes.1",
+      "cenario_id": "depois.pagina:/gestao-usuarios/funcoes",
+      "unidade_id": "pagina:/gestao-usuarios/funcoes",
+      "rota": "/gestao-usuarios/funcoes",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:07:06.850Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-usuarios/funcoes",
+          "inicio_ms": 53,
+          "duracao_ms": 181,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-usuarios/funcoes",
+          "inicio_ms": 251,
+          "duracao_ms": 100,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 739,
+      "tempo_estabilizacao_ms": 1411,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-usuarios/painel-aluno.1",
+      "cenario_id": "depois.pagina:/gestao-usuarios/painel-aluno",
+      "unidade_id": "pagina:/gestao-usuarios/painel-aluno",
+      "rota": "/gestao-usuarios/painel-aluno",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:07:08.458Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-usuarios/painel-aluno",
+          "inicio_ms": 46,
+          "duracao_ms": 301,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-usuarios/painel-aluno",
+          "inicio_ms": 365,
+          "duracao_ms": 82,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 731,
+      "tempo_estabilizacao_ms": 1456,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-usuarios/perfis.1",
+      "cenario_id": "depois.pagina:/gestao-usuarios/perfis",
+      "unidade_id": "pagina:/gestao-usuarios/perfis",
+      "rota": "/gestao-usuarios/perfis",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:07:10.780Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "listarPerfis",
+          "inicio_ms": 960,
+          "duracao_ms": 61,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-usuarios/perfis",
+          "inicio_ms": 45,
+          "duracao_ms": 162,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-usuarios/perfis",
+          "inicio_ms": 229,
+          "duracao_ms": 78,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-usuarios/perfis",
+          "inicio_ms": 583,
+          "duracao_ms": 84,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-usuarios/perfis",
+          "inicio_ms": 667,
+          "duracao_ms": 142,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 1565,
+      "tempo_estabilizacao_ms": 2172,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/gestao-usuarios/usuarios.1",
+      "cenario_id": "depois.pagina:/gestao-usuarios/usuarios",
+      "unidade_id": "pagina:/gestao-usuarios/usuarios",
+      "rota": "/gestao-usuarios/usuarios",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:07:13.161Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "getPeople",
+          "inicio_ms": 965,
+          "duracao_ms": 167,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-usuarios/usuarios",
+          "inicio_ms": 47,
+          "duracao_ms": 237,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-usuarios/usuarios",
+          "inicio_ms": 305,
+          "duracao_ms": 109,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-usuarios/usuarios",
+          "inicio_ms": 587,
+          "duracao_ms": 91,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-usuarios/usuarios",
+          "inicio_ms": 678,
+          "duracao_ms": 80,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 1579,
+      "tempo_estabilizacao_ms": 2217,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/importacao-inicial.1",
+      "cenario_id": "depois.pagina:/importacao-inicial",
+      "unidade_id": "pagina:/importacao-inicial",
+      "rota": "/importacao-inicial",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:07:14.720Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/importacao-inicial",
+          "inicio_ms": 54,
+          "duracao_ms": 175,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/importacao-inicial",
+          "inicio_ms": 248,
+          "duracao_ms": 91,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 739,
+      "tempo_estabilizacao_ms": 1408,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/ocorrencias.1",
+      "cenario_id": "depois.pagina:/ocorrencias",
+      "unidade_id": "pagina:/ocorrencias",
+      "rota": "/ocorrencias",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:07:17.231Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [
+        {
+          "ordem": 1,
+          "acao": "listarProfissionaisSelecionaveis",
+          "inicio_ms": 970,
+          "duracao_ms": 264,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        },
+        {
+          "ordem": 2,
+          "acao": "listarOcorrencias",
+          "inicio_ms": 1234,
+          "duracao_ms": 492,
+          "status": 200,
+          "duplicada": false,
+          "origem": "client_react"
+        }
+      ],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/ocorrencias",
+          "inicio_ms": 50,
+          "duracao_ms": 182,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/ocorrencias",
+          "inicio_ms": 254,
+          "duracao_ms": 189,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/ocorrencias",
+          "inicio_ms": 585,
+          "duracao_ms": 80,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/ocorrencias",
+          "inicio_ms": 665,
+          "duracao_ms": 84,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 1755,
+      "tempo_estabilizacao_ms": 2361,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    },
+    {
+      "id": "depois.pagina:/ocorrencias/novo.1",
+      "cenario_id": "depois.pagina:/ocorrencias/novo",
+      "unidade_id": "pagina:/ocorrencias/novo",
+      "rota": "/ocorrencias/novo",
+      "fase": "depois",
+      "rodada": 1,
+      "timestamp": "2026-12-29T14:07:18.793Z",
+      "ambiente": {
+        "base_url": "http://localhost:3001",
+        "viewport": "1366x900",
+        "commit": "ref: refs/heads/main",
+        "navegador": "Chrome/CDP"
+      },
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/ocorrencias/novo",
+          "inicio_ms": 59,
+          "duracao_ms": 153,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/ocorrencias/novo",
+          "inicio_ms": 231,
+          "duracao_ms": 94,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": [],
+      "tempo_primeiro_conteudo_ms": 745,
+      "tempo_estabilizacao_ms": 1411,
+      "erros_console": [],
+      "screenshot": null,
+      "observacoes": ""
+    }
+  ],
+  "ociosidade": [
+    {
+      "unidade_id": "pagina:/gestao-usuarios/painel-aluno",
+      "rota": "/gestao-usuarios/painel-aluno",
+      "duracao_ms": 15000,
+      "solicitacoes_dados": [],
+      "heartbeats_sessao": [
+        {
+          "nome": "http://localhost:3001/gestao-usuarios/painel-aluno",
+          "duracao_ms": 100,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-usuarios/painel-aluno",
+          "duracao_ms": 114,
+          "status": 200
+        },
+        {
+          "nome": "http://localhost:3001/gestao-usuarios/painel-aluno",
+          "duracao_ms": 123,
+          "status": 200
+        }
+      ],
+      "tarefas_fundo": []
+    }
+  ]
+}

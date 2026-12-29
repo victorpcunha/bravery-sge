@@ -4,6 +4,7 @@ import { getSupabaseAdmin } from '@/lib/auth'
 import { getConfigDocumentos } from './documentos-config'
 import { nomeMunicipioCeara } from '@/lib/documentos-config'
 import { buscarMatriculaReferencia, buscarMatriculasReferencia } from './matricula-referencia'
+import { temAutorizacaoPortalDocumentos } from '@/lib/documentos-autorizacao'
 import sanitizeHtml from 'sanitize-html'
 
 const supabase = getSupabaseAdmin()
@@ -135,6 +136,9 @@ export async function validarPermissaoDocumentos(
   pessoaId: string | null | undefined,
   recurso: 'documentos.oficiais' | 'documentos.preencher' | 'relatorios'
 ) {
+  // Wrapper do Portal autorizado server-side via vínculo (AsyncLocalStorage);
+  // chamadas diretas do cliente sem pessoaId continuam negadas.
+  if (!pessoaId && temAutorizacaoPortalDocumentos()) return
   const { validarPermissaoEstrita } = await import('./perfis')
   await validarPermissaoEstrita(pessoaId || '', recurso, 'visualizar')
 }
@@ -152,13 +156,14 @@ function formatCnpj(valor: string): string {
 }
 
 export async function montarEscola(schoolId: string): Promise<IdentidadeEscola> {
-  const config = await getConfigDocumentos(schoolId)
-
-  const { data: school } = await supabase
-    .from('schools')
-    .select('nome_escola, cnpj, cnpj_escola, endereco, numero, bairro, municipio, cep, email')
-    .eq('id', schoolId)
-    .maybeSingle()
+  const [config, { data: school }] = await Promise.all([
+    getConfigDocumentos(schoolId),
+    supabase
+      .from('schools')
+      .select('nome_escola, cnpj, cnpj_escola, endereco, numero, bairro, municipio, cep, email')
+      .eq('id', schoolId)
+      .maybeSingle(),
+  ])
 
   const municipioCodigo = (config?.municipio_doc || school?.municipio || '').trim()
   const municipio = (nomeMunicipioCeara(municipioCodigo) || municipioCodigo).trim()
@@ -251,13 +256,15 @@ export async function getDadosDeclaracaoMatricula(
 ): Promise<DadosDeclaracaoMatricula> {
   await validarPermissaoDocumentos(pessoaId, 'documentos.oficiais')
 
-  const { data: pessoa } = await supabase
-    .from('people')
-    .select('nome_completo, data_nascimento, cpf, filiacao_1, filiacao_2, municipio_nascimento')
-    .eq('id', alunoId)
-    .maybeSingle()
-
-  const referencia = await buscarMatriculaReferencia({ alunoId, anoLetivoId, schoolId })
+  const [{ data: pessoa }, referencia, escola] = await Promise.all([
+    supabase
+      .from('people')
+      .select('nome_completo, data_nascimento, cpf, filiacao_1, filiacao_2, municipio_nascimento')
+      .eq('id', alunoId)
+      .maybeSingle(),
+    buscarMatriculaReferencia({ alunoId, anoLetivoId, schoolId }),
+    montarEscola(schoolId),
+  ])
 
   const { data: rawMatricula } = referencia
     ? await supabase
@@ -281,8 +288,6 @@ export async function getDadosDeclaracaoMatricula(
   const ano = matricula.academico_anos_letivos ?? { descricao: '' }
 
   const turnos = referencia.turnos
-
-  const escola = await montarEscola(schoolId)
 
   return {
     aluno: {
@@ -356,20 +361,22 @@ export async function getDadosFichaIndividual(
 ): Promise<DadosFichaIndividual> {
   await validarPermissaoDocumentos(pessoaId, 'documentos.oficiais')
 
-  const { data: rawPessoa, error: pessoaError } = await supabase
-    .from('people')
-    .select(
-      'nome_completo, cpf, data_nascimento, sexo, cor_raca, nacionalidade, ' +
-        'municipio_nascimento, inep_id, filiacao_1, filiacao_2, ' +
-        'cep, municipio_residencia, logradouro, numero, bairro, complemento, ' +
-        COLUNAS_SAUDE_FICHA
-    )
-    .eq('id', alunoId)
-    .maybeSingle()
+  const [{ data: rawPessoa, error: pessoaError }, referencia, escola] = await Promise.all([
+    supabase
+      .from('people')
+      .select(
+        'nome_completo, cpf, data_nascimento, sexo, cor_raca, nacionalidade, ' +
+          'municipio_nascimento, inep_id, filiacao_1, filiacao_2, ' +
+          'cep, municipio_residencia, logradouro, numero, bairro, complemento, ' +
+          COLUNAS_SAUDE_FICHA
+      )
+      .eq('id', alunoId)
+      .maybeSingle(),
+    buscarMatriculaReferencia({ alunoId, anoLetivoId, schoolId }),
+    montarEscola(schoolId),
+  ])
 
   if (pessoaError) throw new Error(`Erro ao carregar dados do aluno: ${pessoaError.message}`)
-
-  const referencia = await buscarMatriculaReferencia({ alunoId, anoLetivoId, schoolId })
 
   const { data: rawMatricula, error: matriculaError } = referencia
     ? await supabase
@@ -417,8 +424,6 @@ export async function getDadosFichaIndividual(
   const ano = matricula.academico_anos_letivos ?? { descricao: '' }
 
   const turnos = referencia.turnos
-
-  const escola = await montarEscola(schoolId)
 
   return {
     aluno: {

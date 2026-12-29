@@ -36,7 +36,7 @@ export function ModernTabs({
   fullWidth = false,
   listClassName,
   onValueChange,
-  keepMounted = false,
+  keepMounted = true,
 }: ModernTabsProps) {
   const router = useRouter()
   const searchParams = useTabSearchParams()

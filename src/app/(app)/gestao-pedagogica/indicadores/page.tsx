@@ -117,8 +117,9 @@ export default function IndicadoresPage() {
   }, [user, authLoading, router])
 
   useEffect(() => {
-    if (!user) return
+    if (!user || !effectiveSchoolId) return
     loadInitial()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- carga inicial por escola
   }, [user, effectiveSchoolId])
 
   const loadInitial = async () => {

@@ -40,6 +40,10 @@ export function SituacaoFinalPainel() {
   }, [schoolId, allSchools, selectedSchoolId])
 
   useEffect(() => {
+    if (!effectiveSchoolId) {
+      setAnosLetivos([])
+      return
+    }
     getAnosLetivosAtivos(effectiveSchoolId).then(setAnosLetivos).catch(() => {})
   }, [effectiveSchoolId])
 

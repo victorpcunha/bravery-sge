@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { adicionarHistoricoManual, type HistoricoManualInput } from '@/lib/actions/historico-manual'
 import { listarEtapasEnsino } from '@/lib/actions/painel-pessoa'
 import { getDisciplinas, type Disciplina } from '@/lib/actions/matrizes'
@@ -47,6 +47,8 @@ export default function ModalHistoricoManual({ open, onClose, onSuccess, personI
   const [salvando, setSalvando] = useState(false)
   const [etapas, setEtapas] = useState<EtapaEnsino[]>([])
   const [disciplinasOpts, setDisciplinasOpts] = useState<Disciplina[]>([])
+  const etapasCarregadasRef = useRef<string | null>(null)
+  const disciplinasCarregadasRef = useRef<string | null>(null)
 
   const [anoLetivo, setAnoLetivo] = useState('')
   const [cargaHoraria, setCargaHoraria] = useState('')
@@ -65,18 +67,7 @@ export default function ModalHistoricoManual({ open, onClose, onSuccess, personI
   const [discDiversif, setDiscDiversif] = useState(false)
   const [disciplinas, setDisciplinas] = useState<DiscEntry[]>([])
 
-  useEffect(() => {
-    if (!open) return
-    resetForm()
-    listarEtapasEnsino()
-      .then(setEtapas)
-      .catch(() => toast.error('Erro ao carregar etapas de ensino'))
-    getDisciplinas(schoolId)
-      .then(setDisciplinasOpts)
-      .catch(() => {})
-  }, [open, schoolId])
-
-  const resetForm = () => {
+  const resetForm = useCallback(() => {
     setAnoLetivo('')
     setCargaHoraria('')
     setDiasLetivos('')
@@ -92,7 +83,29 @@ export default function ModalHistoricoManual({ open, onClose, onSuccess, personI
     setDiscCarga('')
     setDiscDiversif(false)
     setDisciplinas([])
-  }
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    resetForm()
+    const chave = schoolId ?? 'sem-escola'
+    if (etapasCarregadasRef.current !== chave) {
+      listarEtapasEnsino()
+        .then((lista) => {
+          etapasCarregadasRef.current = chave
+          setEtapas(lista)
+        })
+        .catch(() => toast.error('Erro ao carregar etapas de ensino'))
+    }
+    if (disciplinasCarregadasRef.current !== chave) {
+      getDisciplinas(schoolId)
+        .then((lista) => {
+          disciplinasCarregadasRef.current = chave
+          setDisciplinasOpts(lista)
+        })
+        .catch(() => {})
+    }
+  }, [open, schoolId, resetForm])
 
   const cargas = useMemo(() => {
     const bncc = disciplinas

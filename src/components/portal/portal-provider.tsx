@@ -4,13 +4,16 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { usePathname, useRouter } from 'next/navigation'
 import type { User } from '@supabase/supabase-js'
 import {
-  obterSessaoPortalAtual,
   registrarAtividadePortal,
   renovarSessaoPortal,
   sairPortal,
   type EstadoSessaoPortal,
 } from '@/lib/actions/sessao-portal'
-import { getSessaoPortal, type AlunoVinculado, type SessaoPortal } from '@/lib/actions/portal'
+import {
+  getPortalSessaoCompleta,
+  type AlunoVinculado,
+  type SessaoPortal,
+} from '@/lib/actions/portal'
 import { CANAL_SESSAO_PORTAL } from '@/lib/sessoes/constantes'
 import type { ModulosVisiveis } from '@/lib/portal-modulos'
 
@@ -41,6 +44,7 @@ type PortalContextValue = {
   renovarSessao: () => Promise<void>
   selecionarAluno: (alunoId: string) => void
   refresh: () => Promise<void>
+  aplicarLogin: (estado: EstadoSessaoPortal, sessao: SessaoPortal) => boolean
   sair: () => Promise<void>
 }
 
@@ -59,6 +63,7 @@ export function PortalProvider({
   const router = useRouter()
   const pathname = usePathname()
   const base = escola ? `/portal/${escola.slug}` : '/portal'
+  const escolaSchoolId = escola?.schoolId ?? null
   const [user, setUser] = useState<User | null>(null)
   const [sessao, setSessao] = useState<SessaoPortal | null>(null)
   const [alunoId, setAlunoId] = useState<string | null>(null)
@@ -96,39 +101,46 @@ export function PortalProvider({
     return true
   }, [limpar])
 
+  const aplicarSessao = useCallback(
+    (estado: EstadoSessaoPortal, s: SessaoPortal | null): boolean => {
+      if (!aplicarEstado(estado) || !estado.autenticado || !s) return false
+      const chave = JSON.stringify(s)
+      if (sessaoChave.current !== chave) {
+        sessaoChave.current = chave
+        setUser({
+          id: estado.personId,
+          email: s.responsavel.email,
+          app_metadata: {},
+          user_metadata: {},
+          aud: 'authenticated',
+          created_at: new Date().toISOString(),
+        } as unknown as User)
+        setSessao(s)
+        const salvos =
+          typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_ALUNO) : null
+        const valido = salvos && s.alunos.some((a) => a.alunoId === salvos)
+        if (s.alunos.length === 1) setAlunoId(s.alunos[0].alunoId)
+        else if (valido) setAlunoId(salvos)
+        else setAlunoId(null)
+      }
+      return true
+    },
+    [aplicarEstado]
+  )
+
   const carregar = useCallback(
     async (mostrarLoading = false) => {
       if (mostrarLoading) setLoading(true)
       try {
-        const estado = await obterSessaoPortalAtual()
-        if (!aplicarEstado(estado) || !estado.autenticado) return
-        const s = await getSessaoPortal(estado.personId, escola?.schoolId)
-        const chave = JSON.stringify(s)
-        if (sessaoChave.current !== chave) {
-          sessaoChave.current = chave
-          setUser({
-            id: estado.personId,
-            email: s.responsavel.email,
-            app_metadata: {},
-            user_metadata: {},
-            aud: 'authenticated',
-            created_at: new Date().toISOString(),
-          } as unknown as User)
-          setSessao(s)
-          const salvos =
-            typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_ALUNO) : null
-          const valido = salvos && s.alunos.some((a) => a.alunoId === salvos)
-          if (s.alunos.length === 1) setAlunoId(s.alunos[0].alunoId)
-          else if (valido) setAlunoId(salvos)
-          else setAlunoId(null)
-        }
+        const { estado, sessao: s } = await getPortalSessaoCompleta(escolaSchoolId ?? undefined)
+        aplicarSessao(estado, s)
       } catch {
         limpar()
       } finally {
         if (mostrarLoading) setLoading(false)
       }
     },
-    [aplicarEstado, escola, limpar]
+    [aplicarSessao, escolaSchoolId, limpar]
   )
 
   useEffect(() => {
@@ -245,6 +257,15 @@ export function PortalProvider({
     await carregar(false)
   }, [carregar])
 
+  const aplicarLogin = useCallback(
+    (estado: EstadoSessaoPortal, s: SessaoPortal) => {
+      const ok = aplicarSessao(estado, s)
+      setLoading(false)
+      return ok
+    },
+    [aplicarSessao]
+  )
+
   const renovarSessao = useCallback(async () => {
     const estado = await renovarSessaoPortal()
     if (!aplicarEstado(estado) || !estado.autenticado) {
@@ -298,6 +319,7 @@ export function PortalProvider({
       renovarSessao,
       selecionarAluno,
       refresh,
+      aplicarLogin,
       sair,
     }),
     [
@@ -312,6 +334,7 @@ export function PortalProvider({
       renovarSessao,
       selecionarAluno,
       refresh,
+      aplicarLogin,
       sair,
     ]
   )

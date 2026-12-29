@@ -693,15 +693,16 @@ export async function calcularMediasPeriodoTurma(
   alunoId: string,
   disciplinaIds: string[],
   quantidadePeriodos: number,
-  metodoId?: string | null
+  metodoId?: string | null,
+  configPrecarregada?: ConfigNumericaCompleta
 ): Promise<Map<string, (number | null)[]>> {
   const vazio = new Map<string, (number | null)[]>()
   if (!disciplinaIds.length) return vazio
 
   const mid = metodoId !== undefined ? metodoId : await getMetodoIdDaTurma(turmaId)
-  const config = mid
+  const config = configPrecarregada ?? (mid
     ? await getConfigNumerica(mid, quantidadePeriodos)
-    : configNumericaPadrao(quantidadePeriodos)
+    : configNumericaPadrao(quantidadePeriodos))
 
   const [notas, recs, cons] = await Promise.all([
     supabase

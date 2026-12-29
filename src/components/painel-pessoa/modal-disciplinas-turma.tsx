@@ -29,6 +29,7 @@ export default function ModalDisciplinasTurma({
   const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
+    if (!open) return
     let cancelled = false
     void (async () => {
       try {
@@ -47,7 +48,7 @@ export default function ModalDisciplinasTurma({
     return () => {
       cancelled = true
     }
-  }, [turmaId, pessoaLogadaId, reloadKey])
+  }, [open, turmaId, pessoaLogadaId, reloadKey])
 
   const tentarNovamente = () => {
     setLoading(true)

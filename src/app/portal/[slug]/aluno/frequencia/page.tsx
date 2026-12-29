@@ -57,28 +57,40 @@ export default function PortalFrequenciaPage() {
   const [geral, setGeral] = useState<FrequenciaPortal | null>(null)
   const [bimestre, setBimestre] = useState<FrequenciaPortal | null>(null)
   const [abaBimestre, setAbaBimestre] = useState<string>('')
+  const [abaAtiva, setAbaAtiva] = useState<string>('geral')
   const [loading, setLoading] = useState(true)
   const bloqueado = escola?.modulosVisiveis.frequencia === false
+  const respId = sessao?.responsavel.id
+  const alunoId = aluno?.alunoId
+  const schoolId = escola?.schoolId
 
   useEffect(() => {
-    if (!sessao || !aluno || bloqueado) return
+    if (!respId || !alunoId || bloqueado) return
     setLoading(true)
-    getFrequenciaPortal(sessao.responsavel.id, aluno.alunoId, undefined, escola?.schoolId)
+    getFrequenciaPortal(respId, alunoId, undefined, schoolId)
       .then(d => {
         setGeral(d)
-        if (!abaBimestre && d.periodos.length > 0) setAbaBimestre(String(d.periodos[0].ordem))
+        setAbaBimestre(prev => (prev || d.periodos.length === 0 ? prev : String(d.periodos[0].ordem)))
       })
       .catch(() => setGeral(null))
       .finally(() => setLoading(false))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessao?.responsavel.id, aluno?.alunoId])
+  }, [respId, alunoId, bloqueado])
 
+  // O bimestre só é buscado quando a aba correspondente é aberta (evita 2ª
+  // chamada pesada no carregamento inicial da Frequência).
   useEffect(() => {
-    if (!sessao || !aluno || !abaBimestre || bloqueado) return
-    getFrequenciaPortal(sessao.responsavel.id, aluno.alunoId, Number(abaBimestre), escola?.schoolId)
+    if (abaAtiva !== 'bimestre' || !abaBimestre || !respId || !alunoId || bloqueado) return
+    if (bimestre) return
+    getFrequenciaPortal(respId, alunoId, Number(abaBimestre), schoolId)
       .then(setBimestre)
       .catch(() => setBimestre(null))
-  }, [sessao?.responsavel.id, aluno?.alunoId, abaBimestre, escola?.schoolId, bloqueado])
+  }, [abaAtiva, abaBimestre, bimestre, respId, alunoId, schoolId, bloqueado])
+
+  const selecionarBimestre = (ordem: string) => {
+    setAbaBimestre(ordem)
+    setBimestre(null)
+  }
 
   if (!aluno) return null
 
@@ -109,6 +121,7 @@ export default function PortalFrequenciaPage() {
           defaultValue="geral"
           urlSync={false}
           scroll
+          onValueChange={setAbaAtiva}
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <StatCard
@@ -144,7 +157,7 @@ export default function PortalFrequenciaPage() {
               title="Por Disciplina no Bimestre"
               variant="flush"
               actions={
-                <Select value={abaBimestre} onValueChange={setAbaBimestre}>
+                <Select value={abaBimestre} onValueChange={selecionarBimestre}>
                   <SelectTrigger className="w-[160px]" aria-label="Selecionar bimestre">
                     <SelectValue />
                   </SelectTrigger>

@@ -49,11 +49,14 @@ export async function getEscolaPortal(slug: string): Promise<EscolaPortal> {
   if (!s) return { ok: false, motivo: 'desconhecida' }
   if (s.portal_habilitado !== true) return { ok: false, motivo: 'desabilitada' }
 
-  const { data: config } = await supabase
-    .from('documentos_config')
-    .select('nome_fantasia, logo, portal_imagem_fundo, portal_texto_login')
-    .eq('school_id', s.id)
-    .maybeSingle()
+  const [{ data: config }, documentosLiberados] = await Promise.all([
+    supabase
+      .from('documentos_config')
+      .select('nome_fantasia, logo, portal_imagem_fundo, portal_texto_login')
+      .eq('school_id', s.id)
+      .maybeSingle(),
+    getDocumentosLiberadosMapa(s.id),
+  ])
 
   const c = (config || {}) as unknown as {
     nome_fantasia?: string | null
@@ -88,7 +91,7 @@ export async function getEscolaPortal(slug: string): Promise<EscolaPortal> {
       documentos: s.portal_vis_documentos,
       financeiro: s.portal_vis_financeiro,
     }),
-    documentosLiberados: await getDocumentosLiberadosMapa(s.id),
+    documentosLiberados,
   }
 }
 

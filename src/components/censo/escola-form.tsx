@@ -1,7 +1,7 @@
 'use client'
 
 import { useForm, useWatch, type FieldErrors } from 'react-hook-form'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { Loader2, Plus, Trash2, Users, Eye, X, ImagePlus } from 'lucide-react'
@@ -1237,9 +1237,14 @@ export function EscolaForm({
   const [profsCenso, setProfsCenso] = useState<ProfissionalCenso[]>([])
   const [carregandoProfs, setCarregandoProfs] = useState(false)
   const [modalFuncao, setModalFuncao] = useState<{ codigo: string; label: string } | null>(null)
+  const profissionaisCarregadosRef = useRef<string | null>(null)
 
+  // Carrega profissionais apenas ao abrir a aba correspondente (não no mount do formulário).
   useEffect(() => {
     if (!schoolId || readOnly) return
+    if (activeTab !== 'profissionais') return
+    if (profissionaisCarregadosRef.current === schoolId) return
+    profissionaisCarregadosRef.current = schoolId
     let ativo = true
     setCarregandoProfs(true)
     getProfissionaisCenso(schoolId)
@@ -1257,6 +1262,7 @@ export function EscolaForm({
         }
       })
       .catch(() => {
+        profissionaisCarregadosRef.current = null
         if (!ativo) return
         setContagensProf({})
       })
@@ -1266,7 +1272,7 @@ export function EscolaForm({
     return () => {
       ativo = false
     }
-  }, [schoolId, readOnly, form])
+  }, [schoolId, readOnly, activeTab, form])
 
   useEffect(() => {
     const TAB_VALIDAS = [

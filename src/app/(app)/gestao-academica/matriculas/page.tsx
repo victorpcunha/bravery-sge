@@ -1,11 +1,10 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
-import { useListagem } from '@/hooks/use-listagem'
 import { PlanoDialog } from '@/components/faturamento/plano-dialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -19,9 +18,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { StatusBadge } from '@/components/feedback/status-badge'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { AlertCircle, Plus, DoorOpen, GraduationCap, Pencil, RefreshCcw, Trash2, Wallet } from 'lucide-react'
-import { getMatriculas, deleteMatricula } from '@/lib/actions/matriculas'
-import { getTurmasAtivas } from '@/lib/actions/matriculas'
-import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
+import { getMatriculasPagina, deleteMatricula } from '@/lib/actions/matriculas'
 import { labelSituacaoMatricula, variantSituacaoMatricula, SITUACOES_MATRICULA } from '@/lib/situacoes-matricula'
 import { toast } from 'sonner'
 
@@ -44,7 +41,12 @@ export default function AlunosMatriculadosPage() {
   const podeVerFinanceiro = pode.visualizar('faturamento.cobrancas')
   const [planoTarget, setPlanoTarget] = useState<{ id: string; nome: string } | null>(null)
   const router = useRouter()
-  const [anosResolvidos, setAnosResolvidos] = useState(false)
+  const [matriculasCarregadas, setMatriculasCarregadas] = useState<Awaited<ReturnType<typeof getMatriculasPagina>>['matriculas']>([])
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [erro, setErro] = useState<string | null>(null)
+  const chaveRef = useRef('')
+  const seqRef = useRef(0)
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [situacaoFilter, setSituacaoFilter] = useState('__all__')
@@ -66,50 +68,68 @@ export default function AlunosMatriculadosPage() {
     return `/gestao-academica/matriculas/cadastro${qs ? `?${qs}` : ''}`
   }
 
+  const carregarPagina = useCallback(async (opcoes?: { anoLetivoId?: string | null; turmaId?: string | null }) => {
+    if (!effectiveSchoolId) return
+    const chave = `${effectiveSchoolId}|${opcoes?.anoLetivoId ?? ''}|${opcoes?.turmaId ?? ''}`
+    if (chaveRef.current === chave) return
+    chaveRef.current = chave
+    const seq = ++seqRef.current
+    setRefreshing(true)
+    setErro(null)
+    try {
+      const resultado = await getMatriculasPagina(effectiveSchoolId, pessoaId, {
+        anoLetivoId: opcoes?.anoLetivoId ?? null,
+        turmaId: opcoes?.turmaId ?? null,
+      })
+      if (seq !== seqRef.current) return
+      chaveRef.current = `${effectiveSchoolId}|${resultado.anoId}|${resultado.turmaId}`
+      setAnosLetivos(resultado.anos)
+      setAnoLetivoFiltro(resultado.anoId)
+      setTurmas(resultado.turmas)
+      setTurmaFiltro(resultado.turmaId)
+      setMatriculasCarregadas(resultado.matriculas)
+      setHasLoadedOnce(true)
+    } catch (e) {
+      if (seq !== seqRef.current) return
+      chaveRef.current = ''
+      setErro(e instanceof Error ? e.message : 'Erro ao carregar matrículas')
+      setHasLoadedOnce(true)
+    } finally {
+      if (seq === seqRef.current) setRefreshing(false)
+    }
+  }, [effectiveSchoolId, pessoaId])
+
   useEffect(() => {
     if (isSuperAdmin && allSchools.length > 0 && !selectedSchoolId) return
-    if (!effectiveSchoolId) { setAnosResolvidos(true); return }
-    let cancelado = false
-    setAnosResolvidos(false)
-    getAnosLetivosAtivos(effectiveSchoolId).then(anos => {
-      if (cancelado) return
-      setAnosLetivos(anos)
-      const ativo = anos.find((a: any) => a.status === 'ativo')
-      if (ativo) setAnoLetivoFiltro(ativo.id)
-      else if (anos.length > 0) setAnoLetivoFiltro(anos[0].id)
-      setAnosResolvidos(true)
-    }).catch(() => {
-      if (!cancelado) setAnosResolvidos(true)
+    if (!effectiveSchoolId) return
+    void carregarPagina({
+      anoLetivoId: anoLetivoFiltro || null,
+      turmaId: turmaFiltro !== '__all__' ? turmaFiltro : null,
     })
-    return () => {
-      cancelado = true
-    }
-  }, [effectiveSchoolId, isSuperAdmin, allSchools, selectedSchoolId])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- filtros iniciais/URL resolvidos pela carga agregada; selects usam handlers
+  }, [effectiveSchoolId, isSuperAdmin, allSchools.length, selectedSchoolId, carregarPagina])
 
-  const {
-    dados: matriculasCarregadas,
-    hasLoadedOnce,
-    erro,
-    recarregar,
-  } = useListagem<any>({
-    habilitado: Boolean(effectiveSchoolId && anosResolvidos),
-    chave: `${effectiveSchoolId ?? ''}|${anoLetivoFiltro || 'todos'}|${turmaFiltro}`,
-    buscar: () =>
-      getMatriculas(effectiveSchoolId, {
-        ano_letivo_id: anoLetivoFiltro || undefined,
-        turma_id: turmaFiltro !== '__all__' ? turmaFiltro : undefined,
-      }),
-  })
+  const handleAnoChange = (novoAno: string) => {
+    setAnoLetivoFiltro(novoAno)
+    setTurmaFiltro('__all__')
+    void carregarPagina({ anoLetivoId: novoAno, turmaId: null })
+  }
 
-  useEffect(() => {
-    if (!effectiveSchoolId || !anoLetivoFiltro) { setTurmas([]); return }
-    getTurmasAtivas(effectiveSchoolId, anoLetivoFiltro)
-      .then(t => {
-        setTurmas(t)
-        setTurmaFiltro(prev => (prev !== '__all__' && !t.some((x: any) => x.id === prev)) ? '__all__' : prev)
-      })
-      .catch(() => setTurmas([]))
-  }, [effectiveSchoolId, anoLetivoFiltro])
+  const handleTurmaChange = (novaTurma: string) => {
+    setTurmaFiltro(novaTurma)
+    void carregarPagina({
+      anoLetivoId: anoLetivoFiltro || null,
+      turmaId: novaTurma === '__all__' ? null : novaTurma,
+    })
+  }
+
+  const recarregar = useCallback(async () => {
+    chaveRef.current = ''
+    await carregarPagina({
+      anoLetivoId: anoLetivoFiltro || null,
+      turmaId: turmaFiltro !== '__all__' ? turmaFiltro : null,
+    })
+  }, [carregarPagina, anoLetivoFiltro, turmaFiltro])
 
   const handleDelete = async () => {
     if (!deleteTarget) return
@@ -156,7 +176,7 @@ export default function AlunosMatriculadosPage() {
           )}
           {anosLetivos.length > 0 && (
             <FilterField label="Ano Letivo">
-              <Select value={anoLetivoFiltro} onValueChange={setAnoLetivoFiltro}>
+              <Select value={anoLetivoFiltro} onValueChange={handleAnoChange}>
                 <SelectTrigger className="w-auto min-w-[140px] h-9 border-border">
                   <SelectValue placeholder="Selecione" />
                 </SelectTrigger>
@@ -167,7 +187,7 @@ export default function AlunosMatriculadosPage() {
             </FilterField>
           )}
           <FilterField label="Turma">
-            <Select value={turmaFiltro} onValueChange={setTurmaFiltro}>
+            <Select value={turmaFiltro} onValueChange={handleTurmaChange}>
               <SelectTrigger className="w-auto min-w-[180px] h-9 border-border">
                 <SelectValue placeholder="Todas" />
               </SelectTrigger>

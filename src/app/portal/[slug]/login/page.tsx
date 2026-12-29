@@ -25,7 +25,7 @@ const ERRO_GENERICO = 'Usuário ou senha inválidos'
 
 export default function PortalLoginPage() {
   const router = useRouter()
-  const { escola, refresh } = usePortal()
+  const { escola, aplicarLogin } = usePortal()
   const base = escola ? `/portal/${escola.slug}` : '/portal'
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -55,14 +55,30 @@ export default function PortalLoginPage() {
         email: data.email.trim(),
         senha: data.password,
         slug: escola?.slug || null,
+        schoolId: escola?.schoolId || null,
       })
       if (resultado.status === 'invalido') {
         setError(ERRO_GENERICO)
         setIsSubmitting(false)
         return
       }
-      await refresh()
-      router.push(`${base}/aluno`)
+      const aplicado = aplicarLogin(resultado.estado, resultado.sessao)
+      if (!aplicado) {
+        setError('Erro interno ao fazer login')
+        setIsSubmitting(false)
+        return
+      }
+      const s = resultado.sessao
+      if (s.termoPendente) {
+        router.replace(`${base}/termo`)
+        return
+      }
+      const salvos =
+        typeof window !== 'undefined' ? window.localStorage.getItem('portal.alunoId') : null
+      const temAlunoSalvo = !!salvos && s.alunos.some(a => a.alunoId === salvos)
+      const destino =
+        s.alunos.length === 1 || temAlunoSalvo ? `${base}/aluno` : `${base}/selecionar-aluno`
+      router.replace(destino)
     } catch {
       setError('Erro interno ao fazer login')
       setIsSubmitting(false)

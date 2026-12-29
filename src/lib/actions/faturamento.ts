@@ -940,6 +940,157 @@ export async function getVisaoGeral(
   }
 }
 
+export type VisaoGeralPagina = {
+  anos: Array<{ id: string; descricao: string | null; status?: string | null; [key: string]: unknown }>
+  anoId: string
+  turmas: Array<{ id: string; nome: string; [key: string]: unknown }>
+  turmaId: string
+  visao: Awaited<ReturnType<typeof getVisaoGeral>> | null
+}
+
+/**
+ * Carga agregada da página Visão Geral do Faturamento:
+ * valida permissão/escopo uma única vez e devolve anos, turmas, seleção resolvida
+ * e a visão geral em uma única Server Action (evita a cascata anos → turmas → visão).
+ */
+export async function getVisaoGeralPagina(
+  schoolId: string | null,
+  pessoaId: string | null | undefined,
+  opcoes?: { anoLetivoId?: string | null; turmaId?: string | null }
+): Promise<VisaoGeralPagina> {
+  if (!schoolId) throw new Error('Selecione uma unidade escolar')
+  if (!pessoaId) throw new Error('Usuário não identificado')
+
+  const { validarEscolaDaPessoa, validarPermissao } = await import('./perfis')
+  const [, podeVisaoGeral] = await Promise.all([
+    validarEscolaDaPessoa(pessoaId, schoolId),
+    validarPermissao(pessoaId, 'faturamento.visao-geral', 'visualizar'),
+  ])
+  if (!podeVisaoGeral) throw new Error('Acesso negado: permissão insuficiente')
+
+  const { data: anosData, error: erroAnos } = await supabase
+    .from('academico_anos_letivos')
+    .select('id, descricao, data_inicio, data_termino, status')
+    .eq('school_id', schoolId)
+    .order('descricao', { ascending: false })
+  if (erroAnos) throw new Error('Não foi possível carregar os anos letivos')
+
+  const anos = ((anosData || []) as Array<Record<string, unknown>>).map((a) => ({
+    ...a,
+    id: String(a.id),
+    descricao: (a.descricao as string | null) ?? null,
+    status: (a.status as string | null) ?? null,
+  }))
+  const anoDaUrl =
+    opcoes?.anoLetivoId && anos.some((a) => a.id === opcoes.anoLetivoId)
+      ? opcoes.anoLetivoId
+      : ''
+  const anoAtivo = anos.find((a) => a.status === 'ativo')
+  const anoId = anoDaUrl || anoAtivo?.id || anos[0]?.id || ''
+
+  let turmas: Array<{ id: string; nome: string; [key: string]: unknown }> = []
+  if (anoId) {
+    const { data: turmasData, error: erroTurmas } = await supabase
+      .from('turmas')
+      .select('id, nome, codigo_inep, turnos, tipos_turma, dias_funcionamento, etapa_ensino_id, etapas_ensino_ids, multietapa')
+      .eq('school_id', schoolId)
+      .eq('ano_letivo_id', anoId)
+      .eq('ativo', true)
+      .order('nome')
+    if (erroTurmas) throw new Error('Não foi possível carregar as turmas')
+    turmas = ((turmasData || []) as Array<Record<string, unknown>>).map((t) => ({
+      ...t,
+      id: String(t.id),
+      nome: String(t.nome ?? ''),
+    }))
+  }
+
+  const turmaDaUrl =
+    opcoes?.turmaId && turmas.some((t) => t.id === opcoes.turmaId) ? opcoes.turmaId : '__all__'
+
+  const visao = anoId
+    ? await getVisaoGeral(schoolId, {
+        anoLetivoId: anoId,
+        turmaId: turmaDaUrl !== '__all__' ? turmaDaUrl : undefined,
+      })
+    : null
+
+  return { anos, anoId, turmas, turmaId: turmaDaUrl, visao }
+}
+
+type AnoLetivoFaturamento = { id: string; descricao: string | null; status: string | null }
+
+async function buscarAnosLetivosFaturamento(schoolId: string): Promise<AnoLetivoFaturamento[]> {
+  const { data, error } = await supabase
+    .from('academico_anos_letivos')
+    .select('id, descricao, status')
+    .eq('school_id', schoolId)
+    .order('descricao', { ascending: false })
+  if (error) throw new Error('Não foi possível carregar os anos letivos')
+  return ((data ?? []) as Array<Record<string, unknown>>).map((a) => ({
+    id: String(a.id),
+    descricao: (a.descricao as string | null) ?? null,
+    status: (a.status as string | null) ?? null,
+  }))
+}
+
+function resolverAnoLetivoFaturamento(
+  anos: AnoLetivoFaturamento[],
+  anoPreferido?: string | null
+): string {
+  const daUrl =
+    anoPreferido && anos.some((a) => a.id === anoPreferido) ? anoPreferido : ''
+  const ativo = anos.find((a) => a.status === 'ativo')
+  return daUrl || ativo?.id || anos[0]?.id || ''
+}
+
+export async function getFaturamentoCobrancasContexto(
+  schoolId: string | null,
+  pessoaId: string | null | undefined,
+  opcoes?: { anoLetivoId?: string | null }
+) {
+  if (!schoolId) throw new Error('Selecione uma unidade escolar')
+  if (!pessoaId) throw new Error('Usuário não identificado')
+  await exigirPermissao(pessoaId, FAT_RECURSO_COBRANCAS, 'visualizar')
+
+  const anos = await buscarAnosLetivosFaturamento(schoolId)
+  const anoId = resolverAnoLetivoFaturamento(anos, opcoes?.anoLetivoId)
+
+  let turmas: Array<{ id: string; nome: string }> = []
+  if (anoId) {
+    const { data, error } = await supabase
+      .from('turmas')
+      .select('id, nome')
+      .eq('school_id', schoolId)
+      .eq('ano_letivo_id', anoId)
+      .eq('ativo', true)
+      .order('nome')
+    if (error) throw new Error('Não foi possível carregar as turmas')
+    turmas = ((data ?? []) as Array<Record<string, unknown>>).map((t) => ({
+      id: String(t.id),
+      nome: String(t.nome ?? ''),
+    }))
+  }
+
+  return { anos, anoId, turmas }
+}
+
+export async function getFaturamentoConfiguracaoContexto(
+  schoolId: string | null,
+  pessoaId: string | null | undefined,
+  opcoes?: { anoLetivoId?: string | null }
+) {
+  if (!schoolId) throw new Error('Selecione uma unidade escolar')
+  if (!pessoaId) throw new Error('Usuário não identificado')
+  await exigirPermissao(pessoaId, FAT_RECURSO_CONFIG, 'visualizar')
+
+  const anos = await buscarAnosLetivosFaturamento(schoolId)
+  const anoId = resolverAnoLetivoFaturamento(anos, opcoes?.anoLetivoId)
+  const etapas = anoId ? await getEtapasEnsino(schoolId, anoId) : []
+
+  return { anos, anoId, etapas }
+}
+
 // ------- Cobranças e baixa (US3) -------
 
 export type FiltrosCobrancas = {

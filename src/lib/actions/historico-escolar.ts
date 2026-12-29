@@ -123,31 +123,33 @@ export async function getDadosHistoricoEscolar(
 ): Promise<DadosHistoricoEscolar> {
   await validarPermissaoDocumentos(pessoaId, 'documentos.oficiais')
 
-  const { data: pessoa } = await supabase
-    .from('people')
-    .select('nome_completo, data_nascimento, cpf, inep_id')
-    .eq('id', alunoId)
-    .maybeSingle()
+  const [{ data: pessoa }, { data: rawMatriculas, error: matError }, escola, manuais] =
+    await Promise.all([
+      supabase
+        .from('people')
+        .select('nome_completo, data_nascimento, cpf, inep_id')
+        .eq('id', alunoId)
+        .maybeSingle(),
+      supabase
+        .from('academico_matriculas')
+        .select(
+          'id, situacao, ativo, data_matricula, ano_letivo_id, ' +
+            'turma:turma_id(id, nome, fechada, data_fechamento), ' +
+            'etapa:etapa_ensino_id(etapa_nome), academico_anos_letivos(descricao)'
+        )
+        .eq('school_id', schoolId)
+        .eq('aluno_id', alunoId),
+      montarEscola(schoolId),
+      listarHistoricoManual(alunoId),
+    ])
 
   if (!pessoa) {
     throw new Error('Aluno não encontrado.')
   }
-
-  const { data: rawMatriculas, error: matError } = await supabase
-    .from('academico_matriculas')
-    .select(
-      'id, situacao, ativo, data_matricula, ano_letivo_id, ' +
-        'turma:turma_id(id, nome, fechada, data_fechamento), ' +
-        'etapa:etapa_ensino_id(etapa_nome), academico_anos_letivos(descricao)'
-    )
-    .eq('school_id', schoolId)
-    .eq('aluno_id', alunoId)
-
   if (matError) throw new Error(`Erro ao carregar a trajetória do aluno: ${matError.message}`)
 
   const matriculas = (rawMatriculas || []) as unknown as RawMatriculaHistorico[]
 
-  const escola = await montarEscola(schoolId)
   const unidadeAtual = escola.nome_fantasia || escola.nome_escola || null
 
   // Agrupa por ano letivo; elege a matrícula representante:
@@ -159,90 +161,92 @@ export async function getDadosHistoricoEscolar(
     porAno.get(m.ano_letivo_id)!.push(m)
   }
 
-  const anos: AnoHistorico[] = []
+  // Anos letivos são independentes: carrega todos em paralelo.
+  const anos = (
+    await Promise.all(
+      [...porAno.entries()].map(async ([anoLetivoId, grupo]): Promise<AnoHistorico | null> => {
+        const referencia = await buscarMatriculaReferencia({
+          alunoId,
+          anoLetivoId,
+          schoolId,
+          apenasAtivas: false,
+        })
 
-  for (const [anoLetivoId, grupo] of porAno) {
-    const referencia = await buscarMatriculaReferencia({
-      alunoId,
-      anoLetivoId,
-      schoolId,
-      apenasAtivas: false,
-    })
+        const ordenado = [...grupo].sort(
+          (a, b) =>
+            Number(b.turma?.fechada ?? false) - Number(a.turma?.fechada ?? false) ||
+            String(b.turma?.data_fechamento || '').localeCompare(String(a.turma?.data_fechamento || '')) ||
+            Number(b.ativo) - Number(a.ativo) ||
+            String(b.data_matricula || '').localeCompare(String(a.data_matricula || ''))
+        )
+        const rep = (referencia ? grupo.find(m => m.id === referencia.id) : undefined) ?? ordenado[0]
+        const turma = rep.turma
+        if (!turma) return null
 
-    const ordenado = [...grupo].sort(
-      (a, b) =>
-        Number(b.turma?.fechada ?? false) - Number(a.turma?.fechada ?? false) ||
-        String(b.turma?.data_fechamento || '').localeCompare(String(a.turma?.data_fechamento || '')) ||
-        Number(b.ativo) - Number(a.ativo) ||
-        String(b.data_matricula || '').localeCompare(String(a.data_matricula || ''))
-    )
-    const rep = (referencia ? grupo.find(m => m.id === referencia.id) : undefined) ?? ordenado[0]
-    const turma = rep.turma
-    if (!turma) continue
+        const descricao = rep.academico_anos_letivos?.descricao || ''
+        const fechada = turma.fechada === true
 
-    const descricao = rep.academico_anos_letivos?.descricao || ''
-    const fechada = turma.fechada === true
+        const ano: AnoHistorico = {
+          key: `sys-${rep.ano_letivo_id}`,
+          origem: 'sistema',
+          anoRotulo: descricao || '—',
+          anoOrdenacao: extrairAno(descricao),
+          unidadeEscolar: unidadeAtual,
+          localidade: null,
+          etapa: referencia?.etapa_nome ?? rep.etapa?.etapa_nome ?? null,
+          turma: turma.nome || null,
+          situacao: fechada ? rep.situacao || null : 'Em Andamento',
+          emAndamento: !fechada,
+          numerico: false,
+          disciplinas: [],
+        }
 
-    const ano: AnoHistorico = {
-      key: `sys-${rep.ano_letivo_id}`,
-      origem: 'sistema',
-      anoRotulo: descricao || '—',
-      anoOrdenacao: extrairAno(descricao),
-      unidadeEscolar: unidadeAtual,
-      localidade: null,
-      etapa: referencia?.etapa_nome ?? rep.etapa?.etapa_nome ?? null,
-      turma: turma.nome || null,
-      situacao: fechada ? rep.situacao || null : 'Em Andamento',
-      emAndamento: !fechada,
-      numerico: false,
-      disciplinas: [],
-    }
+        if (fechada) {
+          const [metodo, { data: relacoes }] = await Promise.all([
+            resolverMetodoBoletim(turma.id),
+            supabase
+              .from('turmas_disciplinas')
+              .select(
+                'matriz_disciplina_id, academico_matriz_disciplinas(disciplina_id, academico_disciplinas(nome))'
+              )
+              .eq('turma_id', turma.id),
+          ])
+          if (metodo.temNumerico) {
+            ano.numerico = true
 
-    if (fechada) {
-      const metodo = await resolverMetodoBoletim(turma.id)
-      if (metodo.temNumerico) {
-        ano.numerico = true
+            const mapaNomes = new Map<string, string>()
+            for (const r of relacoes || []) {
+              const md = r.academico_matriz_disciplinas as unknown as {
+                disciplina_id: string
+                academico_disciplinas: { nome: string } | null
+              } | null
+              if (!md) continue
+              if (!mapaNomes.has(r.matriz_disciplina_id)) {
+                mapaNomes.set(r.matriz_disciplina_id, md.academico_disciplinas?.nome || 'Disciplina')
+              }
+            }
+            const disciplinas = Array.from(mapaNomes.entries())
+              .map(([id, nome]) => ({ id, nome }))
+              .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
 
-        const { data: relacoes } = await supabase
-          .from('turmas_disciplinas')
-          .select(
-            'matriz_disciplina_id, academico_matriz_disciplinas(disciplina_id, academico_disciplinas(nome))'
-          )
-          .eq('turma_id', turma.id)
+            const desempenhos = await Promise.all(
+              disciplinas.map(d => calcularDesempenhoAluno(turma.id, alunoId, d.id, metodo.qtd))
+            )
 
-        const mapaNomes = new Map<string, string>()
-        for (const r of relacoes || []) {
-          const md = r.academico_matriz_disciplinas as unknown as {
-            disciplina_id: string
-            academico_disciplinas: { nome: string } | null
-          } | null
-          if (!md) continue
-          if (!mapaNomes.has(r.matriz_disciplina_id)) {
-            mapaNomes.set(r.matriz_disciplina_id, md.academico_disciplinas?.nome || 'Disciplina')
+            ano.disciplinas = disciplinas.map((d, i) => ({
+              nome: d.nome,
+              nota: desempenhos[i]?.media_final ?? null,
+            }))
           }
         }
-        const disciplinas = Array.from(mapaNomes.entries())
-          .map(([id, nome]) => ({ id, nome }))
-          .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
 
-        const desempenhos = await Promise.all(
-          disciplinas.map(d => calcularDesempenhoAluno(turma.id, alunoId, d.id, metodo.qtd))
-        )
-
-        ano.disciplinas = disciplinas.map((d, i) => ({
-          nome: d.nome,
-          nota: desempenhos[i]?.media_final ?? null,
-        }))
-      }
-    }
-
-    anos.push(ano)
-  }
+        return ano
+      })
+    )
+  ).filter((a): a is AnoHistorico => a !== null)
 
   // Histórico escolar anterior (registro manual) — sem filtro de permissão extra:
   // a permissão de documentos.oficiais já foi validada acima.
-  const manuais = await listarHistoricoManual(alunoId)
-
   for (const h of manuais) {
     const disciplinas = [...(h.disciplinas || [])]
       .map(d => ({

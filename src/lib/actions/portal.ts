@@ -30,6 +30,9 @@ import {
 import { getNumericoConfigCompleta } from './avaliacoes-numericas'
 import { calcularMediasPeriodoTurma } from './avaliacoes-numericas'
 import { exigirSessaoPortal } from '@/lib/sessoes/sessao-portal'
+import { carregarSessaoPortalDados } from '@/lib/sessoes/sessao-portal-dados'
+import { comAutorizacaoPortalDocumentos } from '@/lib/documentos-autorizacao'
+import { obterSessaoPortalAtual, type EstadoSessaoPortal } from './sessao-portal'
 
 const supabase = getSupabaseAdmin()
 
@@ -80,22 +83,23 @@ export async function validarVinculoPortal(
   const sessaoPortal = await exigirSessaoPortal()
   if (sessaoPortal.personId !== responsavelId) throw new Error('Acesso negado')
 
-  const { data: responsavel } = await supabase
-    .from('people')
-    .select('id, portal_acesso_habilitado')
-    .eq('id', responsavelId)
-    .maybeSingle()
+  const [{ data: responsavel }, { data: vinculo }] = await Promise.all([
+    supabase
+      .from('people')
+      .select('id, portal_acesso_habilitado')
+      .eq('id', responsavelId)
+      .maybeSingle(),
+    supabase
+      .from('responsavel_alunos')
+      .select('id')
+      .eq('responsavel_id', responsavelId)
+      .eq('aluno_id', alunoId)
+      .maybeSingle(),
+  ])
 
   if (!responsavel || (responsavel as { portal_acesso_habilitado?: boolean }).portal_acesso_habilitado !== true) {
     throw new Error('Acesso negado')
   }
-
-  const { data: vinculo } = await supabase
-    .from('responsavel_alunos')
-    .select('id')
-    .eq('responsavel_id', responsavelId)
-    .eq('aluno_id', alunoId)
-    .maybeSingle()
 
   if (!vinculo) throw new Error('Acesso negado')
 
@@ -120,79 +124,28 @@ export async function getSessaoPortal(responsavelId: string, schoolId?: string):
   if (!responsavelId) throw new Error('Acesso negado')
   const sessaoPortal = await exigirSessaoPortal()
   if (sessaoPortal.personId !== responsavelId) throw new Error('Acesso negado')
-
-  const { data: responsavel } = await supabase
-    .from('people')
-    .select('id, nome_completo, email, portal_acesso_habilitado')
-    .eq('id', responsavelId)
-    .maybeSingle()
-
-  const r = responsavel as unknown as {
-    id: string
-    nome_completo: string
-    email: string
-    portal_acesso_habilitado?: boolean
-  } | null
-
-  if (!r || r.portal_acesso_habilitado !== true) throw new Error('Acesso negado')
-
-  const { data: termoAtivo } = await supabase
-    .from('portal_termos')
-    .select('id, versao')
-    .eq('ativo', true)
-    .maybeSingle()
-
-  let termoPendente = true
-  if (termoAtivo) {
-    const { data: aceite } = await supabase
-      .from('portal_aceites')
-      .select('id')
-      .eq('responsavel_id', responsavelId)
-      .eq('termo_id', (termoAtivo as { id: string }).id)
-      .maybeSingle()
-    termoPendente = !aceite
-  }
-
-  const { data: vinculos } = await supabase
-    .from('responsavel_alunos')
-    .select('aluno_id, principal, aluno:aluno_id(id, nome_completo)')
-    .eq('responsavel_id', responsavelId)
-
-  const alunos: AlunoVinculado[] = []
-  for (const v of (vinculos || []) as unknown as Array<{
-    aluno_id: string
-    principal: boolean
-    aluno: { id: string; nome_completo: string } | null
-  }>) {
-    if (!v.aluno) continue
-    const mat = await buscarMatriculaReferencia({
-      alunoId: v.aluno_id,
-      schoolId,
-      apenasAtivas: true,
-    })
-    if (!mat) continue
-    alunos.push({
-      alunoId: v.aluno_id,
-      nome: v.aluno.nome_completo,
-      turmaNome: mat.turma_nome || '—',
-      etapaNome: mat.etapa_nome,
-      turnos: mat.turnos,
-      principal: v.principal || false,
-      anoLetivoId: mat.ano_letivo_id,
-    })
-  }
-
-  alunos.sort((a, b) => Number(b.principal) - Number(a.principal) || a.nome.localeCompare(b.nome, 'pt-BR'))
-
-  return {
-    responsavel: { id: r.id, nome: r.nome_completo, email: r.email },
-    termoPendente,
-    termoVersao: (termoAtivo as { versao: number } | null)?.versao ?? null,
-    alunos,
-  }
+  return carregarSessaoPortalDados(responsavelId, schoolId)
 }
 
 // ─── US1 — Termo de Uso e Política de Privacidade (LGPD) ───
+
+export type SessaoPortalCompleta = {
+  estado: EstadoSessaoPortal
+  sessao: SessaoPortal | null
+}
+
+/**
+ * Carga agregada do bootstrap do Portal: valida a sessão (estado) e retorna os
+ * dados da sessão/responsável/alunos em UMA Server Action, evitando duas
+ * chamadas em sequência no PortalProvider.
+ */
+export async function getPortalSessaoCompleta(schoolId?: string): Promise<SessaoPortalCompleta> {
+  const estado = await obterSessaoPortalAtual()
+  if (!estado.autenticado) return { estado, sessao: null }
+  // Sessão já validada em obterSessaoPortalAtual: evita um segundo RPC de sessão.
+  const sessao = await carregarSessaoPortalDados(estado.personId, schoolId)
+  return { estado, sessao }
+}
 
 export type TermoVigente = {
   id: string
@@ -302,10 +255,17 @@ async function listarOcorrenciasPortal(
 ): Promise<OcorrenciaResumo[]> {
   // Schema real (produção): vínculo N:N via ocorrencias_alunos;
   // colunas `titulo` / `tipo` (positiva|negativa) / `detalhes` / `apresentar_portal`.
-  const { data: vinc } = await supabase
-    .from('ocorrencias_alunos')
-    .select('ocorrencia_id')
-    .eq('aluno_id', alunoId)
+  // Vínculos e leituras do responsável são independentes: 1 rodada paralela.
+  const [{ data: vinc }, { data: leituras }] = await Promise.all([
+    supabase
+      .from('ocorrencias_alunos')
+      .select('ocorrencia_id')
+      .eq('aluno_id', alunoId),
+    supabase
+      .from('ocorrencias_leituras')
+      .select('ocorrencia_id')
+      .eq('responsavel_id', responsavelId),
+  ])
 
   const ids = ((vinc || []) as Array<{ ocorrencia_id: string }>).map(v => v.ocorrencia_id)
   if (!ids.length) return []
@@ -328,15 +288,9 @@ async function listarOcorrenciasPortal(
     data_ocorrencia: string
   }>)
 
-  const { data: leituras } = lista.length
-    ? await supabase
-        .from('ocorrencias_leituras')
-        .select('ocorrencia_id')
-        .eq('responsavel_id', responsavelId)
-        .in('ocorrencia_id', lista.map(o => o.id))
-    : { data: [] as Array<{ ocorrencia_id: string }> }
-
-  const lidos = new Set(((leituras || []) as Array<{ ocorrencia_id: string }>).map(l => l.ocorrencia_id))
+  const lidos = new Set(
+    ((leituras || []) as Array<{ ocorrencia_id: string }>).map(l => l.ocorrencia_id)
+  )
 
   return lista.map(o => ({
     id: o.id,
@@ -362,12 +316,18 @@ async function listarComunicadosPortal(
   alunoId: string,
   limite: number
 ): Promise<ComunicadoResumo[]> {
-  const { data: comunicados } = await supabase
-    .from('comunicados')
-    .select('id, titulo, descricao, data_comunicado, escopo, visivel_de, visivel_ate')
-    .eq('school_id', ctx.schoolId)
-    .order('data_comunicado', { ascending: false })
-    .limit(100)
+  const [{ data: comunicados }, { data: leituras }] = await Promise.all([
+    supabase
+      .from('comunicados')
+      .select('id, titulo, descricao, data_comunicado, escopo, visivel_de, visivel_ate')
+      .eq('school_id', ctx.schoolId)
+      .order('data_comunicado', { ascending: false })
+      .limit(100),
+    supabase
+      .from('comunicados_leituras')
+      .select('comunicado_id')
+      .eq('responsavel_id', responsavelId),
+  ])
 
   const agora = Date.now()
   const noEscopo = ((comunicados || []) as unknown as Array<{
@@ -389,15 +349,9 @@ async function listarComunicadosPortal(
     return true
   }).slice(0, limite)
 
-  const { data: leituras } = noEscopo.length
-    ? await supabase
-        .from('comunicados_leituras')
-        .select('comunicado_id')
-        .eq('responsavel_id', responsavelId)
-        .in('comunicado_id', noEscopo.map(c => c.id))
-    : { data: [] as Array<{ comunicado_id: string }> }
-
-  const lidos = new Set(((leituras || []) as Array<{ comunicado_id: string }>).map(l => l.comunicado_id))
+  const lidos = new Set(
+    ((leituras || []) as Array<{ comunicado_id: string }>).map(l => l.comunicado_id)
+  )
 
   return noEscopo.map(c => ({
     id: c.id,
@@ -472,33 +426,54 @@ export async function getInicioPortal(
   schoolId?: string
 ): Promise<InicioPortal> {
   const ctx = await validarVinculoPortal(responsavelId, alunoId, schoolId)
-  // Módulos ocultos: pula as consultas (sem vazar nem computar dados) — spec 040
-  const vis = await getModulosVisiveis(ctx.schoolId)
-  const metodo = await resolverMetodoBoletim(ctx.turmaId)
-  const periodos = await listarPeriodosPortal(ctx, metodo.qtd)
-  const ordem = periodoOrdem ?? periodos[0]?.ordem ?? 1
-  const periodo = periodos.find(p => p.ordem === ordem) ?? periodos[0]
+  // Módulos ocultos: pula as consultas (sem vazar nem computar dados) — spec 040.
+  // Visibilidade e método são independentes; demais ramos rodam em paralelo.
+  const [vis, metodo] = await Promise.all([
+    getModulosVisiveis(ctx.schoolId),
+    resolverMetodoBoletim(ctx.turmaId),
+  ])
+  const boletimNumerico = vis.boletim && metodo.temNumerico
 
-  const freq = vis.frequencia
-    ? await calcularFrequenciaBoletim(
-      ctx.turmaId, alunoId, metodo.criterio, ctx.dataMatricula, ctx.dataSaida, null, null
+  const totalOcorrenciasPromise: Promise<{ count: number | null }> = vis.ocorrencias
+    ? Promise.resolve(
+      supabase
+        .from('ocorrencias_alunos')
+        .select('ocorrencia_id, ocorrencias!inner(school_id, apresentar_portal)', { count: 'exact', head: true })
+        .eq('aluno_id', alunoId)
+        .eq('ocorrencias.school_id', ctx.schoolId)
+        .eq('ocorrencias.apresentar_portal', true)
     )
-    : null
+    : Promise.resolve({ count: 0 })
+
+  const [periodos, freq, cfgNumerica, nomes, comunicadosRecentes, ocorrenciasRecentes, totalOcorrenciasRes] = await Promise.all([
+    listarPeriodosPortal(ctx, metodo.qtd),
+    vis.frequencia
+      ? calcularFrequenciaBoletim(
+        ctx.turmaId, alunoId, metodo.criterio, ctx.dataMatricula, ctx.dataSaida, null, null
+      )
+      : Promise.resolve(null),
+    getNumericoConfigCompleta(metodo.metodoId, metodo.qtd),
+    boletimNumerico ? mapaNomesDisciplinas(ctx.turmaId) : Promise.resolve(null),
+    vis.comunicados ? listarComunicadosPortal(ctx, responsavelId, alunoId, 3) : Promise.resolve([]),
+    vis.ocorrencias ? listarOcorrenciasPortal(ctx, responsavelId, alunoId, 'todas', 3) : Promise.resolve([]),
+    totalOcorrenciasPromise,
+  ])
+
   const geral = freq
     ? agregarGeralFrequencia(freq, metodo.criterio)
     : { frequencia_percentual: null, total_faltas: null, total_aulas: 0 }
-  const cfgNumerica = await getNumericoConfigCompleta(metodo.metodoId, metodo.qtd)
+  const ordem = periodoOrdem ?? periodos[0]?.ordem ?? 1
+  const periodo = periodos.find(p => p.ordem === ordem) ?? periodos[0]
 
   let mediaGeral: number | null = null
   let mediasDisciplina: Array<{ disciplina: string; media: number | null }> = []
-  if (vis.boletim && metodo.temNumerico) {
-    const nomes = await mapaNomesDisciplinas(ctx.turmaId)
+  if (boletimNumerico && nomes) {
     const disciplinas = [...nomes.entries()]
       .map(([id, nome]) => ({ id, nome }))
       .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
     // Lote com a mesma regra do engine (evita N×calcularDesempenhoAluno + montarEscola)
     const medias = await calcularMediasPeriodoTurma(
-      ctx.turmaId, alunoId, disciplinas.map(d => d.id), metodo.qtd, metodo.metodoId
+      ctx.turmaId, alunoId, disciplinas.map(d => d.id), metodo.qtd, metodo.metodoId, cfgNumerica
     )
     mediasDisciplina = disciplinas.map(d => {
       const arr = medias.get(d.id) || []
@@ -508,19 +483,7 @@ export async function getInicioPortal(
     mediaGeral = mediaDoPeriodo(mediasDisciplina.map(m => m.media))
   }
 
-  const [comunicadosRecentes, ocorrenciasRecentes] = await Promise.all([
-    vis.comunicados ? listarComunicadosPortal(ctx, responsavelId, alunoId, 3) : Promise.resolve([]),
-    vis.ocorrencias ? listarOcorrenciasPortal(ctx, responsavelId, alunoId, 'todas', 3) : Promise.resolve([]),
-  ])
-
-  const { count: totalOcorrencias } = vis.ocorrencias
-    ? await supabase
-      .from('ocorrencias_alunos')
-      .select('ocorrencia_id, ocorrencias!inner(school_id, apresentar_portal)', { count: 'exact', head: true })
-      .eq('aluno_id', alunoId)
-      .eq('ocorrencias.school_id', ctx.schoolId)
-      .eq('ocorrencias.apresentar_portal', true)
-    : { count: 0 }
+  const totalOcorrencias = totalOcorrenciasRes.count
 
   return {
     presencaGeral: geral.frequencia_percentual,
@@ -552,21 +515,26 @@ export async function getMediasInicio(
   schoolId?: string
 ): Promise<MediasInicio> {
   const ctx = await validarVinculoPortal(responsavelId, alunoId, schoolId)
-  await exigirModuloVisivel(ctx.schoolId, 'boletim')
-  const metodo = await resolverMetodoBoletim(ctx.turmaId)
+  const [metodo] = await Promise.all([
+    resolverMetodoBoletim(ctx.turmaId),
+    exigirModuloVisivel(ctx.schoolId, 'boletim'),
+  ])
   if (!metodo.temNumerico) {
     return { periodoNome: `Período ${periodoOrdem}`, mediaGeral: null, mediasDisciplina: [] }
   }
-  const periodos = await listarPeriodosPortal(ctx, metodo.qtd)
+  const [periodos, nomes, cfg] = await Promise.all([
+    listarPeriodosPortal(ctx, metodo.qtd),
+    mapaNomesDisciplinas(ctx.turmaId),
+    getNumericoConfigCompleta(metodo.metodoId, metodo.qtd),
+  ])
   const periodo = periodos.find(p => p.ordem === periodoOrdem) ?? periodos[0] ?? null
   const ordem = periodo?.ordem ?? periodoOrdem
 
-  const nomes = await mapaNomesDisciplinas(ctx.turmaId)
   const disciplinas = [...nomes.entries()]
     .map(([id, nome]) => ({ id, nome }))
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
   const medias = await calcularMediasPeriodoTurma(
-    ctx.turmaId, alunoId, disciplinas.map(d => d.id), metodo.qtd, metodo.metodoId
+    ctx.turmaId, alunoId, disciplinas.map(d => d.id), metodo.qtd, metodo.metodoId, cfg
   )
   const mediasDisciplina = disciplinas.map(d => {
     const arr = medias.get(d.id) || []
@@ -600,8 +568,10 @@ export async function getBoletimPortal(
   schoolId?: string
 ): Promise<BoletimPortal> {
   const ctx = await validarVinculoPortal(responsavelId, alunoId, schoolId)
-  await exigirModuloVisivel(ctx.schoolId, 'boletim')
-  const metodo = await resolverMetodoBoletim(ctx.turmaId)
+  const [metodo] = await Promise.all([
+    resolverMetodoBoletim(ctx.turmaId),
+    exigirModuloVisivel(ctx.schoolId, 'boletim'),
+  ])
 
   if (!metodo.metodoId || !metodo.temNumerico) {
     const { montarMotivoBloqueio } = await import('@/lib/metodo-bloqueio')
@@ -617,18 +587,20 @@ export async function getBoletimPortal(
     }
   }
 
-  const periodos = await listarPeriodosPortal(ctx, metodo.qtd)
+  const [periodos, cfg, nomesDisciplinas] = await Promise.all([
+    listarPeriodosPortal(ctx, metodo.qtd),
+    getNumericoConfigCompleta(metodo.metodoId, metodo.qtd),
+    mapaNomesDisciplinas(ctx.turmaId),
+  ])
   const ordem = periodoOrdem ?? periodos[0]?.ordem ?? 1
   const periodoBoletim = periodos.find(p => p.ordem === ordem) ?? periodos[0] ?? null
 
-  const cfg = await getNumericoConfigCompleta(metodo.metodoId, metodo.qtd)
-  const nomesDisciplinas = await mapaNomesDisciplinas(ctx.turmaId)
   const disciplinas = [...nomesDisciplinas.entries()]
     .map(([id, nome]) => ({ id, nome }))
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
 
   const discIds = disciplinas.map(d => d.id)
-  const [notasRows, recRows, consRows] = await Promise.all([
+  const [notasRows, recRows, consRows, mediasLote] = await Promise.all([
     supabase
       .from('academico_notas')
       .select('disciplina_id, valor, descricao')
@@ -654,6 +626,9 @@ export async function getBoletimPortal(
           .in('matriz_disciplina_id', discIds)
           .then(r => (r.data || []) as Array<{ matriz_disciplina_id: string; nota_conselho: number | null }>)
       : Promise.resolve([] as Array<{ matriz_disciplina_id: string; nota_conselho: number | null }>),
+    calcularMediasPeriodoTurma(
+      ctx.turmaId, alunoId, discIds, metodo.qtd, metodo.metodoId, cfg
+    ),
   ])
 
   // Colunas: avaliações do método (limitar) ou descrições lançadas no período
@@ -682,10 +657,6 @@ export async function getBoletimPortal(
     if (rec === undefined) return Number(nota.valor)
     return cfg.recuperacao_substitutiva ? rec : Math.max(Number(nota.valor), rec)
   }
-
-  const mediasLote = await calcularMediasPeriodoTurma(
-    ctx.turmaId, alunoId, disciplinas.map(d => d.id), metodo.qtd, metodo.metodoId
-  )
 
   const linhas = disciplinas.map(d => {
     const medias = mediasLote.get(d.id) || []
@@ -733,21 +704,17 @@ export async function getFrequenciaPortal(
   schoolId?: string
 ): Promise<FrequenciaPortal> {
   const ctx = await validarVinculoPortal(responsavelId, alunoId, schoolId)
-  await exigirModuloVisivel(ctx.schoolId, 'frequencia')
-  const metodo = await resolverMetodoBoletim(ctx.turmaId)
-  const periodos = await listarPeriodosPortal(ctx, metodo.qtd)
+  const [metodo] = await Promise.all([
+    resolverMetodoBoletim(ctx.turmaId),
+    exigirModuloVisivel(ctx.schoolId, 'frequencia'),
+  ])
+  const [periodos, nomes] = await Promise.all([
+    listarPeriodosPortal(ctx, metodo.qtd),
+    mapaNomesDisciplinas(ctx.turmaId),
+  ])
   const ordem = periodoOrdem ?? null
   const periodo = ordem ? (periodos.find(p => p.ordem === ordem) ?? null) : null
-
-  let frequenciaMinima = 75
-  if (metodo.metodoId) {
-    const { data: met } = await supabase
-      .from('academico_metodos_avaliacao')
-      .select('frecuencia_minima')
-      .eq('id', metodo.metodoId)
-      .maybeSingle()
-    frequenciaMinima = Number((met as { frecuencia_minima?: number | string } | null)?.frecuencia_minima ?? 75)
-  }
+  const frequenciaMinima = metodo.frequenciaMinima
 
   const freq = await calcularFrequenciaBoletim(
     ctx.turmaId,
@@ -760,7 +727,6 @@ export async function getFrequenciaPortal(
   )
   const geral = agregarGeralFrequencia(freq, metodo.criterio)
 
-  const nomes = await mapaNomesDisciplinas(ctx.turmaId)
   const disciplinas = [...nomes.entries()]
     .map(([id, nome]) => ({ id, nome }))
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
@@ -816,14 +782,15 @@ export async function getHorariosPortal(
   schoolId?: string
 ): Promise<{ turma: string; horarios: HorarioPortal[] }> {
   const ctx = await validarVinculoPortal(responsavelId, alunoId, schoolId)
-  await exigirModuloVisivel(ctx.schoolId, 'horarios')
-
-  const { data: quadro } = await supabase
-    .from('quadro_aulas')
-    .select('id')
-    .eq('turma_id', ctx.turmaId)
-    .eq('ativo', true)
-    .maybeSingle()
+  const [, { data: quadro }] = await Promise.all([
+    exigirModuloVisivel(ctx.schoolId, 'horarios'),
+    supabase
+      .from('quadro_aulas')
+      .select('id')
+      .eq('turma_id', ctx.turmaId)
+      .eq('ativo', true)
+      .maybeSingle(),
+  ])
 
   if (!(quadro as { id: string } | null)) return { turma: ctx.turmaNome, horarios: [] }
 
@@ -843,14 +810,16 @@ export async function getHorariosPortal(
     professor_id: string | null
   }>
 
-  const nomesDisc = await mapaNomesDisciplinas(ctx.turmaId)
   const profIds = [...new Set(rows.map(r => r.professor_id).filter((id): id is string => !!id))]
+  const [nomesDisc, profsRes] = await Promise.all([
+    mapaNomesDisciplinas(ctx.turmaId),
+    profIds.length
+      ? supabase.from('people').select('id, nome_completo').in('id', profIds)
+      : Promise.resolve({ data: [] as Array<{ id: string; nome_completo: string }> }),
+  ])
   const mapaProfs = new Map<string, string>()
-  if (profIds.length) {
-    const { data: profs } = await supabase.from('people').select('id, nome_completo').in('id', profIds)
-    for (const p of (profs || []) as Array<{ id: string; nome_completo: string }>) {
-      mapaProfs.set(p.id, p.nome_completo)
-    }
+  for (const p of (profsRes.data || []) as Array<{ id: string; nome_completo: string }>) {
+    mapaProfs.set(p.id, p.nome_completo)
   }
 
   return {
@@ -873,8 +842,11 @@ export async function getOcorrenciasPortal(
   schoolId?: string
 ): Promise<OcorrenciaResumo[]> {
   const ctx = await validarVinculoPortal(responsavelId, alunoId, schoolId)
-  await exigirModuloVisivel(ctx.schoolId, 'ocorrencias')
-  return listarOcorrenciasPortal(ctx, responsavelId, alunoId, filtro, 100)
+  const [, lista] = await Promise.all([
+    exigirModuloVisivel(ctx.schoolId, 'ocorrencias'),
+    listarOcorrenciasPortal(ctx, responsavelId, alunoId, filtro, 100),
+  ])
+  return lista
 }
 
 export async function marcarOcorrenciaLida(
@@ -917,8 +889,11 @@ export async function getComunicadosPortal(
   schoolId?: string
 ): Promise<ComunicadoResumo[]> {
   const ctx = await validarVinculoPortal(responsavelId, alunoId, schoolId)
-  await exigirModuloVisivel(ctx.schoolId, 'comunicados')
-  return listarComunicadosPortal(ctx, responsavelId, alunoId, 100)
+  const [, lista] = await Promise.all([
+    exigirModuloVisivel(ctx.schoolId, 'comunicados'),
+    listarComunicadosPortal(ctx, responsavelId, alunoId, 100),
+  ])
+  return lista
 }
 
 export async function marcarComunicadoLido(
@@ -986,8 +961,10 @@ export async function listarDocumentosDisponiveisPortal(
   schoolId?: string
 ): Promise<DocumentoDisponivelPortal[]> {
   const ctx = await validarVinculoPortal(responsavelId, alunoId, schoolId)
-  await exigirModuloVisivel(ctx.schoolId, 'documentos')
-  const mapa = await getDocumentosLiberados(ctx.schoolId)
+  const [, mapa] = await Promise.all([
+    exigirModuloVisivel(ctx.schoolId, 'documentos'),
+    getDocumentosLiberados(ctx.schoolId),
+  ])
   return DOCUMENTOS_PORTAL.filter(d => mapa[d.id] !== false).map(d => ({
     id: d.id,
     titulo: d.titulo,
@@ -1002,8 +979,10 @@ async function ctxDocumentoPortal(
   schoolId?: string
 ): Promise<PortalCtx> {
   const ctx = await validarVinculoPortal(responsavelId, alunoId, schoolId)
-  await exigirModuloVisivel(ctx.schoolId, 'documentos')
-  await exigirDocumentoLiberado(ctx.schoolId, documentoId)
+  await Promise.all([
+    exigirModuloVisivel(ctx.schoolId, 'documentos'),
+    exigirDocumentoLiberado(ctx.schoolId, documentoId),
+  ])
   return ctx
 }
 
@@ -1013,7 +992,9 @@ export async function getDadosDeclaracaoPortal(
   schoolId?: string
 ): Promise<DadosDeclaracaoMatricula> {
   const ctx = await ctxDocumentoPortal(responsavelId, alunoId, 'declaracao', schoolId)
-  return getDadosDeclaracaoMatricula(alunoId, ctx.anoLetivoId, ctx.schoolId, undefined)
+  return comAutorizacaoPortalDocumentos(() =>
+    getDadosDeclaracaoMatricula(alunoId, ctx.anoLetivoId, ctx.schoolId, undefined)
+  )
 }
 
 export async function getDadosFichaPortal(
@@ -1022,7 +1003,9 @@ export async function getDadosFichaPortal(
   schoolId?: string
 ): Promise<DadosFichaIndividual> {
   const ctx = await ctxDocumentoPortal(responsavelId, alunoId, 'ficha', schoolId)
-  return getDadosFichaIndividual(alunoId, ctx.anoLetivoId, ctx.schoolId, undefined)
+  return comAutorizacaoPortalDocumentos(() =>
+    getDadosFichaIndividual(alunoId, ctx.anoLetivoId, ctx.schoolId, undefined)
+  )
 }
 
 export async function getPeriodosBoletimPortal(
@@ -1031,7 +1014,9 @@ export async function getPeriodosBoletimPortal(
   schoolId?: string
 ): Promise<{ periodos: PeriodoBoletim[]; bloqueado: boolean; motivo: string | null }> {
   const ctx = await ctxDocumentoPortal(responsavelId, alunoId, 'boletim', schoolId)
-  return getPeriodosBoletim(alunoId, ctx.anoLetivoId, ctx.schoolId, undefined)
+  return comAutorizacaoPortalDocumentos(() =>
+    getPeriodosBoletim(alunoId, ctx.anoLetivoId, ctx.schoolId, undefined)
+  )
 }
 
 export async function getDadosBoletimPortal(
@@ -1041,7 +1026,9 @@ export async function getDadosBoletimPortal(
   schoolId?: string
 ): Promise<DadosBoletim> {
   const ctx = await ctxDocumentoPortal(responsavelId, alunoId, 'boletim', schoolId)
-  return getDadosBoletim(alunoId, ctx.anoLetivoId, ctx.schoolId, undefined, periodoOrdem)
+  return comAutorizacaoPortalDocumentos(() =>
+    getDadosBoletim(alunoId, ctx.anoLetivoId, ctx.schoolId, undefined, periodoOrdem)
+  )
 }
 
 export async function getDadosHistoricoPortal(
@@ -1050,5 +1037,7 @@ export async function getDadosHistoricoPortal(
   schoolId?: string
 ): Promise<DadosHistoricoEscolar> {
   const ctx = await ctxDocumentoPortal(responsavelId, alunoId, 'historico', schoolId)
-  return getDadosHistoricoEscolar(alunoId, '', ctx.schoolId, undefined)
+  return comAutorizacaoPortalDocumentos(() =>
+    getDadosHistoricoEscolar(alunoId, '', ctx.schoolId, undefined)
+  )
 }

@@ -423,3 +423,95 @@ export async function excluirComunicado(
     dados_anteriores: anterior,
   })
 }
+
+export type ComunicadosPagina = {
+  anos: Array<{ id: string; descricao: string; status: string | null }>
+  anoId: string
+  etapas: Array<{ id: string; nome: string }>
+  turmas: Array<{ id: string; nome: string }>
+  comunicados: ComunicadoLista[]
+}
+
+/**
+ * Carga agregada da tela de Comunicados: valida permissão uma vez e devolve
+ * anos, etapas, turmas e comunicados do contexto/filtros em uma única Server Action.
+ */
+export async function getComunicadosPagina(
+  schoolId: string | null,
+  pessoaId: string | null | undefined,
+  opcoes?: {
+    anoLetivoId?: string | null
+    etapaId?: string | null
+    turmaId?: string | null
+    dataEnvio?: string
+    dataFinal?: string
+  }
+): Promise<ComunicadosPagina> {
+  if (!schoolId) throw new Error('Selecione uma unidade escolar')
+  const { validarPermissaoEstrita } = await import('./perfis')
+  await validarPermissaoEstrita(pessoaId || '', RECURSO, 'visualizar')
+
+  const { data: anosData, error: erroAnos } = await supabase
+    .from('academico_anos_letivos')
+    .select('id, descricao, status')
+    .eq('school_id', schoolId)
+    .order('descricao', { ascending: false })
+  if (erroAnos) throw new Error('Não foi possível carregar os anos letivos')
+
+  const anos = ((anosData ?? []) as Array<Record<string, unknown>>).map((a) => ({
+    id: String(a.id),
+    descricao: String(a.descricao ?? ''),
+    status: (a.status as string | null) ?? null,
+  }))
+  const anoDaUrl =
+    opcoes?.anoLetivoId && anos.some((a) => a.id === opcoes.anoLetivoId) ? opcoes.anoLetivoId : ''
+  const anoAtivo = anos.find((a) => a.status === 'ativo')
+  const anoId = anoDaUrl || anoAtivo?.id || anos[0]?.id || ''
+
+  if (!anoId) {
+    return { anos, anoId: '', etapas: [], turmas: [], comunicados: [] }
+  }
+
+  let qEtapas = supabase
+    .from('academico_etapas_ensino')
+    .select('id, etapa_nome')
+    .eq('school_id', schoolId)
+    .eq('ano_letivo_id', anoId)
+    .eq('ativa', true)
+    .order('etapa_codigo')
+
+  let qTurmas = supabase
+    .from('turmas')
+    .select('id, nome')
+    .eq('school_id', schoolId)
+    .eq('ano_letivo_id', anoId)
+  if (opcoes?.etapaId) qTurmas = qTurmas.eq('etapa_ensino_id', opcoes.etapaId)
+  qTurmas = qTurmas.order('nome')
+
+  const [{ data: etapasData }, { data: turmasData }, comunicados] = await Promise.all([
+    qEtapas,
+    qTurmas,
+    listarComunicados(
+      schoolId,
+      {
+        anoLetivoId: anoId,
+        dataEnvio: opcoes?.dataEnvio || undefined,
+        dataFinal: opcoes?.dataFinal || undefined,
+        etapaId: opcoes?.etapaId || undefined,
+        turmaId: opcoes?.turmaId || undefined,
+      },
+      pessoaId
+    ),
+  ])
+
+  const etapas = ((etapasData ?? []) as Array<Record<string, unknown>>).map((e) => ({
+    id: String(e.id),
+    nome: String(e.etapa_nome ?? ''),
+  }))
+  const turmas = ((turmasData ?? []) as Array<Record<string, unknown>>).map((t) => ({
+    id: String(t.id),
+    nome: String(t.nome ?? ''),
+  }))
+
+  return { anos, anoId, etapas, turmas, comunicados }
+}

@@ -13,6 +13,7 @@ import {
 } from '@/lib/matriculas-regras'
 import { garantirTurmaAberta } from './garantir-turma-aberta'
 import { gerarPlanoAutomaticoDaMatricula } from '@/lib/faturamento-automatico'
+import { exigirSessaoInterna } from '@/lib/sessoes/sessao-interna'
 
 const supabase = getSupabaseAdmin()
 
@@ -841,4 +842,71 @@ export async function getAnoLetivoAtivo(schoolId: string | null) {
 
   if (error) throw error
   return data as any
+}
+
+export type MatriculasPagina = {
+  anos: Array<{ id: string; descricao: string | null; status: string | null }>
+  anoId: string
+  turmas: Array<{ id: string; nome: string }>
+  turmaId: string
+  matriculas: Awaited<ReturnType<typeof getMatriculas>>
+}
+
+/**
+ * Carga agregada da listagem de Matrículas: valida sessão e devolve anos,
+ * turmas e matrículas em uma única Server Action (substitui anos → turmas → lista).
+ */
+export async function getMatriculasPagina(
+  schoolId: string | null,
+  pessoaId: string | null,
+  opcoes?: { anoLetivoId?: string | null; turmaId?: string | null }
+): Promise<MatriculasPagina> {
+  await exigirSessaoInterna({ tocarPresenca: false })
+  void pessoaId
+
+  let qAnos = supabase
+    .from('academico_anos_letivos')
+    .select('id, descricao, status')
+    .order('descricao', { ascending: false })
+  if (schoolId) qAnos = qAnos.eq('school_id', schoolId)
+  const { data: anosData, error: erroAnos } = await qAnos
+  if (erroAnos) throw new Error('Não foi possível carregar os anos letivos')
+
+  const anos = ((anosData ?? []) as Array<Record<string, unknown>>).map((a) => ({
+    id: String(a.id),
+    descricao: (a.descricao as string | null) ?? null,
+    status: (a.status as string | null) ?? null,
+  }))
+  const anoDaUrl =
+    opcoes?.anoLetivoId && anos.some((a) => a.id === opcoes.anoLetivoId) ? opcoes.anoLetivoId : ''
+  const anoAtivo = anos.find((a) => a.status === 'ativo')
+  const anoId = anoDaUrl || anoAtivo?.id || anos[0]?.id || ''
+
+  const turmasBrutas = anoId ? await getTurmasAtivas(schoolId, anoId) : []
+  const turmas = (turmasBrutas as Array<Record<string, unknown>>).map((t) => ({
+    id: String(t.id),
+    nome: String(t.nome ?? ''),
+  }))
+  const turmaValida =
+    opcoes?.turmaId && turmas.some((t) => t.id === opcoes.turmaId) ? opcoes.turmaId : '__all__'
+  const matriculas = await getMatriculas(schoolId, {
+    ano_letivo_id: anoId || undefined,
+    turma_id: turmaValida !== '__all__' ? turmaValida : undefined,
+  })
+
+  return { anos, anoId, turmas, turmaId: turmaValida, matriculas }
+}
+
+/**
+ * Dados-base do cadastro/edição de matrícula (ano letivo ativo, alunos e turmas)
+ * em uma única Server Action.
+ */
+export async function getMatriculasCadastroBase(schoolId: string | null) {
+  await exigirSessaoInterna({ tocarPresenca: false })
+  const [anoLetivo, alunos] = await Promise.all([
+    getAnoLetivoAtivo(schoolId),
+    getAlunos(schoolId),
+  ])
+  const turmas = anoLetivo ? await getTurmasAtivas(schoolId, anoLetivo.id) : []
+  return { anoLetivo, alunos, turmas }
 }

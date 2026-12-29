@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { useTabSearchParams } from '@/lib/tab-params'
+import { useTabActive, useTabSearchParams } from '@/lib/tab-params'
 import type { DashboardAba } from '@/lib/actions/dashboard'
 import {
   AlertTriangle,
@@ -39,7 +39,6 @@ import { RiscoEvasaoTable } from '@/components/dashboard/risco-evasao-table'
 import { TurmasSemProfessorList } from '@/components/dashboard/turmas-sem-professor-list'
 import {
   getDashboardData,
-  getDashboardPreferencias,
   type DashboardData,
 } from '@/lib/actions/dashboard'
 import {
@@ -302,19 +301,17 @@ export default function DashboardPage() {
     abaUrl === 'academico' || abaUrl === 'alertas' || abaUrl === 'financeiro' || abaUrl === 'visao-geral'
       ? abaUrl
       : 'visao-geral'
+  const tabAtiva = useTabActive()
   const [activeTab, setActiveTab] = useState<DashboardAba>(abaInicial)
-  const activeTabRef = useRef<DashboardAba>(activeTab)
-  useEffect(() => {
-    activeTabRef.current = activeTab
-  }, [activeTab])
   const [dadosPorAba, setDadosPorAba] = useState<Partial<Record<DashboardAba, DashboardData>>>({})
   const [errosPorAba, setErrosPorAba] = useState<Partial<Record<DashboardAba, string>>>({})
   const prefetchSeqRef = useRef(0)
-  const [preferenciasState, setPreferenciasState] = useState<{
+  const carregadasRef = useRef<Set<string>>(new Set())
+  const carregandoRef = useRef<Set<string>>(new Set())
+  const [preferenciasSalvas, setPreferenciasSalvas] = useState<{
     pessoaId: string | null
-    loaded: boolean
     mapa: Record<string, boolean>
-  }>({ pessoaId: null, loaded: false, mapa: {} })
+  } | null>(null)
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null)
   const [configOpen, setConfigOpen] = useState(false)
 
@@ -328,101 +325,61 @@ export default function DashboardPage() {
   const pessoaParaDados = pessoaPermissaoId ?? pessoaId
 
   useEffect(() => {
-    if (!user) return
-    if (!effectiveSchoolId) return
-    if (!permissoesLoaded) return
-
-    const seq = ++prefetchSeqRef.current
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- limpa o cache local ao trocar escola/usuário antes do prefetch
+    // Contexto mudou (escola/usuário): descarta cache e invalida buscas em voo.
+    prefetchSeqRef.current += 1
+    carregadasRef.current.clear()
+    carregandoRef.current.clear()
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset de cache ao trocar de contexto
     setDadosPorAba({})
     setErrosPorAba({})
-
-    // As abas do Dashboard são carregadas em segundo plano, independentemente
-    // de qual está ativa. Isso mantém o badge de Alertas correto e evita espera
-    // ao alternar entre as abas. Quando a aba ativa é Financeiro, o prefetch
-    // aguarda a primeira ação do Financeiro para não enfileirar atrás dela.
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const iniciarPrefetch = () => {
-      const abas: DashboardAba[] = ['visao-geral', 'academico', 'alertas', 'financeiro']
-      for (const aba of abas) {
-        getDashboardData(effectiveSchoolId, pessoaParaDados, aba)
-          .then((resultado) => {
-            if (seq !== prefetchSeqRef.current) return
-            setDadosPorAba((anterior) => ({ ...anterior, [aba]: resultado }))
-            setErrosPorAba((anterior) => {
-              if (!anterior[aba]) return anterior
-              const proximo = { ...anterior }
-              delete proximo[aba]
-              return proximo
-            })
-          })
-          .catch((err) => {
-            if (seq !== prefetchSeqRef.current) return
-            setErrosPorAba((anterior) => ({
-              ...anterior,
-              [aba]: err instanceof Error ? err.message : 'Erro ao carregar dados do dashboard',
-            }))
-          })
-      }
-    }
-
-    if (activeTabRef.current === 'financeiro') {
-      timer = setTimeout(iniciarPrefetch, 900)
-    } else {
-      iniciarPrefetch()
-    }
-
-    return () => {
-      if (timer) clearTimeout(timer)
-    }
-  }, [user, effectiveSchoolId, pessoaParaDados, permissoesLoaded])
+  }, [effectiveSchoolId, pessoaParaDados])
 
   useEffect(() => {
-    if (!pessoaParaDados) return
+    if (!user || !tabAtiva || !effectiveSchoolId || !permissoesLoaded) return
+    const chave = `${effectiveSchoolId}|${pessoaParaDados ?? ''}|${activeTab}`
+    if (carregadasRef.current.has(chave) || carregandoRef.current.has(chave)) return
 
-    let cancelled = false
-    getDashboardPreferencias(pessoaParaDados)
+    carregandoRef.current.add(chave)
+    const seq = prefetchSeqRef.current
+    getDashboardData(effectiveSchoolId, pessoaParaDados, activeTab)
       .then((resultado) => {
-        if (!cancelled) {
-          setPreferenciasState({
-            pessoaId: pessoaParaDados,
-            loaded: true,
-            mapa: resultado,
-          })
-        }
+        carregandoRef.current.delete(chave)
+        if (seq !== prefetchSeqRef.current) return
+        carregadasRef.current.add(chave)
+        setDadosPorAba((anterior) => ({ ...anterior, [activeTab]: resultado }))
+        setErrosPorAba((anterior) => {
+          if (!anterior[activeTab]) return anterior
+          const proximo = { ...anterior }
+          delete proximo[activeTab]
+          return proximo
+        })
       })
-      .catch(() => {
-        if (!cancelled) {
-          setPreferenciasState({
-            pessoaId: pessoaParaDados,
-            loaded: true,
-            mapa: {},
-          })
-        }
+      .catch((err) => {
+        carregandoRef.current.delete(chave)
+        if (seq !== prefetchSeqRef.current) return
+        setErrosPorAba((anterior) => ({
+          ...anterior,
+          [activeTab]: err instanceof Error ? err.message : 'Erro ao carregar dados do dashboard',
+        }))
       })
-
-    return () => {
-      cancelled = true
-    }
-  }, [pessoaParaDados])
+  }, [user, tabAtiva, effectiveSchoolId, pessoaParaDados, permissoesLoaded, activeTab])
 
   const dataAtiva = dadosPorAba[activeTab] ?? null
   const dataExibido = effectiveSchoolId ? dataAtiva : null
   const erroAtivo = errosPorAba[activeTab] ?? null
   const dataContexto =
-    dadosPorAba['visao-geral'] ||
-    dadosPorAba['academico'] ||
-    dadosPorAba['alertas'] ||
-    dadosPorAba['financeiro'] ||
-    null
+    dadosPorAba[activeTab] || null
   const carregando =
     Boolean(effectiveSchoolId) &&
     (!permissoesLoaded || (dataExibido === null && !erroAtivo))
   const preferencias =
-    preferenciasState.pessoaId === pessoaParaDados ? preferenciasState.mapa : {}
+    preferenciasSalvas?.pessoaId === pessoaParaDados
+      ? preferenciasSalvas.mapa
+      : (dataContexto?.preferencias ?? {})
   const preferenciasProntas =
     !pessoaParaDados ||
-    (preferenciasState.pessoaId === pessoaParaDados && preferenciasState.loaded)
+    preferenciasSalvas?.pessoaId === pessoaParaDados ||
+    Boolean(dataContexto && dataContexto.preferencias)
 
   const permissoesPorRecurso = useMemo(() => {
     const mapa: Record<string, boolean> = {}
@@ -462,9 +419,8 @@ export default function DashboardPage() {
       proximo[visualizacao.id] =
         draft[visualizacao.id] ?? visualizacao.defaultActive
     }
-    setPreferenciasState({
+    setPreferenciasSalvas({
       pessoaId: pessoaParaDados,
-      loaded: true,
       mapa: proximo,
     })
   }

@@ -33,6 +33,7 @@ import {
   baixarMensalidades,
   isentarMensalidades,
   cancelarMensalidades,
+  getFaturamentoCobrancasContexto,
   type CobrancaItem,
 } from '@/lib/actions/faturamento'
 import {
@@ -45,8 +46,6 @@ import {
   reprocessarCobrancaAntecipada,
 } from '@/lib/actions/faturamento-descontos'
 import { dispararProcessamentoFilaAsaas } from '@/lib/asaas-fila-client'
-import { getTurmasAtivas } from '@/lib/actions/matriculas'
-import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
 import { useListagem } from '@/hooks/use-listagem'
 import { useTabActive, useTabSearchParams } from '@/lib/tab-params'
 import { formatarMoeda, formatarCompetencia } from '@/lib/faturamento-calculo'
@@ -159,31 +158,39 @@ export default function CobrancasClient() {
 
   useEffect(() => {
     if (!effectiveSchoolId) { setAnosResolvidos(true); return }
+    if (!pessoaId) return
     let cancelado = false
     setAnosResolvidos(false)
-    getAnosLetivosAtivos(effectiveSchoolId).then(lista => {
-      if (cancelado) return
-      setAnos(lista)
-      const ativo = lista.find((a: any) => a.status === 'ativo')
-      const anoDaUrl =
-        anoParamRef.current && lista.some((a) => a.id === anoParamRef.current)
-          ? anoParamRef.current
-          : null
-      if (anoParamRef.current) anoParamRef.current = null
-      setAnoId(anoDaUrl || ativo?.id || lista[0]?.id || '')
-      setAnosResolvidos(true)
-    }).catch(() => {
-      if (!cancelado) setAnosResolvidos(true)
-    })
+    const anoDaUrl = anoParamRef.current
+    anoParamRef.current = null
+    getFaturamentoCobrancasContexto(effectiveSchoolId, pessoaId, { anoLetivoId: anoDaUrl })
+      .then((ctx) => {
+        if (cancelado) return
+        setAnos(ctx.anos)
+        setAnoId(ctx.anoId)
+        setTurmas(ctx.turmas)
+        setAnosResolvidos(true)
+      })
+      .catch(() => {
+        if (!cancelado) setAnosResolvidos(true)
+      })
     return () => {
       cancelado = true
     }
-  }, [effectiveSchoolId])
+  }, [effectiveSchoolId, pessoaId])
 
-  useEffect(() => {
-    if (!effectiveSchoolId || !anoId) { setTurmas([]); return }
-    getTurmasAtivas(effectiveSchoolId, anoId).then(setTurmas).catch(() => setTurmas([]))
-  }, [effectiveSchoolId, anoId])
+  const handleAnoChange = (novoAno: string) => {
+    setAnoId(novoAno)
+    setTurmaId('__all__')
+    if (!effectiveSchoolId || !pessoaId) return
+    void getFaturamentoCobrancasContexto(effectiveSchoolId, pessoaId, { anoLetivoId: novoAno })
+      .then((ctx) => {
+        setAnos(ctx.anos)
+        setAnoId(ctx.anoId)
+        setTurmas(ctx.turmas)
+      })
+      .catch(() => {})
+  }
 
   const {
     dados: itensCarregados,
@@ -453,7 +460,7 @@ export default function CobrancasClient() {
             </FilterField>
           )}
           <FilterField label="Ano Letivo">
-            <Select value={anoId} onValueChange={setAnoId}>
+            <Select value={anoId} onValueChange={handleAnoChange}>
               <SelectTrigger className="w-[160px]"><SelectValue placeholder="Ano" /></SelectTrigger>
               <SelectContent>
                 {anos.map(a => <SelectItem key={a.id} value={a.id}>{a.descricao || a.ano}</SelectItem>)}

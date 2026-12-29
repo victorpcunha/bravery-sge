@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { useTabActive } from '@/lib/tab-params'
+import { useTabActive, useTabActivePathname } from '@/lib/tab-params'
 import { useAuth } from '@/components/providers/auth-provider'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -35,7 +35,9 @@ export default function PerfisPage() {
   const [currentPage, setCurrentPage] = useState(1)
   const { loaded: permLoaded, pode, pessoaId, isSetup } = usePermissoes(schoolId)
   const tabActive = useTabActive()
+  const activePathname = useTabActivePathname()
   const primeiroAtivo = useRef(true)
+  const saiuParaSubTelaRef = useRef(false)
   const jaCarregouRef = useRef(false)
 
   useEffect(() => {
@@ -67,16 +69,20 @@ export default function PerfisPage() {
     loadPerfis()
   }, [loadPerfis])
 
-  // Keep-alive das abas: ao voltar do cadastro/edição o painel é reativado
-  // sem remontar — refaz a busca para exibir registros criados/alterados.
+  // Keep-alive das abas: ao voltar de cadastro/edição (sub-tela do mesmo módulo)
+  // o painel é reativado sem remontar e refaz a busca. Alternar para outra aba/módulo
+  // não recarrega os dados.
   useEffect(() => {
     if (!tabActive) {
+      if (activePathname) saiuParaSubTelaRef.current = true
       primeiroAtivo.current = false
       return
     }
     if (primeiroAtivo.current) return
+    if (!saiuParaSubTelaRef.current) return
+    saiuParaSubTelaRef.current = false
     loadPerfis()
-  }, [tabActive, loadPerfis])
+  }, [tabActive, activePathname, loadPerfis])
 
   useEffect(() => {
     setCurrentPage(1)

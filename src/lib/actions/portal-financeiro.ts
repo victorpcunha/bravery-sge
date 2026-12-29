@@ -99,9 +99,9 @@ export async function getFinanceiroPortal(
 ): Promise<FinanceiroAlunoPortal> {
   const ctx = await validarVinculoPortal(responsavelId, alunoId, schoolId)
   const effectiveSchoolId = schoolId || ctx.schoolId
-  await exigirModuloVisivel(effectiveSchoolId, 'financeiro')
 
-  const [alunoRes, matriculasRes] = await Promise.all([
+  const [, alunoRes, matriculasRes] = await Promise.all([
+    exigirModuloVisivel(effectiveSchoolId, 'financeiro'),
     supabase.from('people').select('nome_completo').eq('id', alunoId).maybeSingle(),
     supabase
       .from('academico_matriculas')
@@ -122,14 +122,33 @@ export async function getFinanceiroPortal(
     }
   }
 
+  const anoIds = [...new Set(matriculas.map((m) => m.ano_letivo_id).filter(Boolean))]
+  const anosPromise: Promise<{ data: AnoLetivoRow[] }> = anoIds.length
+    ? Promise.resolve(
+      supabase
+        .from('academico_anos_letivos')
+        .select('id, descricao, status')
+        .in('id', anoIds)
+    ).then((r) => ({ data: (r.data || []) as AnoLetivoRow[] }))
+    : Promise.resolve({ data: [] as AnoLetivoRow[] })
+
+  const [planosChunks, anosRes] = await Promise.all([
+    Promise.all(
+      chunks(matriculaIds).map((lote) =>
+        supabase
+          .from('faturamento_planos')
+          .select('id, matricula_id, ano_letivo_id, valor_mensalidade, config_origem_id, situacao, created_at')
+          .in('matricula_id', lote)
+      )
+    ),
+    anosPromise,
+  ])
   const planosTodos: PlanoRow[] = []
-  for (const lote of chunks(matriculaIds)) {
-    const { data } = await supabase
-      .from('faturamento_planos')
-      .select('id, matricula_id, ano_letivo_id, valor_mensalidade, config_origem_id, situacao, created_at')
-      .in('matricula_id', lote)
-    planosTodos.push(...((data || []) as PlanoRow[]))
-  }
+  for (const r of planosChunks) planosTodos.push(...((r.data || []) as PlanoRow[]))
+  const anoMap = new Map<string, AnoLetivoRow>(
+    anosRes.data.map((a) => [String(a.id), a])
+  )
+  const matriculaMap = new Map(matriculas.map((m) => [m.id, m]))
   if (planosTodos.length === 0) {
     return {
       aluno: { id: alunoId, nome: alunoNome, turmaNome: ctx.turmaNome || null },
@@ -139,29 +158,39 @@ export async function getFinanceiroPortal(
   }
 
   const planIds = planosTodos.map((p) => p.id)
-  const mensalidades: MensalidadeRow[] = []
-  for (const lote of chunks(planIds)) {
-    const { data } = await supabase
-      .from('faturamento_mensalidades')
-      .select(
-        'id, plano_id, competencia, valor, valor_original, desconto_valor, desconto_percentual, cobranca_antecipada_id, vencimento, situacao, pago_em, forma_baixa, asaas_payment_id, asaas_ambiente, asaas_status, invoice_url'
+  const [mensalidadesChunks, gruposChunks] = await Promise.all([
+    Promise.all(
+      chunks(planIds).map((lote) =>
+        supabase
+          .from('faturamento_mensalidades')
+          .select(
+            'id, plano_id, competencia, valor, valor_original, desconto_valor, desconto_percentual, cobranca_antecipada_id, vencimento, situacao, pago_em, forma_baixa, asaas_payment_id, asaas_ambiente, asaas_status, invoice_url'
+          )
+          .in('plano_id', lote)
+          .order('vencimento', { ascending: true })
       )
-      .in('plano_id', lote)
-      .order('vencimento', { ascending: true })
-    mensalidades.push(...((data || []) as unknown as MensalidadeRow[]))
+    ),
+    Promise.all(
+      chunks(planIds).map((lote) =>
+        supabase
+          .from('faturamento_cobrancas_antecipadas')
+          .select(
+            'id, plano_id, valor_original, desconto_valor, valor_final, quantidade_mensalidades, competencia_inicial, competencia_final, vencimento, situacao, invoice_url, erro'
+          )
+          .in('plano_id', lote)
+          .order('created_at', { ascending: false })
+      )
+    ),
+  ])
+  const mensalidades: MensalidadeRow[] = []
+  for (const r of mensalidadesChunks) {
+    mensalidades.push(...((r.data || []) as unknown as MensalidadeRow[]))
   }
 
   const gruposTodos: GrupoPortalRow[] = []
   const gruposPorPlano = new Map<string, GrupoPortalRow[]>()
-  for (const lote of chunks(planIds)) {
-    const { data } = await supabase
-      .from('faturamento_cobrancas_antecipadas')
-      .select(
-        'id, plano_id, valor_original, desconto_valor, valor_final, quantidade_mensalidades, competencia_inicial, competencia_final, vencimento, situacao, invoice_url, erro'
-      )
-      .in('plano_id', lote)
-      .order('created_at', { ascending: false })
-    for (const g of (data || []) as GrupoPortalRow[]) {
+  for (const r of gruposChunks) {
+    for (const g of (r.data || []) as GrupoPortalRow[]) {
       if (g.situacao === 'cancelada') continue
       gruposTodos.push(g)
       const lista = gruposPorPlano.get(String(g.plano_id)) || []
@@ -176,33 +205,27 @@ export async function getFinanceiroPortal(
     }
   }
 
-  const anoIds = [...new Set(matriculas.map((m) => m.ano_letivo_id).filter(Boolean))]
-  const { data: anosData } = anoIds.length
-    ? await supabase
-        .from('academico_anos_letivos')
-        .select('id, descricao, status')
-        .in('id', anoIds)
-    : { data: [] }
-  const anoMap = new Map<string, AnoLetivoRow>(
-    ((anosData || []) as AnoLetivoRow[]).map((a) => [String(a.id), a])
-  )
-  const matriculaMap = new Map(matriculas.map((m) => [m.id, m]))
-
   const mensalidadeIds = mensalidades.filter((m) => m.situacao === 'pendente').map((m) => m.id)
+  const [opsChunks, responsavel] = await Promise.all([
+    Promise.all(
+      chunks(mensalidadeIds).map((lote) =>
+        supabase
+          .from('faturamento_asaas_operacoes')
+          .select('mensalidade_id')
+          .in('mensalidade_id', lote)
+          .eq('acao', 'enviar')
+          .in('situacao', ['pendente', 'processando'])
+      )
+    ),
+    obterResponsavelFinanceiroAtivo(alunoId),
+  ])
   const operacoesAbertas = new Set<string>()
-  for (const lote of chunks(mensalidadeIds)) {
-    const { data } = await supabase
-      .from('faturamento_asaas_operacoes')
-      .select('mensalidade_id')
-      .in('mensalidade_id', lote)
-      .eq('acao', 'enviar')
-      .in('situacao', ['pendente', 'processando'])
-    for (const op of (data || []) as Array<{ mensalidade_id?: string | null }>) {
+  for (const r of opsChunks) {
+    for (const op of (r.data || []) as Array<{ mensalidade_id?: string | null }>) {
       if (op.mensalidade_id) operacoesAbertas.add(String(op.mensalidade_id))
     }
   }
 
-  const responsavel = await obterResponsavelFinanceiroAtivo(alunoId)
   const responsavelValido = validarResponsavelParaCobranca(responsavel).ok
   const ambienteAtual = (() => {
     try {

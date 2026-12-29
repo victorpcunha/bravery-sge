@@ -39,9 +39,37 @@ export default function DocumentosTabs({
   const [sub, setSub] = useState<'oficiais' | 'preencher'>(
     podeOficiais ? 'oficiais' : 'preencher'
   )
+  const [secoesVisitadas, setSecoesVisitadas] = useState<Set<'documentos' | 'relatorios'>>(
+    () => new Set([secao])
+  )
+  const [subsVisitadas, setSubsVisitadas] = useState<Set<'oficiais' | 'preencher'>>(
+    () => new Set([sub])
+  )
+
+  const mudarSecao = (v: string) => {
+    const valor = v as 'documentos' | 'relatorios'
+    setSecao(valor)
+    setSecoesVisitadas(prev => {
+      if (prev.has(valor)) return prev
+      const next = new Set(prev)
+      next.add(valor)
+      return next
+    })
+  }
+
+  const mudarSub = (v: string) => {
+    const valor = v as 'oficiais' | 'preencher'
+    setSub(valor)
+    setSubsVisitadas(prev => {
+      if (prev.has(valor)) return prev
+      const next = new Set(prev)
+      next.add(valor)
+      return next
+    })
+  }
 
   return (
-    <Tabs value={secao} onValueChange={v => setSecao(v as 'documentos' | 'relatorios')}>
+    <Tabs value={secao} onValueChange={mudarSecao}>
       <div className="relative -mx-4 sm:mx-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <TabsList className="mx-4 mb-6 flex h-auto min-h-[48px] w-max gap-1 rounded-lg border border-border bg-card p-1 shadow-xs">
           <TabsTrigger
@@ -59,10 +87,10 @@ export default function DocumentosTabs({
         </TabsList>
       </div>
 
-      <TabsContent value="documentos" className="mt-0 focus-visible:outline-none">
+      <TabsContent value="documentos" forceMount className="mt-0 focus-visible:outline-none">
         <Tabs
           value={sub}
-          onValueChange={v => setSub(v as 'oficiais' | 'preencher')}
+          onValueChange={mudarSub}
         >
           <div className="relative -mx-4 sm:mx-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <TabsList className="mx-4 mb-6 flex h-auto min-h-[44px] w-max gap-1 rounded-lg border border-border bg-muted/40 p-1">
@@ -76,8 +104,8 @@ export default function DocumentosTabs({
             </TabsList>
           </div>
 
-          <TabsContent value="oficiais" className="mt-0 focus-visible:outline-none">
-            {podeOficiais ? (
+          <TabsContent value="oficiais" forceMount className="mt-0 focus-visible:outline-none">
+            {podeOficiais && subsVisitadas.has('oficiais') ? (
               schoolId ? (
                 <OficiaisTab schoolId={schoolId} pessoaId={pessoaId} />
               ) : (
@@ -96,8 +124,8 @@ export default function DocumentosTabs({
             )}
           </TabsContent>
 
-          <TabsContent value="preencher" className="mt-0 focus-visible:outline-none">
-            {podePreencher ? (
+          <TabsContent value="preencher" forceMount className="mt-0 focus-visible:outline-none">
+            {podePreencher && subsVisitadas.has('preencher') ? (
               <EmptyState
                 icon={FilePlus2}
                 title="Documentos para Preenchimento Manual"
@@ -114,8 +142,8 @@ export default function DocumentosTabs({
         </Tabs>
       </TabsContent>
 
-      <TabsContent value="relatorios" className="mt-0 focus-visible:outline-none">
-        {podeRelatorios ? (
+      <TabsContent value="relatorios" forceMount className="mt-0 focus-visible:outline-none">
+        {podeRelatorios && secoesVisitadas.has('relatorios') ? (
           schoolId ? (
             <RelatoriosTab
               schoolId={schoolId}

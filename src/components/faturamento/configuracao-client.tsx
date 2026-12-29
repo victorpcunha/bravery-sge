@@ -25,10 +25,9 @@ import {
   getConfiguracoes,
   salvarConfiguracao,
   excluirConfiguracao,
-  getEtapasEnsino,
+  getFaturamentoConfiguracaoContexto,
   type ConfiguracaoRow,
 } from '@/lib/actions/faturamento'
-import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
 import { dispararProcessamentoFilaAsaas } from '@/lib/asaas-fila-client'
 import { useListagem } from '@/hooks/use-listagem'
 import { useTabActive } from '@/lib/tab-params'
@@ -84,18 +83,37 @@ export default function ConfiguracaoClient() {
   useEffect(() => { if (!authLoading && !user) router.push('/login') }, [user, authLoading, router])
 
   useEffect(() => {
-    if (!effectiveSchoolId) return
-    getAnosLetivosAtivos(effectiveSchoolId).then(lista => {
-      setAnos(lista)
-      const ativo = lista.find((a: any) => a.status === 'ativo')
-      setAnoId(ativo?.id || lista[0]?.id || '')
-    }).catch(() => setAnos([]))
-  }, [effectiveSchoolId])
+    if (!effectiveSchoolId || !pessoaId) return
+    let cancelado = false
+    getFaturamentoConfiguracaoContexto(effectiveSchoolId, pessoaId)
+      .then((ctx) => {
+        if (cancelado) return
+        setAnos(ctx.anos)
+        setAnoId(ctx.anoId)
+        setEtapas(ctx.etapas)
+      })
+      .catch(() => {
+        if (!cancelado) {
+          setAnos([])
+          setEtapas([])
+        }
+      })
+    return () => {
+      cancelado = true
+    }
+  }, [effectiveSchoolId, pessoaId])
 
-  useEffect(() => {
-    if (!effectiveSchoolId || !anoId) { setEtapas([]); return }
-    getEtapasEnsino(effectiveSchoolId, anoId).then(setEtapas).catch(() => setEtapas([]))
-  }, [effectiveSchoolId, anoId])
+  const handleAnoChange = (novoAno: string) => {
+    setAnoId(novoAno)
+    if (!effectiveSchoolId || !pessoaId) return
+    void getFaturamentoConfiguracaoContexto(effectiveSchoolId, pessoaId, { anoLetivoId: novoAno })
+      .then((ctx) => {
+        setAnos(ctx.anos)
+        setAnoId(ctx.anoId)
+        setEtapas(ctx.etapas)
+      })
+      .catch(() => setEtapas([]))
+  }
 
   const {
     dados: configs,
@@ -250,7 +268,7 @@ export default function ConfiguracaoClient() {
           )}
           <div className="space-y-1.5">
             <Label className="text-[14px] font-medium">Ano Letivo</Label>
-            <Select value={anoId} onValueChange={setAnoId}>
+            <Select value={anoId} onValueChange={handleAnoChange}>
               <SelectTrigger><SelectValue placeholder="Selecione o ano" /></SelectTrigger>
               <SelectContent>
                 {anos.map(a => <SelectItem key={a.id} value={a.id}>{a.descricao || a.ano}</SelectItem>)}

@@ -2,13 +2,10 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { useTabActive } from '@/lib/tab-params'
+import { useTabActive, useTabActivePathname } from '@/lib/tab-params'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
-import { listarComunicados, excluirComunicado, type ComunicadoLista } from '@/lib/actions/comunicados'
-import { getAnosLetivos } from '@/lib/actions/calendarios'
-import { getEtapasEnsino } from '@/lib/actions/etapas-ensino'
-import { getTurmas } from '@/lib/actions/turmas'
+import { getComunicadosPagina, excluirComunicado, type ComunicadoLista } from '@/lib/actions/comunicados'
 import { Button } from '@/components/ui/button'
 import { PageContainer } from '@/components/layout/page-container'
 import { PageHeader } from '@/components/layout/page-header'
@@ -29,7 +26,6 @@ export default function ComunicadosPage() {
   const router = useRouter()
   const { schoolId, isSuperAdmin, allSchools } = useAuth()
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null)
-  const [pessoaId, setPessoaId] = useState<string | null>(null)
 
   const [anos, setAnos] = useState<Array<{ id: string; descricao: string }>>([])
   const [anoLetivoId, setAnoLetivoId] = useState('')
@@ -42,19 +38,19 @@ export default function ComunicadosPage() {
 
   const [comunicados, setComunicados] = useState<ComunicadoLista[]>([])
   const [loading, setLoading] = useState(true)
-  const [anosResolvidos, setAnosResolvidos] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const tabActive = useTabActive()
+  const activePathname = useTabActivePathname()
   const primeiroAtivo = useRef(true)
+  const saiuParaSubTelaRef = useRef(false)
+  const chaveRef = useRef('')
+  const seqRef = useRef(0)
   const jaCarregouRef = useRef(false)
 
   const { loaded: permLoaded, pessoaId: pid, pode } = usePermissoes(schoolId || '')
-
-  useEffect(() => {
-    if (pid !== undefined) setPessoaId(pid)
-  }, [pid])
+  const pessoaId = pid ?? null
 
   const effectiveSchoolId = isSuperAdmin ? selectedSchoolId : schoolId
   const podeVisualizar = pode.visualizar(RECURSO)
@@ -72,97 +68,133 @@ export default function ComunicadosPage() {
     setEtapas([])
     setTurmas([])
     setComunicados([])
+    chaveRef.current = ''
   }, [effectiveSchoolId])
 
   useEffect(() => {
     setCurrentPage(1)
   }, [anoLetivoId, etapaId, turmaId, dataEnvio, dataFinal])
 
-  useEffect(() => {
-    if (!effectiveSchoolId) { setAnosResolvidos(true); return }
-    let cancelado = false
-    setAnosResolvidos(false)
-    getAnosLetivos(effectiveSchoolId)
-      .then(list => {
-        if (cancelado) return
-        setAnos(list.map(a => ({ id: a.id, descricao: a.descricao })))
-        const ativo = list.find(a => a.status === 'ativo')
-        setAnoLetivoId(ativo?.id || '')
-        setAnosResolvidos(true)
-      })
-      .catch(() => {
-        if (!cancelado) setAnosResolvidos(true)
-      })
-    return () => {
-      cancelado = true
-    }
-  }, [effectiveSchoolId])
-
-  useEffect(() => {
-    if (!effectiveSchoolId || !anoLetivoId) {
-      setEtapas([])
+  const carregarPagina = useCallback(async (opcoes?: {
+    anoLetivoId?: string | null
+    etapaId?: string | null
+    turmaId?: string | null
+    dataEnvio?: string
+    dataFinal?: string
+  }) => {
+    if (!permLoaded) return
+    if (!podeVisualizar) {
+      setLoading(false)
       return
     }
-    getEtapasEnsino(effectiveSchoolId, anoLetivoId)
-      .then(list => setEtapas(list.map(e => ({ id: e.id, nome: e.etapa_nome }))))
-      .catch(() => {})
-  }, [effectiveSchoolId, anoLetivoId])
-
-  useEffect(() => {
-    if (!effectiveSchoolId || !anoLetivoId) {
-      setTurmas([])
-      return
-    }
-    getTurmas(
-      effectiveSchoolId,
-      undefined,
-      etapaId === '__all__' ? undefined : etapaId,
-      anoLetivoId
-    )
-      .then(list => setTurmas(list.map((t: { id: string; nome: string }) => ({ id: t.id, nome: t.nome }))))
-      .catch(() => {})
-  }, [effectiveSchoolId, anoLetivoId, etapaId])
-
-  const carregar = useCallback(() => {
-    if (!permLoaded || !podeVisualizar) {
-      if (permLoaded) setLoading(false)
-      return
-    }
-    if (!effectiveSchoolId || !anoLetivoId || !anosResolvidos) {
+    if (!effectiveSchoolId) {
       setComunicados([])
       setLoading(false)
       return
     }
+    const alvoAno = opcoes?.anoLetivoId ?? (anoLetivoId || null)
+    const alvoEtapa = opcoes?.etapaId ?? (etapaId === '__all__' ? null : etapaId)
+    const alvoTurma = opcoes?.turmaId ?? (turmaId === '__all__' ? null : turmaId)
+    const alvoDataEnvio = opcoes?.dataEnvio ?? dataEnvio
+    const alvoDataFinal = opcoes?.dataFinal ?? dataFinal
+    const chave = `${effectiveSchoolId}|${pessoaId ?? ''}|${alvoAno ?? ''}|${alvoEtapa ?? ''}|${alvoTurma ?? ''}|${alvoDataEnvio}|${alvoDataFinal}`
+    if (chaveRef.current === chave) return
+    chaveRef.current = chave
+    const seq = ++seqRef.current
     if (!jaCarregouRef.current) setLoading(true)
-    listarComunicados(effectiveSchoolId, {
-      anoLetivoId,
-      dataEnvio: dataEnvio || undefined,
-      dataFinal: dataFinal || undefined,
-      etapaId: etapaId === '__all__' ? undefined : etapaId,
-      turmaId: turmaId === '__all__' ? undefined : turmaId,
-    }, pessoaId)
-      .then(setComunicados)
-      .catch(() => toast.error('Erro ao carregar comunicados'))
-      .finally(() => {
-        jaCarregouRef.current = true
-        setLoading(false)
+    try {
+      const resultado = await getComunicadosPagina(effectiveSchoolId, pessoaId, {
+        anoLetivoId: alvoAno,
+        etapaId: alvoEtapa,
+        turmaId: alvoTurma,
+        dataEnvio: alvoDataEnvio,
+        dataFinal: alvoDataFinal,
       })
-  }, [effectiveSchoolId, pessoaId, anoLetivoId, etapaId, turmaId, dataEnvio, dataFinal, permLoaded, podeVisualizar, anosResolvidos])
+      if (seq !== seqRef.current) return
+      chaveRef.current = `${effectiveSchoolId}|${pessoaId ?? ''}|${resultado.anoId}|${alvoEtapa ?? ''}|${alvoTurma ?? ''}|${alvoDataEnvio}|${alvoDataFinal}`
+      setAnos(resultado.anos.map(a => ({ id: a.id, descricao: a.descricao })))
+      setAnoLetivoId(resultado.anoId)
+      setEtapas(resultado.etapas)
+      setTurmas(resultado.turmas)
+      setComunicados(resultado.comunicados)
+      jaCarregouRef.current = true
+    } catch {
+      if (seq !== seqRef.current) return
+      chaveRef.current = ''
+      toast.error('Erro ao carregar comunicados')
+    } finally {
+      if (seq === seqRef.current) setLoading(false)
+    }
+  }, [effectiveSchoolId, pessoaId, permLoaded, podeVisualizar, anoLetivoId, etapaId, turmaId, dataEnvio, dataFinal])
 
   useEffect(() => {
-    carregar()
-  }, [carregar])
+    if (!effectiveSchoolId && isSuperAdmin) {
+      setAnos([])
+      setEtapas([])
+      setTurmas([])
+      setComunicados([])
+      setLoading(false)
+      return
+    }
+    if (effectiveSchoolId) {
+      void carregarPagina({
+        anoLetivoId: null,
+        etapaId: null,
+        turmaId: null,
+        dataEnvio: '',
+        dataFinal: '',
+      })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- carga inicial/reabertura por escola; filtros usam handlers próprios
+  }, [effectiveSchoolId, pessoaId, permLoaded, podeVisualizar])
 
-  // Keep-alive das abas: ao voltar do cadastro/edição o painel é reativado
-  // sem remontar — refaz a busca para exibir registros criados/alterados.
+  const handleAnoChange = (id: string) => {
+    setAnoLetivoId(id)
+    setEtapaId('__all__')
+    setTurmaId('__all__')
+    void carregarPagina({ anoLetivoId: id, etapaId: null, turmaId: null, dataEnvio, dataFinal })
+  }
+  const handleEtapaChange = (v: string) => {
+    setEtapaId(v)
+    setTurmaId('__all__')
+    void carregarPagina({ anoLetivoId, etapaId: v === '__all__' ? null : v, turmaId: null, dataEnvio, dataFinal })
+  }
+  const handleTurmaChange = (v: string) => {
+    setTurmaId(v)
+    void carregarPagina({ anoLetivoId, etapaId: etapaId === '__all__' ? null : etapaId, turmaId: v === '__all__' ? null : v, dataEnvio, dataFinal })
+  }
+  const handleDataEnvio = (v: string) => {
+    setDataEnvio(v)
+    void carregarPagina({ anoLetivoId, etapaId: etapaId === '__all__' ? null : etapaId, turmaId: turmaId === '__all__' ? null : turmaId, dataEnvio: v, dataFinal })
+  }
+  const handleDataFinal = (v: string) => {
+    setDataFinal(v)
+    void carregarPagina({ anoLetivoId, etapaId: etapaId === '__all__' ? null : etapaId, turmaId: turmaId === '__all__' ? null : turmaId, dataEnvio, dataFinal: v })
+  }
+  const recarregar = useCallback(() => {
+    chaveRef.current = ''
+    return carregarPagina({
+      anoLetivoId,
+      etapaId: etapaId === '__all__' ? null : etapaId,
+      turmaId: turmaId === '__all__' ? null : turmaId,
+      dataEnvio,
+      dataFinal,
+    })
+  }, [carregarPagina, anoLetivoId, etapaId, turmaId, dataEnvio, dataFinal])
+
+  // Keep-alive das abas: ao voltar de cadastro/edição (sub-tela do mesmo módulo)
+  // revalida a lista; alternar para outra aba/módulo não recarrega.
   useEffect(() => {
     if (!tabActive) {
+      if (activePathname) saiuParaSubTelaRef.current = true
       primeiroAtivo.current = false
       return
     }
     if (primeiroAtivo.current) return
-    carregar()
-  }, [tabActive, carregar])
+    if (!saiuParaSubTelaRef.current) return
+    saiuParaSubTelaRef.current = false
+    void recarregar()
+  }, [tabActive, activePathname, recarregar])
 
   const goNovo = () => {
     const params = new URLSearchParams()
@@ -202,6 +234,7 @@ export default function ComunicadosPage() {
     setTurmaId('__all__')
     setDataEnvio('')
     setDataFinal('')
+    void carregarPagina({ anoLetivoId, etapaId: null, turmaId: null, dataEnvio: '', dataFinal: '' })
   }
 
   const temFiltros = etapaId !== '__all__' || turmaId !== '__all__' || dataEnvio !== '' || dataFinal !== ''
@@ -240,17 +273,17 @@ export default function ComunicadosPage() {
           escolaId={selectedSchoolId}
           onEscolaChange={setSelectedSchoolId}
           anos={anos}          anoLetivoId={anoLetivoId}
-          onAnoChange={setAnoLetivoId}
+          onAnoChange={handleAnoChange}
           dataEnvio={dataEnvio}
           dataFinal={dataFinal}
-          onDataEnvio={setDataEnvio}
-          onDataFinal={setDataFinal}
+          onDataEnvio={handleDataEnvio}
+          onDataFinal={handleDataFinal}
           etapas={etapas}
           etapaId={etapaId}
-          onEtapaChange={v => { setEtapaId(v); setTurmaId('__all__') }}
+          onEtapaChange={handleEtapaChange}
           turmas={turmas}
           turmaId={turmaId}
-          onTurmaChange={setTurmaId}
+          onTurmaChange={handleTurmaChange}
           temFiltros={temFiltros}
           onLimpar={limparFiltros}
           desabilitado={!effectiveSchoolId}

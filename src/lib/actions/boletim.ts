@@ -4,7 +4,7 @@ import { getSupabaseAdmin } from '@/lib/auth'
 import { validarPermissaoDocumentos, montarEscola, type IdentidadeEscola } from './documentos'
 import { buscarMatriculaReferencia } from './matricula-referencia'
 import { montarMotivoBloqueio } from '@/lib/metodo-bloqueio'
-import { calcularDesempenhoAluno } from './avaliacoes-numericas'
+import { calcularMediasPeriodoTurma } from './avaliacoes-numericas'
 import { carregarHorariosAtivosPorQuadro } from './quadro-aulas-consulta'
 import {
   acumularRegistrosFrequencia,
@@ -68,6 +68,7 @@ export type MetodoBoletim = {
   qtd: number
   criterio: 'por_dia' | 'por_aula'
   temNumerico: boolean
+  frequenciaMinima: number
 }
 
 export async function resolverMetodoBoletim(turmaId: string): Promise<MetodoBoletim> {
@@ -93,11 +94,12 @@ export async function resolverMetodoBoletim(turmaId: string): Promise<MetodoBole
   let tiposAvaliacao: Record<string, unknown> | null = null
   let qtd = 4
   let criterio: 'por_dia' | 'por_aula' = 'por_dia'
+  let frequenciaMinima = 75
 
   if (metodoId) {
     const { data: metodo } = await supabase
       .from('academico_metodos_avaliacao')
-      .select('nome, criterio_frequencia, quantidade_periodos_numerico, tipos_avaliacao')
+      .select('nome, criterio_frequencia, quantidade_periodos_numerico, tipos_avaliacao, frecuencia_minima')
       .eq('id', metodoId)
       .maybeSingle()
 
@@ -106,13 +108,16 @@ export async function resolverMetodoBoletim(turmaId: string): Promise<MetodoBole
       qtd = Number(metodo.quantidade_periodos_numerico) || 4
       criterio = metodo.criterio_frequencia === 'por_aula' ? 'por_aula' : 'por_dia'
       tiposAvaliacao = metodo.tipos_avaliacao as Record<string, unknown> | null
+      frequenciaMinima = Number(
+        (metodo as { frecuencia_minima?: number | string | null }).frecuencia_minima ?? 75
+      )
     }
   }
 
   const flagNumerico = tiposAvaliacao?.numerico
   const temNumerico = flagNumerico === true || flagNumerico === 'true'
 
-  return { metodoId, nome, tiposAvaliacao, qtd, criterio, temNumerico }
+  return { metodoId, nome, tiposAvaliacao, qtd, criterio, temNumerico, frequenciaMinima }
 }
 
 export async function listarPeriodosAvaliativos(
@@ -120,36 +125,37 @@ export async function listarPeriodosAvaliativos(
   turmaId: string,
   limite: number
 ): Promise<PeriodoBoletim[]> {
-  const { data: turma } = await supabase
-    .from('turmas')
-    .select('etapa_ensino_id')
-    .eq('id', turmaId)
-    .maybeSingle()
+  // 2 ondas: (turma + calendários) → (etapa + eventos), em vez de 4 sequenciais.
+  const [{ data: turma }, { data: calendarios }] = await Promise.all([
+    supabase
+      .from('turmas')
+      .select('etapa_ensino_id')
+      .eq('id', turmaId)
+      .maybeSingle(),
+    supabase
+      .from('academico_calendarios')
+      .select('id')
+      .eq('ano_letivo_id', anoLetivoId),
+  ])
   const etapaId = turma?.etapa_ensino_id || null
-
-  let etapaCodigo: string | null = null
-  if (etapaId) {
-    const { data: etapa } = await supabase
-      .from('academico_etapas_ensino')
-      .select('etapa_codigo')
-      .eq('id', etapaId)
-      .maybeSingle()
-    etapaCodigo = etapa ? String(etapa.etapa_codigo) : null
-  }
-
-  const { data: calendarios } = await supabase
-    .from('academico_calendarios')
-    .select('id')
-    .eq('ano_letivo_id', anoLetivoId)
-
   const calendarioIds = (calendarios || []).map(c => c.id)
   if (!calendarioIds.length) return []
 
-  const { data: eventos } = await supabase
-    .from('academico_calendario_eventos')
-    .select('descricao, data_inicio, data_termino, etapas')
-    .in('calendario_id', calendarioIds)
-    .eq('tipo', 'periodo_avaliativo')
+  const [{ data: etapa }, { data: eventos }] = await Promise.all([
+    etapaId
+      ? supabase
+          .from('academico_etapas_ensino')
+          .select('etapa_codigo')
+          .eq('id', etapaId)
+          .maybeSingle()
+      : Promise.resolve({ data: null as { etapa_codigo: unknown } | null }),
+    supabase
+      .from('academico_calendario_eventos')
+      .select('descricao, data_inicio, data_termino, etapas')
+      .in('calendario_id', calendarioIds)
+      .eq('tipo', 'periodo_avaliativo'),
+  ])
+  const etapaCodigo = etapa ? String(etapa.etapa_codigo) : null
 
   const aplicaveis = (eventos || [])
     .filter(ev => {
@@ -346,13 +352,14 @@ export async function getDadosBoletim(
 
   const ordem = periodoOrdem ?? 1
 
-  const { data: pessoa } = await supabase
-    .from('people')
-    .select('nome_completo, cpf')
-    .eq('id', alunoId)
-    .maybeSingle()
-
-  const referencia = await buscarMatriculaReferencia({ alunoId, anoLetivoId, schoolId })
+  const [{ data: pessoa }, referencia] = await Promise.all([
+    supabase
+      .from('people')
+      .select('nome_completo, cpf')
+      .eq('id', alunoId)
+      .maybeSingle(),
+    buscarMatriculaReferencia({ alunoId, anoLetivoId, schoolId }),
+  ])
 
   const { data: rawMatricula } = referencia
     ? await supabase
@@ -373,19 +380,18 @@ export async function getDadosBoletim(
     throw new Error('Aluno ou matrícula não encontrados para o ano letivo selecionado.')
   }
 
-  const metodo = await resolverMetodoBoletim(turma.id)
+  const [metodo, { data: relacoes }] = await Promise.all([
+    resolverMetodoBoletim(turma.id),
+    supabase
+      .from('turmas_disciplinas')
+      .select(
+        'matriz_disciplina_id, academico_matriz_disciplinas(disciplina_id, nao_reprova_nota, nao_reprova_frequencia, academico_disciplinas(nome))'
+      )
+      .eq('turma_id', turma.id),
+  ])
   if (!metodo.temNumerico) {
     throw new Error(montarMotivoBloqueio(metodo))
   }
-
-  const periodo = await buscarPeriodoBoletim(anoLetivoId, turma.id, metodo.qtd, ordem)
-
-  const { data: relacoes } = await supabase
-    .from('turmas_disciplinas')
-    .select(
-      'matriz_disciplina_id, academico_matriz_disciplinas(disciplina_id, nao_reprova_nota, nao_reprova_frequencia, academico_disciplinas(nome))'
-    )
-    .eq('turma_id', turma.id)
 
   const mapaNomes = new Map<string, string>()
   const semNota = new Set<string>()
@@ -409,15 +415,18 @@ export async function getDadosBoletim(
     .map(([id, nome]) => ({ id, nome }))
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
 
-  const desempenhos = await Promise.all(
-    disciplinas.map(d => calcularDesempenhoAluno(turma.id, alunoId, d.id, metodo.qtd))
-  )
+  const [periodo, mediasPorDisciplina, escola] = await Promise.all([
+    buscarPeriodoBoletim(anoLetivoId, turma.id, metodo.qtd, ordem),
+    calcularMediasPeriodoTurma(
+      turma.id, alunoId, disciplinas.map(d => d.id), metodo.qtd, metodo.metodoId
+    ),
+    montarEscola(schoolId),
+  ])
   const notaPorDisciplina = new Map<string, number | null>()
-  for (let i = 0; i < disciplinas.length; i++) {
-    const medias = desempenhos[i]?.medias_periodo || []
-    const nota =
-      ordem >= 1 && ordem <= medias.length ? medias[ordem - 1] ?? null : null
-    notaPorDisciplina.set(disciplinas[i].id, nota)
+  for (const d of disciplinas) {
+    const medias = mediasPorDisciplina.get(d.id) || []
+    const nota = ordem >= 1 && ordem <= medias.length ? medias[ordem - 1] ?? null : null
+    notaPorDisciplina.set(d.id, nota)
   }
 
   const freq = await calcularFrequenciaBoletim(
@@ -466,8 +475,6 @@ export async function getDadosBoletim(
         .map(t => (typeof t === 'string' ? t : (t as { turno?: string } | null)?.turno || ''))
         .filter(Boolean)
     : []
-
-  const escola = await montarEscola(schoolId)
 
   return {
     aluno: {

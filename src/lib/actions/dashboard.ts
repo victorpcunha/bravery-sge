@@ -30,6 +30,7 @@ export type DashboardData = {
   docentes: number
   turmas: number
   anoLetivo: { id: string; descricao: string } | null
+  preferencias: Record<string, boolean>
 
   alunosPorEtapa: { etapa: string; quantidade: number }[]
   alunosPorTipoTurma: { tipo: string; quantidade: number }[]
@@ -93,6 +94,7 @@ function dadosVazios(): DashboardData {
     docentes: 0,
     turmas: 0,
     anoLetivo: null,
+    preferencias: {},
     alunosPorEtapa: [],
     alunosPorTipoTurma: [],
     alunosPorDeficiencia: [],
@@ -627,6 +629,22 @@ async function getRiscoEvasao(
 
 export type DashboardAba = 'visao-geral' | 'academico' | 'alertas' | 'financeiro'
 
+async function buscarPreferenciasDashboard(
+  pessoaId: string | null
+): Promise<Record<string, boolean>> {
+  if (!pessoaId) return {}
+  const { data, error } = await supabase
+    .from('dashboard_preferencias')
+    .select('visualizacao_id, ativo')
+    .eq('pessoa_id', pessoaId)
+  if (error) return {}
+  const preferencias: Record<string, boolean> = {}
+  for (const row of (data || []) as Array<{ visualizacao_id: string; ativo: boolean }>) {
+    preferencias[row.visualizacao_id] = row.ativo
+  }
+  return preferencias
+}
+
 export async function getDashboardData(
   schoolId: string | null,
   pessoaId: string | null,
@@ -635,19 +653,26 @@ export async function getDashboardData(
   await exigirSessaoInterna({ tocarPresenca: false })
   if (!schoolId) return dadosVazios()
 
-  const { data: anos } = await supabase
-    .from('academico_anos_letivos')
-    .select('id, descricao')
-    .eq('school_id', schoolId)
-    .eq('status', 'ativo')
-    .limit(1)
+  const [{ data: anos }, preferencias] = await Promise.all([
+    supabase
+      .from('academico_anos_letivos')
+      .select('id, descricao')
+      .eq('school_id', schoolId)
+      .eq('status', 'ativo')
+      .limit(1),
+    buscarPreferenciasDashboard(pessoaId),
+  ])
 
   const ano = (anos?.[0] as { id: string; descricao: string | null } | undefined) || null
-  if (!ano) return dadosVazios()
+  if (!ano) return { ...dadosVazios(), preferencias }
 
   // Aba Financeiro tem ação própria; aqui só devolvemos o ano letivo para o cabeçalho.
   if (aba === 'financeiro') {
-    return { ...dadosVazios(), anoLetivo: { id: ano.id, descricao: String(ano.descricao || '') } }
+    return {
+      ...dadosVazios(),
+      anoLetivo: { id: ano.id, descricao: String(ano.descricao || '') },
+      preferencias,
+    }
   }
 
   const contexto = await resolverPermissoesDashboard(pessoaId)
@@ -695,6 +720,7 @@ export async function getDashboardData(
   return {
     ...kpis,
     anoLetivo: { id: ano.id, descricao: String(ano.descricao || '') },
+    preferencias,
     alunosPorEtapa,
     alunosPorTipoTurma,
     alunosPorDeficiencia,
@@ -713,19 +739,7 @@ export async function getDashboardPreferencias(
 ): Promise<Record<string, boolean>> {
   await exigirSessaoInterna({ tocarPresenca: false })
   if (!pessoaId) return {}
-
-  const { data, error } = await supabase
-    .from('dashboard_preferencias')
-    .select('visualizacao_id, ativo')
-    .eq('pessoa_id', pessoaId)
-
-  if (error) throw error
-
-  const preferencias: Record<string, boolean> = {}
-  for (const row of (data || []) as Array<{ visualizacao_id: string; ativo: boolean }>) {
-    preferencias[row.visualizacao_id] = row.ativo
-  }
-  return preferencias
+  return buscarPreferenciasDashboard(pessoaId)
 }
 
 export async function salvarDashboardPreferencias(

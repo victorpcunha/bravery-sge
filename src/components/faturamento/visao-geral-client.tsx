@@ -15,11 +15,9 @@ import { PageSection } from '@/components/layout/page-section'
 import { EmptyState } from '@/components/ui/empty-state'
 import { StatCard } from '@/components/ui/stat-card'
 import { LayoutDashboard, Loader2, ShieldAlert, ArrowRight, Wallet } from 'lucide-react'
-import { getVisaoGeral } from '@/lib/actions/faturamento'
+import { getVisaoGeral, getVisaoGeralPagina } from '@/lib/actions/faturamento'
 import { dispararProcessamentoFilaAsaas } from '@/lib/asaas-fila-client'
-import { getTurmasAtivas } from '@/lib/actions/matriculas'
-import { getAnosLetivosAtivos } from '@/lib/actions/quadro-aulas'
-import { useTabActive, useTabSearchParams } from '@/lib/tab-params'
+import { useTabActive, useTabActivePathname, useTabSearchParams } from '@/lib/tab-params'
 import { formatarMoeda } from '@/lib/faturamento-calculo'
 import { GeracaoWizard } from '@/components/faturamento/geracao-wizard'
 import { AlunosSemResponsavelDialog } from '@/components/faturamento/alunos-sem-responsavel-dialog'
@@ -40,6 +38,7 @@ export default function VisaoGeralClient() {
   const { pode } = usePermissoes(schoolId)
   const router = useRouter()
   const tabActive = useTabActive()
+  const activePathname = useTabActivePathname()
   const searchParams = useTabSearchParams()
   const pendenciaParam = searchParams.get('pendencia')
   const escolaParam = searchParams.get('escola')
@@ -59,6 +58,7 @@ export default function VisaoGeralClient() {
   const [syncDialogOpen, setSyncDialogOpen] = useState(false)
   const seqRef = useRef(0)
   const primeiroAtivo = useRef(true)
+  const saiuParaSubTelaRef = useRef(false)
 
   const effectiveSchoolId = selectedSchoolId || schoolId
   const podeGerar = pode.criar('faturamento.cobrancas')
@@ -72,25 +72,52 @@ export default function VisaoGeralClient() {
     if (allSchools.some((s) => s.id === escolaParam)) setSelectedSchoolId(escolaParam)
   }, [isSuperAdmin, escolaParam, allSchools])
 
+  const carregarPagina = useCallback(async (opcoes?: { anoLetivoId?: string | null; turmaId?: string | null }) => {
+    if (!effectiveSchoolId) return
+    if (!pessoaId) return
+    const seq = ++seqRef.current
+    setRefreshing(true)
+    try {
+      const resultado = await getVisaoGeralPagina(effectiveSchoolId, pessoaId, {
+        anoLetivoId: opcoes?.anoLetivoId ?? null,
+        turmaId: opcoes?.turmaId ?? null,
+      })
+      if (seq !== seqRef.current) return
+      setAnos(resultado.anos)
+      setAnoId(resultado.anoId)
+      setTurmas(resultado.turmas)
+      setTurmaId(resultado.turmaId)
+      setDados(resultado.visao)
+      setHasLoadedOnce(true)
+    } catch (err) {
+      if (seq !== seqRef.current) return
+      toast.error(err instanceof Error ? err.message : 'Erro ao carregar visão geral')
+    } finally {
+      if (seq === seqRef.current) setRefreshing(false)
+    }
+  }, [effectiveSchoolId, pessoaId])
+
+  // Carga agregada inicial (anos + turmas + visão geral em uma única Server Action).
   useEffect(() => {
     if (!effectiveSchoolId) return
-    getAnosLetivosAtivos(effectiveSchoolId).then(lista => {
-      setAnos(lista)
-      const daUrl = anoParam && lista.some((a: any) => a.id === anoParam) ? anoParam : null
-      const ativo = lista.find((a: any) => a.status === 'ativo')
-      setAnoId(daUrl || ativo?.id || lista[0]?.id || '')
-    }).catch(() => setAnos([]))
-  }, [effectiveSchoolId, anoParam])
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial agregada da página
+    void carregarPagina({ anoLetivoId: anoParam, turmaId: turmaParam })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- URL params definem a carga inicial; selects usam handlers próprios
+  }, [effectiveSchoolId, pessoaId])
 
-  useEffect(() => {
-    if (!effectiveSchoolId || !anoId) { setTurmas([]); return }
-    getTurmasAtivas(effectiveSchoolId, anoId).then((lista) => {
-      setTurmas(lista)
-      if (turmaParam && lista.some((t: any) => t.id === turmaParam)) {
-        setTurmaId(turmaParam)
-      }
-    }).catch(() => setTurmas([]))
-  }, [effectiveSchoolId, anoId, turmaParam])
+  const handleAnoChange = (novoAno: string) => {
+    setAnoId(novoAno)
+    setTurmaId('__all__')
+    void carregarPagina({ anoLetivoId: novoAno, turmaId: null })
+  }
+
+  const handleTurmaChange = (novaTurma: string) => {
+    setTurmaId(novaTurma)
+    void carregarPagina({
+      anoLetivoId: anoId,
+      turmaId: novaTurma === '__all__' ? null : novaTurma,
+    })
+  }
 
   useEffect(() => {
     if (pendenciaParam === 'sem-responsavel') {
@@ -126,16 +153,17 @@ export default function VisaoGeralClient() {
     }
   }, [effectiveSchoolId, anoId, turmaId])
 
-  useEffect(() => { void load() }, [load])
-
   useEffect(() => {
     if (!tabActive) {
+      if (activePathname) saiuParaSubTelaRef.current = true
       primeiroAtivo.current = false
       return
     }
     if (primeiroAtivo.current) return
+    if (!saiuParaSubTelaRef.current) return
+    saiuParaSubTelaRef.current = false
     void load()
-  }, [tabActive, load])
+  }, [tabActive, activePathname, load])
 
   useEffect(() => {
     if (!tabActive || !effectiveSchoolId || !podeDispararFila) return
@@ -197,7 +225,7 @@ export default function VisaoGeralClient() {
           )}
           <div className="space-y-1.5">
             <Label className="text-[14px] font-medium">Ano Letivo</Label>
-            <Select value={anoId} onValueChange={setAnoId}>
+            <Select value={anoId} onValueChange={handleAnoChange}>
               <SelectTrigger><SelectValue placeholder="Selecione o ano" /></SelectTrigger>
               <SelectContent>
                 {anos.map(a => <SelectItem key={a.id} value={a.id}>{a.descricao || a.ano}</SelectItem>)}
@@ -206,7 +234,7 @@ export default function VisaoGeralClient() {
           </div>
           <div className="space-y-1.5">
             <Label className="text-[14px] font-medium">Turma</Label>
-            <Select value={turmaId} onValueChange={setTurmaId}>
+            <Select value={turmaId} onValueChange={handleTurmaChange}>
               <SelectTrigger><SelectValue placeholder="Todas" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="__all__">Todas</SelectItem>

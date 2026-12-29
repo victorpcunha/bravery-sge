@@ -3,9 +3,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
-import { getAnosLetivos } from '@/lib/actions/calendarios'
 import {
-  getPanoramaRendimento,
+  getRendimentoPagina,
   type PanoramaRendimento, type ResumoSituacao,
 } from '@/lib/actions/rendimento'
 import { RENDIMENTO_RESOURCE } from '@/lib/actions/rendimento-calculo'
@@ -52,37 +51,23 @@ export default function RendimentoPageClient({ schoolId }: Props) {
     }
   }, [isSuperAdmin, allSchools, escolaId])
 
-  const carregarAnos = useCallback(async (esc: string) => {
-    try {
-      const lista = await getAnosLetivos(esc)
-      const ops: AnoOpcao[] = (lista || []).map(a => ({
-        id: a.id, descricao: a.descricao || '', status: a.status || null,
-      }))
-      setAnos(ops)
-      const ativo = ops.find(a => a.status === 'ativo')
-      setAnoId(ativo?.id || ops[0]?.id || '')
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Erro ao carregar anos letivos')
-      setAnos([])
-      setAnoId('')
-    }
-  }, [])
-
-  useEffect(() => {
-    if (escolaOperacional) carregarAnos(escolaOperacional)
-    else {
-      setAnos([])
-      setAnoId('')
-    }
-  }, [escolaOperacional, carregarAnos])
-
-  const carregarPanorama = useCallback(async (esc: string, ano: string) => {
+  const carregarPagina = useCallback(async (esc: string, anoPreferido?: string | null) => {
     setLoadingPanorama(true)
     try {
-      const data = await getPanoramaRendimento({ schoolId: esc, anoLetivoId: ano }, pessoaId)
-      setPanorama(data)
+      const resultado = await getRendimentoPagina(esc, pessoaId, { anoLetivoId: anoPreferido ?? null })
+      const ops: AnoOpcao[] = resultado.anos.map(a => ({
+        id: a.id, descricao: a.descricao, status: a.status,
+      }))
+      setAnos(ops)
+      setAnoId(resultado.anoId)
+      setPanorama(resultado.panorama)
+      if (!anoPreferido) setPeriodo(null)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Erro ao carregar rendimento')
+      if (!anoPreferido) {
+        setAnos([])
+        setAnoId('')
+      }
       setPanorama(null)
     } finally {
       setLoadingPanorama(false)
@@ -90,9 +75,24 @@ export default function RendimentoPageClient({ schoolId }: Props) {
   }, [pessoaId])
 
   useEffect(() => {
-    if (escolaOperacional && anoId) carregarPanorama(escolaOperacional, anoId)
-    else setPanorama(null)
-  }, [escolaOperacional, anoId, carregarPanorama])
+    if (authLoading || !permLoaded) return
+    if (escolaOperacional) void carregarPagina(escolaOperacional, null)
+    else {
+      setAnos([])
+      setAnoId('')
+      setPanorama(null)
+    }
+  }, [authLoading, permLoaded, escolaOperacional, carregarPagina])
+
+  const handleAnoChange = (novoAno: string) => {
+    setAnoId(novoAno)
+    setPeriodo(null)
+    setResumoSituacao(null)
+    if (escolaOperacional) {
+      setPanorama(null)
+      void carregarPagina(escolaOperacional, novoAno)
+    }
+  }
 
   // Período global padrão: primeiro período avaliativo (sem "Ano completo" no global)
   useEffect(() => {
@@ -147,7 +147,7 @@ export default function RendimentoPageClient({ schoolId }: Props) {
         onEscolaChange={setEscolaId}
         anos={anos}
         anoId={anoId}
-        onAnoChange={setAnoId}
+        onAnoChange={handleAnoChange}
         periodos={panorama?.porPeriodo || []}
         periodo={periodo}
         onPeriodoChange={setPeriodo}
