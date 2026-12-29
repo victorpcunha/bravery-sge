@@ -40,6 +40,8 @@ export type EtapaEnsino = {
   etapa_tipo: string
   ativa: boolean
   ano_letivo_id: string | null
+  created_at?: string
+  updated_at?: string
 }
 
 export type Subetapa = {
@@ -64,10 +66,39 @@ export async function getEtapasEnsino(schoolId: string | null, anoLetivoId?: str
 
   if (error) throw error
 
-  // Deduplicar por etapa_codigo quando não filtrado por ano letivo
+  // Deduplicar por etapa_codigo quando não filtrado por ano letivo.
+  // Critério determinístico: registro do ano letivo ativo primeiro,
+  // depois registro vinculado a algum ano letivo, depois o mais recente.
   if (!anoLetivoId && !skipDedup) {
+    let anoAtivoId: string | null = null
+    if (schoolId) {
+      const { data: anoAtivo } = await supabase
+        .from('academico_anos_letivos')
+        .select('id')
+        .eq('school_id', schoolId)
+        .eq('status', 'ativo')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      anoAtivoId = anoAtivo?.id ?? null
+    }
+
+    const ordenadas = [...((data ?? []) as EtapaEnsino[])].sort((a, b) => {
+      if (a.etapa_codigo !== b.etapa_codigo) return a.etapa_codigo - b.etapa_codigo
+      const score = (e: EtapaEnsino) => {
+        if (e.ano_letivo_id && e.ano_letivo_id === anoAtivoId) return 0
+        if (e.ano_letivo_id) return 1
+        return 2
+      }
+      const diff = score(a) - score(b)
+      if (diff !== 0) return diff
+      const updatedA = a.updated_at || a.created_at || ''
+      const updatedB = b.updated_at || b.created_at || ''
+      return String(updatedB).localeCompare(String(updatedA))
+    })
+
     const seen = new Set<number>()
-    return ((data ?? []) as EtapaEnsino[]).filter(e => {
+    return ordenadas.filter(e => {
       if (seen.has(e.etapa_codigo)) return false
       seen.add(e.etapa_codigo)
       return true
@@ -75,6 +106,13 @@ export async function getEtapasEnsino(schoolId: string | null, anoLetivoId?: str
   }
 
   return (data ?? []) as EtapaEnsino[]
+}
+
+function nomeEtapaCanonico(etapaCodigo: number, etapaNome: string): string {
+  if (etapaCodigo === 25) return '1ª Série'
+  if (etapaCodigo === 26) return '2ª Série'
+  if (etapaCodigo === 27) return '3ª Série'
+  return etapaNome
 }
 
 export async function getSubetapas(etapaEnsinoId: string) {
@@ -139,7 +177,7 @@ export async function upsertEtapaEnsino(schoolId: string, anoLetivoId: string, e
   } else {
     const { data, error } = await supabase
       .from('academico_etapas_ensino')
-      .insert({ school_id: schoolId, ano_letivo_id: anoLetivoId, etapa_codigo: etapaCodigo, etapa_nome: etapaNome, etapa_tipo: etapaTipo, ativa })
+      .insert({ school_id: schoolId, ano_letivo_id: anoLetivoId, etapa_codigo: etapaCodigo, etapa_nome: nomeEtapaCanonico(etapaCodigo, etapaNome), etapa_tipo: etapaTipo, ativa })
       .select('id')
       .single()
     if (error) throw error

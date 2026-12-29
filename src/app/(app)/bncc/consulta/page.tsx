@@ -93,19 +93,30 @@ export default function BNCCConsultaPage() {
       .select('disciplina')
       .not('disciplina', 'is', null)
     if (!bnccDiscs) { setDisciplinas([]); return }
-    const nomesBncc = [...new Set(bnccDiscs.map(d => d.disciplina))]
+    const nomesBncc = [...new Set(bnccDiscs.map(d => d.disciplina))] as string[]
+    const aliases: Record<string, string[]> = {
+      'Computação': ['Computação', 'Informática/Computação', 'Informática'],
+    }
+    const nomesBusca = nomesBncc.flatMap(n => aliases[n] || [n])
     const { data } = await supabase
       .from('academico_disciplinas')
       .select('id, nome, tipo_ensino')
       .eq('school_id', schoolId)
       .eq('ativo', true)
-      .in('nome', nomesBncc)
+      .in('nome', nomesBusca)
       .order('nome')
-    if (data && data.length > 0) {
-      setDisciplinas(data)
-    } else {
-      setDisciplinas(nomesBncc.map(n => ({ id: n, nome: n, tipo_ensino: '' })))
-    }
+    const porNome = new Map((data || []).map((d: any) => [d.nome, d]))
+    const presentes = nomesBncc.filter(n => (aliases[n] || [n]).some(a => porNome.has(a)))
+    const listaBase = presentes.length > 0 ? presentes : nomesBncc
+    const opcoes = listaBase.map(nome => {
+      const match = (aliases[nome] || [nome]).map(a => porNome.get(a)).find(Boolean) as any
+      return {
+        id: match?.id || nome,
+        nome,
+        tipo_ensino: match?.tipo_ensino || '',
+      }
+    }).sort((a, b) => a.nome.localeCompare(b.nome))
+    setDisciplinas(opcoes)
   }
 
   async function loadAreas() {
@@ -174,7 +185,7 @@ export default function BNCCConsultaPage() {
         if (reqId === reqRef.current) setDados(filtered as any[])
       } else {
         let q = supabase.from('bncc_habilidades_medio')
-          .select('id, codigo, descricao, competencia_codigo')
+          .select('id, codigo, descricao, competencia_codigo, campo_atuacao')
         q = q.eq('area_id', areaId)
         q = q.order('competencia_codigo').order('codigo')
         const { data } = await q

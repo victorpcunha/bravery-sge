@@ -871,6 +871,19 @@ function normalizarDisciplina(nome: string): string {
     .trim()
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function buscarTodasLinhas<T = any>(buildQuery: () => any): Promise<T[]> {
+  const all: T[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await buildQuery().range(from, from + 999)
+    if (error) throw error
+    const rows = (data || []) as T[]
+    all.push(...rows)
+    if (rows.length < 1000) break
+  }
+  return all
+}
+
 export async function buscarBNCCBase(etapaTipo: string, disciplinaNome?: string) {
   const resultado: any = { etapa_tipo: etapaTipo }
 
@@ -880,14 +893,16 @@ export async function buscarBNCCBase(etapaTipo: string, disciplinaNome?: string)
       .select('id, sigla, nome')
       .order('sigla')
 
-    const { data: objetivos } = await supabase
-      .from('bncc_objetivos')
-      .select('id, codigo_bncc, descricao, campo_experiencia, faixa_etaria')
-      .eq('tipo_ensino', 'infantil')
-      .order('codigo_bncc')
+    const objetivos = await buscarTodasLinhas(() =>
+      supabase
+        .from('bncc_objetivos')
+        .select('id, codigo_bncc, descricao, campo_experiencia, faixa_etaria')
+        .eq('tipo_ensino', 'infantil')
+        .order('codigo_bncc')
+    )
 
     resultado.campos_experiencia = campos as BnccCamposExperiencia[] || []
-    resultado.objetivos = objetivos as BnccObjetivo[] || []
+    resultado.objetivos = objetivos as BnccObjetivo[]
 
   } else if (etapaTipo === 'fundamental_inicial' || etapaTipo === 'fundamental_final' || etapaTipo === 'fundamental_outros' || etapaTipo === 'eja') {
     const etapaEnsinoDB = etapaTipo === 'fundamental_inicial' ? 'anos_iniciais'
@@ -902,8 +917,11 @@ export async function buscarBNCCBase(etapaTipo: string, disciplinaNome?: string)
 
     let unidades: BnccUnidadeTematica[] = []
 
-    if (disciplinaNome) {
-      const queryExata = baseQuery().eq('disciplina', disciplinaNome)
+    const normalizadoSol = normalizarDisciplina(disciplinaNome || '')
+    const disciplinaAlvo = normalizadoSol.includes('computacao') ? 'Computação' : disciplinaNome
+
+    if (disciplinaAlvo) {
+      const queryExata = baseQuery().eq('disciplina', disciplinaAlvo)
       if (etapaEnsinoDB) queryExata.eq('etapa_ensino', etapaEnsinoDB)
       const { data: exatos } = await queryExata
       unidades = (exatos as BnccUnidadeTematica[]) || []
@@ -914,8 +932,8 @@ export async function buscarBNCCBase(etapaTipo: string, disciplinaNome?: string)
       if (etapaEnsinoDB) queryTodas.eq('etapa_ensino', etapaEnsinoDB)
       const { data: todas } = await queryTodas
       const todasLinhas = (todas as BnccUnidadeTematica[]) || []
-      if (disciplinaNome) {
-        const alvo = normalizarDisciplina(disciplinaNome)
+      if (disciplinaAlvo) {
+        const alvo = normalizarDisciplina(disciplinaAlvo)
         unidades = todasLinhas.filter(u => normalizarDisciplina(u.disciplina).includes(alvo))
         if (unidades.length === 0) {
           unidades = todasLinhas.filter(u => alvo.includes(normalizarDisciplina(u.disciplina)))
@@ -925,19 +943,23 @@ export async function buscarBNCCBase(etapaTipo: string, disciplinaNome?: string)
       }
     }
 
-    const { data: objetos } = await supabase
-      .from('bncc_objetos_conhecimento')
-      .select('id, objeto_conhecimento, unidade_tematica_id')
-      .order('objeto_conhecimento')
+    const objetos = await buscarTodasLinhas(() =>
+      supabase
+        .from('bncc_objetos_conhecimento')
+        .select('id, objeto_conhecimento, unidade_tematica_id')
+        .order('objeto_conhecimento')
+    )
 
-    const { data: habilidades } = await supabase
-      .from('bncc_habilidades')
-      .select('id, codigo_bncc, descricao, anos, objeto_conhecimento_id')
-      .order('codigo_bncc')
+    const habilidades = await buscarTodasLinhas(() =>
+      supabase
+        .from('bncc_habilidades')
+        .select('id, codigo_bncc, descricao, anos, objeto_conhecimento_id')
+        .order('codigo_bncc')
+    )
 
     resultado.unidades_tematicas = unidades
-    resultado.objetos_conhecimento = objetos as BnccObjetoConhecimento[] || []
-    resultado.habilidades = habilidades as BnccHabilidade[] || []
+    resultado.objetos_conhecimento = objetos as BnccObjetoConhecimento[]
+    resultado.habilidades = habilidades as BnccHabilidade[]
 
   } else if (etapaTipo === 'medio') {
     const { data: areas } = await supabase
@@ -951,13 +973,15 @@ export async function buscarBNCCBase(etapaTipo: string, disciplinaNome?: string)
       .select('id, area_id, codigo, descricao')
       .order('codigo')
 
-    const { data: habilidades } = await supabase
-      .from('bncc_habilidades_medio')
-      .select('id, codigo, descricao, area_id, competencia_codigo')
-      .order('codigo')
+    const habilidades = await buscarTodasLinhas(() =>
+      supabase
+        .from('bncc_habilidades_medio')
+        .select('id, codigo, descricao, area_id, competencia_codigo')
+        .order('codigo')
+    )
 
     const chavesVistas = new Set<string>()
-    const habilidadesUnicas = ((habilidades as BnccHabilidadeMedio[]) || []).filter(h => {
+    const habilidadesUnicas = (habilidades as BnccHabilidadeMedio[]).filter(h => {
       const chave = `${h.area_id}|${h.codigo}`
       if (chavesVistas.has(chave)) return false
       chavesVistas.add(chave)

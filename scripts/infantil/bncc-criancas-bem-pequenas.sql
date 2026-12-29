@@ -1,3 +1,4 @@
+-- LEGADO (nao executar): dados BNCC antigos. Fonte oficial atual: scripts/bncc/gerar-seed-bncc.mjs (snapshot bncc-dados).
 -- Script para limpar e inserir BNCC Crianças bem pequenas (1 ano e 7 meses a 3 anos e 11 meses)
 
 -- 1. Deletar registros existentes para Crianças bem pequenas

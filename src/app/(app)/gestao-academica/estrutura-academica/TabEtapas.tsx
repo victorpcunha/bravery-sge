@@ -81,9 +81,9 @@ export const gruposEtapas: GrupoEtapas[] = [
   {
     titulo: 'Ensino Médio',
     etapas: [
-      { codigo: 25, nome: 'Ensino médio - 1ª Série', tipo: 'medio', aceitaSubetapa: false },
-      { codigo: 26, nome: 'Ensino médio - 2ª Série', tipo: 'medio', aceitaSubetapa: false },
-      { codigo: 27, nome: 'Ensino médio - 3ª Série', tipo: 'medio', aceitaSubetapa: false },
+      { codigo: 25, nome: '1ª Série', tipo: 'medio', aceitaSubetapa: false },
+      { codigo: 26, nome: '2ª Série', tipo: 'medio', aceitaSubetapa: false },
+      { codigo: 27, nome: '3ª Série', tipo: 'medio', aceitaSubetapa: false },
       { codigo: 28, nome: 'Ensino médio - 4ª Série', tipo: 'medio', aceitaSubetapa: false },
       { codigo: 29, nome: 'Ensino médio - não seriada', tipo: 'medio', aceitaSubetapa: false },
     ]

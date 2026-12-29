@@ -1,3 +1,4 @@
+-- LEGADO (nao executar): dados BNCC antigos. Fonte oficial atual: scripts/bncc/gerar-seed-bncc.mjs (snapshot bncc-dados).
 -- Script para limpar e inserir BNCC Bebês (0 a 1 ano e 6 meses)
 
 -- 1. Deletar registros existentes para Bebês

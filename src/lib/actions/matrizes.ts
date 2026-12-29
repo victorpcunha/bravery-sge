@@ -1938,7 +1938,11 @@ export async function getHabilidadesBNCCPorDisciplinaEtapa(
     }))
   }
 
-  // Fundamental: dados em bncc_habilidades via inner joins
+  // Fundamental: dados em bncc_habilidades via inner joins.
+  // Alias para disciplinas escolares que usam nomenclatura diferente da BNCC.
+  const normalizadoSol = normalizarDisciplina(disciplinaNome || '')
+  const disciplinaAlvo = normalizadoSol.includes('computacao') ? 'Computação' : disciplinaNome
+
   let query = supabase
     .from('bncc_habilidades')
     .select(`
@@ -1952,17 +1956,17 @@ export async function getHabilidadesBNCCPorDisciplinaEtapa(
     `)
     .eq('objeto_conhecimento.unidade_tematica.etapa_ensino', etapaDB)
 
-  if (disciplinaNome) {
-    query = query.eq('objeto_conhecimento.unidade_tematica.disciplina', disciplinaNome)
+  if (disciplinaAlvo) {
+    query = query.eq('objeto_conhecimento.unidade_tematica.disciplina', disciplinaAlvo)
   }
 
-  const { data, error } = await query.limit(200)
+  const { data, error } = await query.limit(2000)
 
   if (error) throw error
 
   // Se não encontrou por nome exato, tenta buscar sem o filtro de disciplina
   let results = (data as any[]) || []
-  if (results.length === 0 && disciplinaNome) {
+  if (results.length === 0 && disciplinaAlvo) {
     const { data: fallbackData, error: fbError } = await supabase
       .from('bncc_habilidades')
       .select(`
@@ -1975,10 +1979,10 @@ export async function getHabilidadesBNCCPorDisciplinaEtapa(
         )
       `)
       .eq('objeto_conhecimento.unidade_tematica.etapa_ensino', etapaDB)
-      .limit(200)
+      .limit(2000)
     if (!fbError && fallbackData) {
       // Filtrar client-side por nome de disciplina normalizado (contorna nomes divergentes)
-      const alvo = normalizarDisciplina(disciplinaNome)
+      const alvo = normalizarDisciplina(disciplinaAlvo)
       results = (fallbackData as any[]).filter((h: any) => {
         const d = h.objeto_conhecimento?.unidade_tematica?.disciplina || ''
         const dn = normalizarDisciplina(d)

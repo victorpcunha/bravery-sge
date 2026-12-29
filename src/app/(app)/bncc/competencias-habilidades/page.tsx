@@ -10,18 +10,19 @@ import { PageContainer } from '@/components/layout/page-container'
 import { PageHeader } from '@/components/layout/page-header'
 import { PageSection } from '@/components/layout/page-section'
 import { FilterBar, FilterField } from '@/components/layout/filter-bar'
+import { getCompetenciasVinculadasPorHabilidade } from '@/lib/actions/bncc-competencias'
 
 const areaColor = 'from-primary to-secondary'
 
 const AREA_LINGUAGENS = 'Linguagens e suas tecnologias'
 
 const camposAtuacao = [
-  { value: 'todos_campos', label: 'Todos os Campos de Atuação', min: 1, max: 18 },
-  { value: 'vida_pessoal', label: 'Vida Pessoal', min: 19, max: 22 },
-  { value: 'vida_publica', label: 'Vida Pública', min: 23, max: 27 },
-  { value: 'praticas_estudo', label: 'Práticas de Estudo e Pesquisa', min: 28, max: 35 },
-  { value: 'jornalistico_midiatico', label: 'Jornalístico-Midiático', min: 36, max: 45 },
-  { value: 'artistico_literario', label: 'Artístico-Literário', min: 46, max: 54 },
+  { value: 'todos_campos', label: 'Todos os Campos de Atuação' },
+  { value: 'vida_pessoal', label: 'Vida Pessoal' },
+  { value: 'vida_publica', label: 'Vida Pública' },
+  { value: 'praticas_estudo', label: 'Práticas de Estudo e Pesquisa' },
+  { value: 'jornalistico_midiatico', label: 'Jornalístico-Midiático' },
+  { value: 'artistico_literario', label: 'Artístico-Literário' },
 ]
 
 const campoColor = 'from-primary to-secondary'
@@ -41,6 +42,7 @@ export default function CompetenciasHabilidadesPage() {
   const [componente, setComponente] = useState('geral')
   const [competencias, setCompetencias] = useState<any[]>([])
   const [habilidades, setHabilidades] = useState<any[]>([])
+  const [competenciasPorHabilidade, setCompetenciasPorHabilidade] = useState<Record<string, string[]>>({})
   const [loadingAreas, setLoadingAreas] = useState(true)
   const [loading, setLoading] = useState(false)
   const [expandedCampo, setExpandedCampo] = useState<string | null>(null)
@@ -72,13 +74,24 @@ export default function CompetenciasHabilidadesPage() {
     } catch { setCompetencias([]) }
   }
 
+  async function loadVinculosCompetencias(lista: any[]) {
+    try {
+      const mapa = await getCompetenciasVinculadasPorHabilidade(lista.map((h: any) => h.codigo).filter(Boolean))
+      setCompetenciasPorHabilidade(mapa)
+    } catch {
+      setCompetenciasPorHabilidade({})
+    }
+  }
+
   async function loadGerais() {
     setLoading(true)
     try {
       const supabase = getSupabaseClient()
-      const { data } = await supabase.from('bncc_habilidades_medio').select('codigo, descricao, competencia_codigo').eq('area_id', selectedArea).eq('componente', 'geral').order('competencia_codigo').order('codigo')
-      setHabilidades(deduplicarPorCodigo(data || []))
-    } catch { setHabilidades([]) }
+      const { data } = await supabase.from('bncc_habilidades_medio').select('codigo, descricao, competencia_codigo, campo_atuacao').eq('area_id', selectedArea).eq('componente', 'geral').order('competencia_codigo').order('codigo')
+      const unicas = deduplicarPorCodigo(data || [])
+      setHabilidades(unicas)
+      await loadVinculosCompetencias(unicas)
+    } catch { setHabilidades([]); setCompetenciasPorHabilidade({}) }
     setLoading(false)
   }
 
@@ -86,9 +99,11 @@ export default function CompetenciasHabilidadesPage() {
     setLoading(true)
     try {
       const supabase = getSupabaseClient()
-      const { data } = await supabase.from('bncc_habilidades_medio').select('codigo, descricao, competencia_codigo').eq('componente', 'lingua_portuguesa').eq('area_id', selectedArea).order('competencia_codigo').order('codigo')
-      setHabilidades(deduplicarPorCodigo(data || []))
-    } catch { setHabilidades([]) }
+      const { data } = await supabase.from('bncc_habilidades_medio').select('codigo, descricao, competencia_codigo, campo_atuacao').eq('componente', 'lingua_portuguesa').eq('area_id', selectedArea).order('competencia_codigo').order('codigo')
+      const unicas = deduplicarPorCodigo(data || [])
+      setHabilidades(unicas)
+      await loadVinculosCompetencias(unicas)
+    } catch { setHabilidades([]); setCompetenciasPorHabilidade({}) }
     setLoading(false)
   }
 
@@ -96,16 +111,18 @@ export default function CompetenciasHabilidadesPage() {
   const showComponente = currentArea?.nome === AREA_LINGUAGENS
   const isLp = componente === 'lingua_portuguesa'
 
+  const competenciasDaHabilidade = (hab: any): string[] => {
+    const vinculadas = competenciasPorHabilidade[hab.codigo]
+    if (vinculadas && vinculadas.length > 0) return vinculadas
+    return hab.competencia_codigo ? [String(hab.competencia_codigo)] : []
+  }
+
   const habilidadesPorCampo = isLp ? camposAtuacao.map(campo => {
-    const doCampo = habilidades.filter((h: any) => {
-      const match = /^EM13LP(\d+)$/.exec(h.codigo || '')
-      if (!match) return false
-      const num = Number(match[1])
-      return num >= campo.min && num <= campo.max
-    })
+    const doCampo = habilidades.filter((h: any) => h.campo_atuacao === campo.value)
     const grouped = doCampo.reduce((acc: any, h: any) => {
-      if (!acc[h.competencia_codigo]) acc[h.competencia_codigo] = []
-      acc[h.competencia_codigo].push(h)
+      const chaveComp = h.competencia_codigo || '0'
+      if (!acc[chaveComp]) acc[chaveComp] = []
+      acc[chaveComp].push(h)
       return acc
     }, {})
     return { ...campo, habilidades: doCampo, grouped }
@@ -221,7 +238,17 @@ export default function CompetenciasHabilidadesPage() {
                                 <div key={hab.codigo + i} className="p-4 rounded-xl border border-border/50 bg-card/50 hover:bg-muted/50">
                                   <div className="flex items-start gap-3">
                                     <Badge className="shrink-0 font-mono text-xs bg-primary text-primary-foreground border-0 mt-0.5">{hab.codigo}</Badge>
-                                    <p className="text-sm text-foreground leading-relaxed">{hab.descricao}</p>
+                                    <div className="flex-1">
+                                      <p className="text-sm text-foreground leading-relaxed">{hab.descricao}</p>
+                                      {competenciasDaHabilidade(hab).length > 0 && (
+                                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                          <span className="text-xs text-muted-foreground">Competências:</span>
+                                          {competenciasDaHabilidade(hab).map((compCodigo: string) => (
+                                            <Badge key={compCodigo} variant="outline" className="text-xs">Competência {compCodigo}</Badge>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
                                   </div>
                                 </div>
                               ))}
@@ -276,7 +303,17 @@ export default function CompetenciasHabilidadesPage() {
                           <div key={hab.codigo + i} className="p-4 rounded-xl border border-border/50 bg-card/50 hover:bg-muted/50">
                             <div className="flex items-start gap-3">
                               <Badge className="shrink-0 font-mono text-xs bg-primary text-primary-foreground border-0 mt-0.5">{hab.codigo}</Badge>
-                              <p className="text-sm text-foreground leading-relaxed">{hab.descricao}</p>
+                              <div className="flex-1">
+                                <p className="text-sm text-foreground leading-relaxed">{hab.descricao}</p>
+                                {competenciasDaHabilidade(hab).length > 0 && (
+                                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                    <span className="text-xs text-muted-foreground">Competências:</span>
+                                    {competenciasDaHabilidade(hab).map((compCodigo: string) => (
+                                      <Badge key={compCodigo} variant="outline" className="text-xs">Competência {compCodigo}</Badge>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
                             </div>
                           </div>
                         ))}

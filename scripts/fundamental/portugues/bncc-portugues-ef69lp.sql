@@ -1,3 +1,4 @@
+-- LEGADO (nao executar): dados BNCC antigos. Fonte oficial atual: scripts/bncc/gerar-seed-bncc.mjs (snapshot bncc-dados).
 -- LÍNGUA PORTUGUESA - ANOS FINAIS (EF69LP - 6º AO 9º ANO)
 -- Executar APÓS bncc-portugues-6ano-7ano.sql e bncc-portugues-8ano-9ano.sql
 

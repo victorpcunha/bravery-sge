@@ -1,3 +1,4 @@
+-- LEGADO (nao executar): dados BNCC antigos. Fonte oficial atual: scripts/bncc/gerar-seed-bncc.mjs (snapshot bncc-dados).
 -- ============================================
 -- LÍNGUA INGLESA - ANOS FINAIS (6º AO 9º ANO)
 -- ============================================

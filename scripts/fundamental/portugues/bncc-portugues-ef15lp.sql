@@ -1,3 +1,4 @@
+-- LEGADO (nao executar): dados BNCC antigos. Fonte oficial atual: scripts/bncc/gerar-seed-bncc.mjs (snapshot bncc-dados).
 -- LÍNGUA PORTUGUESA - ANOS INICIAIS (EF15LP - 1º AO 5º ANO)
 
 

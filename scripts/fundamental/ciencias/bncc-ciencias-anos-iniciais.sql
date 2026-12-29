@@ -1,3 +1,4 @@
+-- LEGADO (nao executar): dados BNCC antigos. Fonte oficial atual: scripts/bncc/gerar-seed-bncc.mjs (snapshot bncc-dados).
 -- ============================================
 -- CIÊNCIAS - ENSINO FUNDAMENTAL (1º ao 9º ano)
 -- ============================================

@@ -701,13 +701,22 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
   - **Login do Portal (medição real em produção 2026-12-29)**: produção levava ~10,8 s até conteúdo útil (login ~2 s + `getSessaoPortal` de 3,5–4,6 s repetido 2×). Correções locais: `src/lib/sessoes/sessao-portal-dados.ts` (queries paralelas + matrículas em lote), `getPortalSessaoCompleta` sem RPC de sessão duplicado, `iniciarLoginPortal` cria sessão e carrega dados em paralelo devolvendo o bootstrap completo, `PortalProvider.aplicarLogin` + dependência por `escola.schoolId` (sem recarga ao navegar), login redireciona direto para termo/aluno/selecionar-aluno, `getEscolaPortal`/`listarPeriodosAvaliativos`/`getInicioPortal`/`validarVinculoPortal` com consultas paralelas. Medido localmente: login ~0,8–0,9 s (antes 2,77 s) e Início ao clicar no aluno ~1,1–1,4 s (antes ~2,2 s). **Pendente de deploy para medir produção.**
   - **Portal — demais módulos (auditoria 2026-12-29)**: em produção o build antigo também estava lento em todas as telas do Portal (SPA 1,6–7,3 s; reload 5,7–11,7 s) por consultas sequenciais nas ações e bootstrap de sessão em toda carga. Otimizações locais: `getInicioPortal`/`getMediasInicio`, `getBoletimPortal`, `getFrequenciaPortal` (e aba Bimestre lazy, sem 2ª ação), `getHorariosPortal`, `getOcorrenciasPortal`/`getComunicadosPortal` (leituras em paralelo), `listarDocumentosDisponiveisPortal`/`ctxDocumentoPortal`, `getFinanceiroPortal`, `listarPeriodosAvaliativos` (2 ondas) e motor de documentos (Declaração/Ficha/Histórico/Boletim + `montarEscola`) paralelizado. **Correção**: geração de documentos no Portal dava 500 por `validarPermissaoDocumentos` exigir sessão interna; criado `src/lib/documentos-autorizacao.ts` (AsyncLocalStorage) usado só nos wrappers do Portal. Local pós-otimização: SPA 0,3–1,2 s e reload 1,0–1,9 s; Declaração ~1,2–1,4 s total. Avaliar co-localização Vercel × Supabase se a latência por consulta persistir em produção.
 
+- **Correção Integral da BNCC e Etapas de Ensino (spec 062, implementada 2026-12-29)**:
+  - Spec/plan/research/data-model/contracts/quickstart/tasks em `specs/062-correcao-bncc-etapas/`.
+  - **Fonte canônica**: snapshot versionado `bncc-dev/bncc-dados` (commit `9c268978efa2aa250834c6a9edb6074432752838`, `dados-2026.08`, schema `v1.1.0`, CC BY 4.0) em `scripts/bncc/snapshot/dados-2026.08/` com `FONTE.md`/checksums; pipeline em `scripts/bncc/` (`lib-bncc.mjs`, `gerar-seed-bncc.mjs`, `validar-paridade-bncc.mjs`); scripts/seeds legados de BNCC marcados como LEGADO.
+  - **Dados**: EI 104 (93 BNCC + 11 Computação), EF 1.408 (1.304 BNCC + 104 Computação, corrigindo `EF04LP27`/`EF67LP31`/`EF05CI11` e duplicidade `EF04LP25`), EM 209 (183 BNCC + 26 Computação); contextos EF com múltiplos objetos (255 vínculos via `bncc_habilidade_objetos_conhecimento`, colunas `campo_atuacao`/`eixo` em `bncc_habilidades`); EM com 28 competências, vínculos N:N completos (incluindo 20 habilidades LP com múltiplas competências) e `campo_atuacao` LP 18/4/5/8/10/9; 14 textos EM/25 EF alinhados ao snapshot.
+  - **Etapas**: migration `patch_etapas_ensino_consolidacao.sql` consolida duplicatas por escola/código remapeando FKs, normaliza códigos 25/26/27 para `1ª Série`/`2ª Série`/`3ª Série`, `getEtapasEnsino` com dedupe determinístico e `TabEtapas.tsx` com rótulos canônicos.
+  - **Telas/actions**: Competências e Habilidades agrupa LP por `campo_atuacao` e exibe competências vinculadas; Consulta BNCC e telas de gestão reconhecem alias `Computação`/`Informática/Computação`; Matrizes/Plano de Ensino paginam habilidades (1.408) e usam dados corrigidos.
+  - **Migrations (aplicar via SQL Editor)**: `patch_bncc_01_base_contextos.sql`, `patch_bncc_02_fundamental_parte1.sql` e `patch_bncc_03_fundamental_parte2.sql` (geradas em partes < 1 MB) e `supabase-migrations/patch_etapas_ensino_consolidacao.sql`; validação com `node scripts/bncc/validar-paridade-bncc.mjs` (exit 0 após aplicar).
+  - **Verificado**: `npx tsc --noEmit` limpo, `node scripts/bncc/gerar-seed-bncc.mjs --check` OK; eslint mantém baseline pré-existente de `any`/`set-state-in-effect`; `next build` conforme execução local.
+
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/061-auditoria-desempenho-sistema/plan.md
-Feature: Auditoria de Desempenho e Requisições
-Spec: specs/061-auditoria-desempenho-sistema/spec.md
-Data model: specs/061-auditoria-desempenho-sistema/data-model.md
-Quickstart: specs/061-auditoria-desempenho-sistema/quickstart.md
-Contracts: specs/061-auditoria-desempenho-sistema/contracts/
+Current plan: specs/062-correcao-bncc-etapas/plan.md
+Feature: Correção Integral da BNCC e das Etapas de Ensino
+Spec: specs/062-correcao-bncc-etapas/spec.md
+Data model: specs/062-correcao-bncc-etapas/data-model.md
+Quickstart: specs/062-correcao-bncc-etapas/quickstart.md
+Contracts: specs/062-correcao-bncc-etapas/contracts/
 <!-- SPECKIT END -->

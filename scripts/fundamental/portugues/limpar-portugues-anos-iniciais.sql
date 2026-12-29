@@ -1,3 +1,4 @@
+-- LEGADO (nao executar): dados BNCC antigos. Fonte oficial atual: scripts/bncc/gerar-seed-bncc.mjs (snapshot bncc-dados).
 -- LIMPAR DADOS DE LÍNGUA PORTUGUESA (anos iniciais)
 -- Executar ANTES de rodar os 3 SQLs
 
