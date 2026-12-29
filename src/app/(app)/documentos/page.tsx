@@ -48,6 +48,9 @@ export default function DocumentosPage() {
   const podeOficiais = isSuperAdmin ? true : pode.visualizar('documentos.oficiais')
   const podePreencher = isSuperAdmin ? true : pode.visualizar('documentos.preencher')
   const podeRelatorios = isSuperAdmin ? true : pode.visualizar('relatorios')
+  const podeRelatoriosCriar = isSuperAdmin ? true : pode.criar('relatorios')
+  const podeRelatoriosEditar = isSuperAdmin ? true : pode.editar('relatorios')
+  const podeRelatoriosExcluir = isSuperAdmin ? true : pode.excluir('relatorios')
 
   if (!podeOficiais && !podePreencher && !podeRelatorios) {
     return (
@@ -114,6 +117,9 @@ export default function DocumentosPage() {
         podeOficiais={podeOficiais}
         podePreencher={podePreencher}
         podeRelatorios={podeRelatorios}
+        podeRelatoriosCriar={podeRelatoriosCriar}
+        podeRelatoriosEditar={podeRelatoriosEditar}
+        podeRelatoriosExcluir={podeRelatoriosExcluir}
       />
     </PageContainer>
   )

@@ -682,13 +682,23 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
   - **Otimização de rede do Painel do Aluno (2026-12-28)**: causa identificada via CDP/DevTools — ações de servidor são serializadas no cliente e cada card buscava seus dados em efeito próprio (Visão Geral 7 ações ≈4,1s; Desempenho 11 ações ≈3,8s; Histórico 3 ações ≈1,5s), enquanto `verificarSessaoInterna` (5s) e `renovarPresencaInterna` (25s) são heartbeats de sessão da spec 058 e não recarregam dados. Criadas ações agregadas com validação única e consultas paralelas: `getPainelAlunoOverview` (identificação+saúde+KPIs+financeiro, 2 requisições no total ao selecionar aluno), `getDesempenhoPainel` (contexto+períodos+comparativos+parecer+indicadores em 1 requisição), `getHistoricoPainelDados` (sistema+manual+ocorrências em 1), `PainelFinanceiro` reaproveitado do overview (aba Financeiro com 0 requisições), `getQuadroAulas` otimizado; `validarPermissao` passou a usar o RPC de contexto da sessão (`montarContextoPorSessao`) e foi criado `obterPermissoesAtor`/`validarPermissoesComEscola`; `src/lib/painel-financeiro-dados.ts` neutraliza a leitura financeira. Medido em produção local: Visão Geral ~0,5–0,7s (2 reqs), Desempenho ~0,6s (1), Acadêmico ~0,4s (1), Financeiro 0 reqs (instantâneo), Histórico ~0,56s (1); abas já visitadas não refazem requisições; ociosidade mantém apenas heartbeats de sessão.
   - **Responsividade 360px do Painel do Aluno (2026-12-28)**: Desempenho por Disciplina em barras horizontais (lista) no mobile/tablet (`<lg`) e gráfico vertical no desktop; Evolução do Desempenho com margens/labels compactos no mobile via `useIsMobile` (sem rolagem lateral); Avaliação por Indicadores (card) em minicards no mobile e tabela no desktop; Parecer Descritivo com períodos em `ClickablePill` multi-seleção + "Todos" (padrão nenhum selecionado); Quadro de Aulas em minicards por dia no mobile (`<md`) e tabela sem overflow no desktop (células com quebra de texto); Financeiro com resumos em coluna única no 360px e tabela de mensalidades em cartões no mobile; Histórico Escolar em cartões de linha com expansão no mobile e tabela no desktop; Expansão de Avaliação Numérica e de Indicadores em cartões por disciplina/indicador no mobile e tabelas no desktop. Validado via CDP em 360×800 e 1366×900 (0 overflow de documento/painel, 0 scrollers laterais e 0 erros de console).
 
+- **Relatórios Customizados em Documentos (spec 060, implementada 2026-12-28)**:
+  - Spec/plan/research/data-model/contracts/quickstart/tasks em `specs/060-relatorios-customizados/`
+  - **Aba Relatórios** substituiu os relatórios fixos (Matrículas/Desempenho removidos) por um construtor customizado: Preferências da escola → Tipo de Relatório (entidade com descrição leiga) → Filtros dinâmicos → Colunas e Ordem das Colunas → Ordenação/Agrupamento → Pré-visualização em tempo real (20/pág) → rodapé sticky (Exportar PDF, Salvar Preferência, Cancelar)
+  - **7 entidades**: Alunos Matriculados, Turmas, Profissionais, Responsáveis, Ocorrências, Entregas de Uniformes e Mensalidades (exige permissão financeira); campos em `src/lib/relatorios/catalogo.ts`, views `relatorios_vw_*` na migration `supabase-migrations/relatorios_customizados.sql` (**aplicar via SQL Editor**)
+  - **Filtros**: operadores por tipo (igual, diferente, maior/≥, menor/≤, entre, dentro = lista, vazio/não vazio, contém em texto/referência); opções dinâmicas em cascata (ano letivo → turma → aluno/etapa/responsável), com limpeza de valores inválidos; validação allowlist server-side e `school_id` imposto
+  - **Colunas/ordem/ordenação/agrupamento** e **preferências da escola** (`relatorios_preferencias`, nome único por escola via índice em `lower(btrim(nome))`): Usar/Editar (atualizar/renomear)/Excluir, "Salvar Preferência" sempre cria nova em modo Usar, permissões criar/editar/excluir de `relatorios` + auditoria `Documentos — Relatórios`; cancelar com Voltar/Cancelar e textos contextuais (preserva preferência salva)
+  - **PDF em nova guia**: `exportar-relatorio-pdf.ts` abre a aba sincronamente e gera via `@react-pdf/renderer` (timbre, filtros por extenso, colunas/ordem, agrupamento com contagem, retrato ≤6 / paisagem >6, teto 10.000 linhas, paginação); aviso >12 colunas
+  - **Verificado**: `npx tsc --noEmit` limpo, `npx eslint` sem achados nos arquivos novos/alterados, `npx next build` verde; smoke Node (paridade catálogo×SQL, validação/operadores, formatação, descrição de filtros, contagens) OK; **pendências de ambiente**: aplicar migration no SQL Editor e executar QA manual A–M do `quickstart.md`
+  - Notas: 1 migration (a aplicar); 0 novas deps npm; 0 novas rotas; 0 novos recursos de permissão
+
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/059-painel-aluno-financeiro/plan.md
-Feature: Painel do Aluno — Financeiro, Padronização Visual e Ajustes das Abas
-Spec: specs/059-painel-aluno-financeiro/spec.md
-Data model: specs/059-painel-aluno-financeiro/data-model.md
-Quickstart: specs/059-painel-aluno-financeiro/quickstart.md
-Contracts: specs/059-painel-aluno-financeiro/contracts/
+Current plan: specs/060-relatorios-customizados/plan.md
+Feature: Relatórios Customizados em Documentos
+Spec: specs/060-relatorios-customizados/spec.md
+Data model: specs/060-relatorios-customizados/data-model.md
+Quickstart: specs/060-relatorios-customizados/quickstart.md
+Contracts: specs/060-relatorios-customizados/contracts/
 <!-- SPECKIT END -->

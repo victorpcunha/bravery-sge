@@ -13,6 +13,9 @@ type Props = {
   podeOficiais: boolean
   podePreencher: boolean
   podeRelatorios: boolean
+  podeRelatoriosCriar?: boolean
+  podeRelatoriosEditar?: boolean
+  podeRelatoriosExcluir?: boolean
 }
 
 const TRIGGER_CLASS =
@@ -28,6 +31,9 @@ export default function DocumentosTabs({
   podeOficiais,
   podePreencher,
   podeRelatorios,
+  podeRelatoriosCriar,
+  podeRelatoriosEditar,
+  podeRelatoriosExcluir,
 }: Props) {
   const [secao, setSecao] = useState<'documentos' | 'relatorios'>('documentos')
   const [sub, setSub] = useState<'oficiais' | 'preencher'>(
@@ -111,7 +117,13 @@ export default function DocumentosTabs({
       <TabsContent value="relatorios" className="mt-0 focus-visible:outline-none">
         {podeRelatorios ? (
           schoolId ? (
-            <RelatoriosTab schoolId={schoolId} pessoaId={pessoaId} />
+            <RelatoriosTab
+              schoolId={schoolId}
+              pessoaId={pessoaId}
+              podeCriar={podeRelatoriosCriar}
+              podeEditar={podeRelatoriosEditar}
+              podeExcluir={podeRelatoriosExcluir}
+            />
           ) : (
             <EmptyState
               icon={School}
