@@ -195,7 +195,7 @@ export async function rematricularLote(input: {
     }
 
     const turma = turmaMap.get(item.turmaDestinoId) as any
-    if (!turma || turma.school_id !== schoolId || turma.ano_letivo_id !== anoDestinoId || turma.ativo !== true) {
+    if (!turma || turma.school_id !== schoolId || turma.ano_letivo_id !== anoDestinoId) {
       falhas.push({
         alunoId: item.alunoId, nome,
         motivo: `Turma de destino inválida (${turma?.nome || 'não encontrada'}).`,

@@ -1174,28 +1174,6 @@ export async function deleteTurma(id: string, pessoaId?: string | null) {
   }
 }
 
-export async function toggleTurmaAtiva(id: string, ativo: boolean, pessoaId?: string | null) {
-  await validarPermWrite('gestao-turmas.turmas', 'editar', pessoaId)
-  await garantirTurmaAberta(id)
-
-  const { data: anterior } = await supabase
-    .from('turmas')
-    .select('*')
-    .eq('id', id)
-    .maybeSingle()
-
-  const { error } = await supabase.from('turmas').update({ ativo }).eq('id', id)
-  if (error) throw error
-
-  const { data: final } = await supabase
-    .from('turmas')
-    .select('*')
-    .eq('id', id)
-    .maybeSingle()
-
-  await registrarTurma('editar', 'turmas', id, pessoaId, final?.school_id || anterior?.school_id, final?.nome || anterior?.nome, anterior, final)
-}
-
 export async function addProfissionalTurma(data: {
   turma_id: string
   person_id: string

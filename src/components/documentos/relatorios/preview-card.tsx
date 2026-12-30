@@ -145,22 +145,24 @@ export default function PreviewCard({
                 }
               >
                 <Table>
-                  <TableHeader>
-                    <TableRow>
-                      {preview.colunas.map((coluna, index) => (
-                        <TableHead
-                          key={coluna.campo}
-                          className={
-                            index === 0
-                              ? 'sticky left-0 z-10 whitespace-nowrap bg-muted font-medium text-foreground'
-                              : 'whitespace-nowrap font-medium text-foreground'
-                          }
-                        >
-                          {coluna.rotulo}
-                        </TableHead>
-                      ))}
-                    </TableRow>
-                  </TableHeader>
+                  {preview.colunas.length > 0 && (
+                    <TableHeader>
+                      <TableRow>
+                        {preview.colunas.map((coluna, index) => (
+                          <TableHead
+                            key={coluna.campo}
+                            className={
+                              index === 0
+                                ? 'sticky left-0 z-10 whitespace-nowrap bg-muted font-medium text-foreground'
+                                : 'whitespace-nowrap font-medium text-foreground'
+                            }
+                          >
+                            {coluna.rotulo}
+                          </TableHead>
+                        ))}
+                      </TableRow>
+                    </TableHeader>
+                  )}
                   <TableBody>
                     {preview.agrupamento
                       ? agruparLinhasPorGrupo(preview.linhas, preview.agrupamento.campo).map(grupo => (
@@ -246,7 +248,7 @@ function GrupoLinhas({
     <>
       <TableRow className="bg-muted/60 hover:bg-muted/60">
         <TableCell
-          colSpan={preview.colunas.length}
+          colSpan={Math.max(1, preview.colunas.length)}
           className="font-semibold text-foreground"
         >
           <span className="flex flex-wrap items-center gap-2">
@@ -257,14 +259,15 @@ function GrupoLinhas({
           </span>
         </TableCell>
       </TableRow>
-      {grupo.linhas.map((linha, index) => (
-        <LinhaTabela
-          key={index}
-          linha={linha}
-          preview={preview}
-          zebra={index % 2 === 1}
-        />
-      ))}
+      {preview.colunas.length > 0 &&
+        grupo.linhas.map((linha, index) => (
+          <LinhaTabela
+            key={index}
+            linha={linha}
+            preview={preview}
+            zebra={index % 2 === 1}
+          />
+        ))}
     </>
   )
 }

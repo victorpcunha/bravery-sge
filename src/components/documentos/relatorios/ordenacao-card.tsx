@@ -2,6 +2,7 @@
 
 import { ArrowDownAZ } from 'lucide-react'
 import { PageSection } from '@/components/layout/page-section'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -17,8 +18,10 @@ type Props = {
   colunas: string[]
   ordenacao: OrdenacaoRelatorio
   agrupamento: string | null
+  exibirColunaAgrupamento: boolean
   onChangeOrdenacao: (ordenacao: OrdenacaoRelatorio) => void
   onChangeAgrupamento: (agrupamento: string | null) => void
+  onChangeExibirColunaAgrupamento: (valor: boolean) => void
   disabled?: boolean
 }
 
@@ -29,11 +32,14 @@ export default function OrdenacaoCard({
   colunas,
   ordenacao,
   agrupamento,
+  exibirColunaAgrupamento,
   onChangeOrdenacao,
   onChangeAgrupamento,
+  onChangeExibirColunaAgrupamento,
   disabled = false,
 }: Props) {
   const camposDisponiveis = (entidade?.campos || []).filter(c => colunas.includes(c.id))
+  const camposAgrupaveis = (entidade?.campos || []).filter(c => c.agrupar)
   const semColunas = camposDisponiveis.length === 0
   const desabilitado = disabled || semColunas
 
@@ -56,7 +62,7 @@ export default function OrdenacaoCard({
   return (
     <PageSection
       title="Ordenação e Agrupamento"
-      description="Defina como as linhas serão ordenadas e, se necessário, agrupe o resultado por uma das colunas selecionadas."
+      description="Defina como as linhas serão ordenadas e, se necessário, agrupe o resultado por qualquer campo agrupável da entidade."
     >
       {semColunas ? (
         <p className="text-[14px] text-muted-foreground">
@@ -130,25 +136,52 @@ export default function OrdenacaoCard({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={NENHUM}>Nenhum</SelectItem>
-                {camposDisponiveis
-                  .filter(campo => campo.agrupar)
-                  .map(campo => (
-                    <SelectItem key={campo.id} value={campo.id}>
-                      {campo.rotulo}
-                    </SelectItem>
-                  ))}
+                {camposAgrupaveis.map(campo => (
+                  <SelectItem key={campo.id} value={campo.id}>
+                    {campo.rotulo}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
+            <p className="mt-2 text-[13px] text-muted-foreground">
+              O campo de agrupamento não precisa estar marcado como coluna. Ao agrupar, a coluna
+              do agrupamento fica oculta no detalhe por padrão.
+            </p>
           </div>
         </div>
       )}
 
       {agrupamento && !semColunas && (
-        <p className="mt-4 flex items-center gap-2 text-[13px] text-muted-foreground">
-          <ArrowDownAZ className="h-4 w-4 shrink-0" aria-hidden="true" />
-          As linhas serão organizadas em blocos pelo campo selecionado, mantendo a ordenação
-          escolhida dentro de cada grupo.
-        </p>
+        <div className="mt-4 space-y-3">
+          <div className="flex items-start gap-2 rounded-md border border-border bg-muted/20 p-3">
+            <Checkbox
+              id="relatorio-exibir-coluna-agrupamento"
+              checked={exibirColunaAgrupamento}
+              onCheckedChange={checked =>
+                onChangeExibirColunaAgrupamento(checked === true)
+              }
+              disabled={disabled}
+              className="mt-0.5"
+            />
+            <div className="space-y-0.5">
+              <Label
+                htmlFor="relatorio-exibir-coluna-agrupamento"
+                className="text-[14px] font-medium text-foreground"
+              >
+                Exibir a coluna do agrupamento nos detalhes
+              </Label>
+              <p className="text-[13px] text-muted-foreground">
+                Quando desmarcado, o valor do agrupamento aparece apenas no cabeçalho de cada
+                grupo, sem repetir a coluna nas linhas.
+              </p>
+            </div>
+          </div>
+          <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
+            <ArrowDownAZ className="h-4 w-4 shrink-0" aria-hidden="true" />
+            As linhas serão organizadas em blocos pelo campo selecionado, mantendo a ordenação
+            escolhida dentro de cada grupo.
+          </p>
+        </div>
       )}
     </PageSection>
   )

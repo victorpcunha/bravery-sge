@@ -1,6 +1,7 @@
 'use client'
 
-import { ArrowDown, ArrowUp, Columns3, X } from 'lucide-react'
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { ArrowDown, ArrowUp, Columns3, GripVertical, X } from 'lucide-react'
 import { PageSection } from '@/components/layout/page-section'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
@@ -14,7 +15,16 @@ type Props = {
   disabled?: boolean
 }
 
+type DragState = {
+  id: string
+  fromIndex: number
+  targetIndex: number
+}
+
 export default function ColunasCard({ entidade, colunas, onChange, disabled = false }: Props) {
+  const [drag, setDrag] = useState<DragState | null>(null)
+  const itemRefs = useRef<Map<string, HTMLLIElement>>(new Map())
+
   if (!entidade) {
     return (
       <PageSection
@@ -40,23 +50,84 @@ export default function ColunasCard({ entidade, colunas, onChange, disabled = fa
     )
   }
 
-  const mover = (index: number, direcao: -1 | 1) => {
-    const destino = index + direcao
-    if (destino < 0 || destino >= colunas.length) return
-    const proximas = [...colunas]
-    const [item] = proximas.splice(index, 1)
-    proximas.splice(destino, 0, item)
+  const moverPara = (fromIndex: number, toIndex: number) => {
+    if (fromIndex === toIndex) return
+    if (fromIndex < 0 || fromIndex >= selecionadas.length) return
+    if (toIndex < 0 || toIndex >= selecionadas.length) return
+    const proximas = [...selecionadas]
+    const [item] = proximas.splice(fromIndex, 1)
+    proximas.splice(toIndex, 0, item)
     onChange(proximas)
   }
 
+  const mover = (index: number, direcao: -1 | 1) => {
+    const destino = index + direcao
+    if (destino < 0 || destino >= selecionadas.length) return
+    moverPara(index, destino)
+  }
+
   const remover = (campoId: string) => {
+    if (disabled) return
     onChange(colunas.filter(id => id !== campoId))
+  }
+
+  const iniciarArraste = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    campoId: string,
+    index: number
+  ) => {
+    if (disabled || selecionadas.length < 2) return
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setDrag({ id: campoId, fromIndex: index, targetIndex: index })
+  }
+
+  const moverArraste = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!drag) return
+    event.preventDefault()
+    let targetIndex = selecionadas.length - 1
+    for (let i = 0; i < selecionadas.length; i++) {
+      const el = itemRefs.current.get(selecionadas[i])
+      if (!el) continue
+      const rect = el.getBoundingClientRect()
+      if (event.clientY < rect.top + rect.height / 2) {
+        targetIndex = i
+        break
+      }
+    }
+    setDrag(prev =>
+      prev && prev.targetIndex !== targetIndex ? { ...prev, targetIndex } : prev
+    )
+  }
+
+  const finalizarArraste = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!drag) return
+    event.preventDefault()
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    } catch {
+      // ignorado quando o ponteiro já não está capturado
+    }
+    const { fromIndex, targetIndex } = drag
+    setDrag(null)
+    moverPara(fromIndex, targetIndex)
+  }
+
+  const cancelarArraste = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!drag) return
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    } catch {
+      // ignorado
+    }
+    setDrag(null)
   }
 
   return (
     <PageSection
       title="Colunas e Ordenação"
-      description="Marque os campos que vão aparecer no relatório. As colunas seguem a ordem de seleção e podem ser reordenadas manualmente abaixo."
+      description="Marque os campos que vão aparecer no relatório. As colunas seguem a ordem de seleção e podem ser reordenadas arrastando ou usando as setas."
       actions={
         <span className="text-[13px] text-muted-foreground tabular-nums">
           {selecionadas.length} coluna(s) selecionada(s)
@@ -112,8 +183,8 @@ export default function ColunasCard({ entidade, colunas, onChange, disabled = fa
             <div>
               <h3 className="text-[15px] font-semibold text-foreground">Ordem das Colunas</h3>
               <p className="text-[13px] text-muted-foreground">
-                As colunas aparecem na ordem em que foram selecionadas. Use as setas para
-                reordenar ou o X para remover uma coluna, sem desmarcar as demais.
+                Arraste uma coluna pela alça para movê-la diretamente para a posição desejada ou
+                use as setas para subir/descer. O X remove a coluna sem desmarcar as demais.
               </p>
             </div>
           </div>
@@ -127,11 +198,41 @@ export default function ColunasCard({ entidade, colunas, onChange, disabled = fa
               {selecionadas.map((campoId, index) => {
                 const campo = camposPorId.get(campoId)
                 if (!campo) return null
+                const arrastando = drag?.id === campoId
+                const destinoArraste =
+                  drag !== null && drag.targetIndex === index && drag.fromIndex !== index
                 return (
                   <li
                     key={campoId}
-                    className="flex items-center gap-2 rounded-md border border-border bg-background px-3 py-2"
+                    ref={el => {
+                      if (el) itemRefs.current.set(campoId, el)
+                      else itemRefs.current.delete(campoId)
+                    }}
+                    className={cn(
+                      'flex items-center gap-2 rounded-md border border-border bg-background px-3 py-2 transition-colors',
+                      arrastando && 'border-primary opacity-60',
+                      destinoArraste && 'border-primary ring-2 ring-primary/30'
+                    )}
                   >
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      onPointerDown={e => iniciarArraste(e, campoId, index)}
+                      onPointerMove={moverArraste}
+                      onPointerUp={finalizarArraste}
+                      onPointerCancel={cancelarArraste}
+                      disabled={disabled || selecionadas.length < 2}
+                      aria-label={`Arrastar ${campo.rotulo}`}
+                      title={
+                        selecionadas.length < 2
+                          ? 'Adicione mais colunas para reordenar'
+                          : 'Arrastar para reordenar'
+                      }
+                      className="min-h-[36px] min-w-[36px] shrink-0 cursor-grab touch-none select-none active:cursor-grabbing"
+                    >
+                      <GripVertical className="h-4 w-4" aria-hidden="true" />
+                    </Button>
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-muted text-[12px] font-semibold tabular-nums text-muted-foreground">
                       {index + 1}
                     </span>

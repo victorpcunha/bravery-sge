@@ -277,9 +277,6 @@ export function validarConfigRelatorio(
   }
 
   if (config.agrupamento) {
-    if (!colunas.includes(config.agrupamento)) {
-      return { ok: false, erro: 'O agrupamento deve usar uma coluna selecionada.', filtrosIgnorados: [], filtrosAplicaveis: [] }
-    }
     const campoGrupo = porId.get(config.agrupamento)
     if (!campoGrupo?.agrupar) {
       return { ok: false, erro: 'Este campo não pode ser usado para agrupamento.', filtrosIgnorados: [], filtrosAplicaveis: [] }

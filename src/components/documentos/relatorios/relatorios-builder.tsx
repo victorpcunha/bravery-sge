@@ -57,6 +57,7 @@ function clonarConfig(config: ConfigRelatorio): ConfigRelatorio {
     colunas: [...(config.colunas || [])],
     ordenacao: config.ordenacao ? { ...config.ordenacao } : null,
     agrupamento: config.agrupamento,
+    exibirColunaAgrupamento: config.exibirColunaAgrupamento === true,
   }
 }
 
@@ -109,6 +110,7 @@ export default function RelatoriosBuilder({
         colunas: config.colunas,
         ordenacao: config.ordenacao,
         agrupamento: config.agrupamento,
+        exibirColunaAgrupamento: config.exibirColunaAgrupamento,
       }),
     [config]
   )
@@ -204,10 +206,8 @@ export default function RelatoriosBuilder({
     setPreviewState(null)
     setConfig(prev => {
       let ordenacao = prev.ordenacao
-      let agrupamento = prev.agrupamento
       if (ordenacao && !colunas.includes(ordenacao.campo)) ordenacao = null
-      if (agrupamento && !colunas.includes(agrupamento)) agrupamento = null
-      return { ...prev, colunas, ordenacao, agrupamento }
+      return { ...prev, colunas, ordenacao }
     })
   }
 
@@ -378,7 +378,11 @@ export default function RelatoriosBuilder({
       `Alguns filtros foram limpos porque as opções não estão mais disponíveis: ${avisoFiltrosLimpos.join(', ')}. Revise os filtros antes de gerar o relatório.`
     )
   }
-  if (config.colunas.length > MAX_COLUNAS_AVISO_PDF) {
+  const colunasExibidas =
+    config.agrupamento && !config.exibirColunaAgrupamento
+      ? config.colunas.filter(id => id !== config.agrupamento)
+      : config.colunas
+  if (colunasExibidas.length > MAX_COLUNAS_AVISO_PDF) {
     avisosPreview.push(
       `O PDF ficará denso com mais de ${MAX_COLUNAS_AVISO_PDF} colunas. Considere reduzir a seleção de colunas.`
     )
@@ -451,8 +455,12 @@ export default function RelatoriosBuilder({
         colunas={config.colunas}
         ordenacao={config.ordenacao}
         agrupamento={config.agrupamento}
+        exibirColunaAgrupamento={config.exibirColunaAgrupamento}
         onChangeOrdenacao={ordenacao => setConfig(prev => ({ ...prev, ordenacao }))}
         onChangeAgrupamento={agrupamento => setConfig(prev => ({ ...prev, agrupamento }))}
+        onChangeExibirColunaAgrupamento={exibirColunaAgrupamento =>
+          setConfig(prev => ({ ...prev, exibirColunaAgrupamento }))
+        }
         disabled={exportando}
       />
 

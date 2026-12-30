@@ -48,6 +48,7 @@ export type ConfigResolvida = {
   ordenacao: { campo: CampoCatalogo; direcao: 'asc' | 'desc' } | null
   filtros: FiltroResolvido[]
   filtrosIgnorados: string[]
+  exibirColunaAgrupamento: boolean
 }
 
 function camposPublicos(entidade: EntidadeCatalogo): CampoPublico[] {
@@ -104,6 +105,7 @@ export function resolverConfigRelatorio(
     ordenacao,
     filtros,
     filtrosIgnorados: validacao.filtrosIgnorados,
+    exibirColunaAgrupamento: config.exibirColunaAgrupamento === true,
   }
 }
 
@@ -186,8 +188,20 @@ function formatarLinhas(
     for (const campo of resolvida.colunas) {
       linha[campo.id] = formatarValorCampo(row[campo.coluna], campo.formato, opcoesCampo(campo))
     }
+    if (resolvida.grupo) {
+      linha[resolvida.grupo.id] = formatarValorCampo(
+        row[resolvida.grupo.coluna],
+        resolvida.grupo.formato,
+        opcoesCampo(resolvida.grupo)
+      )
+    }
     return linha
   })
+}
+
+function colunasExibidas(resolvida: ConfigResolvida): CampoCatalogo[] {
+  if (!resolvida.grupo || resolvida.exibirColunaAgrupamento) return resolvida.colunas
+  return resolvida.colunas.filter(campo => campo.id !== resolvida.grupo!.id)
 }
 
 async function consultarContagensGrupo(
@@ -266,7 +280,7 @@ export async function consultarPrevisualizacao(input: {
     pagina,
     totalPaginas: totalPaginas(total, TAMANHO_PAGINA_PREVIEW),
     tamanhoPagina: TAMANHO_PAGINA_PREVIEW,
-    colunas: resolvida.colunas.map(c => ({
+    colunas: colunasExibidas(resolvida).map(c => ({
       campo: c.id,
       rotulo: c.rotulo,
       tipo: c.tipo as TipoCampo,
@@ -494,6 +508,24 @@ async function buscarOpcoesPorIds(
     }
     return Array.from(mapa.values())
   }
+  if (fonte === 'subetapas') {
+    const { data: subs } = await supabase
+      .from('academico_subetapas')
+      .select('id, nome, etapa_ensino_id')
+      .in('id', unicos)
+    const rows = (subs || []) as Array<{ id: string; nome: string | null; etapa_ensino_id: string | null }>
+    const etapaIds = Array.from(new Set(rows.map(r => r.etapa_ensino_id).filter(Boolean) as string[]))
+    if (etapaIds.length === 0) return []
+    const { data: etapas } = await supabase
+      .from('academico_etapas_ensino')
+      .select('id')
+      .eq('school_id', schoolId)
+      .in('id', etapaIds)
+    const permitidas = new Set(((etapas || []) as Array<{ id: string }>).map(e => e.id))
+    return rows
+      .filter(r => r.etapa_ensino_id && permitidas.has(r.etapa_ensino_id))
+      .map(r => ({ valor: r.id, rotulo: r.nome || '—' }))
+  }
   return []
 }
 
@@ -568,6 +600,50 @@ async function consultarOpcoesDinamicas(input: {
       termo,
       selecionados
     )
+  }
+
+  if (fonte === 'subetapas') {
+    const { data: etapasData, error: erroEtapas } = await supabase
+      .from('academico_etapas_ensino')
+      .select('id, ano_letivo_id')
+      .eq('school_id', schoolId)
+    if (erroEtapas) throw erroEtapas
+    let etapas = (etapasData || []) as Array<{ id: string; ano_letivo_id: string | null }>
+
+    const depAno = await valoresPorFiltroDeDependencia(aplicaveis, 'ano_letivo')
+    if (depAno.incluir) {
+      const set = new Set(depAno.incluir)
+      etapas = etapas.filter(e => e.ano_letivo_id && set.has(e.ano_letivo_id))
+    }
+    if (depAno.excluir.length > 0) {
+      const set = new Set(depAno.excluir)
+      etapas = etapas.filter(e => !e.ano_letivo_id || !set.has(e.ano_letivo_id))
+    }
+
+    const depEtapa = await valoresPorFiltroDeDependencia(aplicaveis, 'etapa')
+    if (depEtapa.incluir) {
+      const set = new Set(depEtapa.incluir)
+      etapas = etapas.filter(e => set.has(e.id))
+    }
+    if (depEtapa.excluir.length > 0) {
+      const set = new Set(depEtapa.excluir)
+      etapas = etapas.filter(e => !set.has(e.id))
+    }
+
+    const etapaIds = etapas.map(e => e.id)
+    if (etapaIds.length === 0) return []
+
+    const { data: subData, error: erroSub } = await supabase
+      .from('academico_subetapas')
+      .select('id, nome, etapa_ensino_id')
+      .in('etapa_ensino_id', etapaIds)
+    if (erroSub) throw erroSub
+    const opcoes = ((subData || []) as Array<{ id: string; nome: string | null }>).map(r => ({
+      valor: r.id,
+      rotulo: r.nome || '—',
+    }))
+    const selecionadas = await buscarOpcoesPorIds('subetapas', schoolId, selecionados)
+    return ordenarEfiltrarOpcoes([...opcoes, ...selecionadas], termo, selecionados)
   }
 
   if (fonte === 'turmas') {

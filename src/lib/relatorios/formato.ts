@@ -1,5 +1,6 @@
 import { formatarCpf, formatarData, nomeTitulo, parseDataLocal } from '@/lib/documentos-pdf'
 import { nomesTurnos } from '@/lib/matriculas-regras'
+import { DIAS_HORARIO, normalizarDiaHorario } from '@/lib/turma-horarios'
 import { labelSituacaoMatricula } from '@/lib/situacoes-matricula'
 import {
   OPERADOR_LABEL,
@@ -63,6 +64,11 @@ export const TIPO_VINCULO_LABEL: Record<string, string> = {
   '5': 'Outro',
 }
 
+export const TURMA_SITUACAO_LABEL: Record<string, string> = {
+  ativa: 'Ativa',
+  fechada: 'Fechada',
+}
+
 export const FORMA_INGRESSO_LABEL: Record<string, string> = {
   Normal: 'Normal',
   'Lista de espera': 'Lista de espera',
@@ -71,17 +77,45 @@ export const FORMA_INGRESSO_LABEL: Record<string, string> = {
   'Transferido de outra rede de ensino': 'Transferido de outra rede de ensino',
 }
 
-function normalizarLista(valor: unknown): string[] {
-  if (Array.isArray(valor)) return valor.map(v => String(v)).filter(Boolean)
+function normalizarItens(valor: unknown): unknown[] {
+  if (Array.isArray(valor)) return valor
   if (typeof valor === 'string') {
     try {
       const parsed = JSON.parse(valor)
-      if (Array.isArray(parsed)) return parsed.map(v => String(v)).filter(Boolean)
+      if (Array.isArray(parsed)) return parsed
     } catch {
-      return valor.trim() ? [valor] : []
+      // não é JSON: trata como item único
     }
+    return valor.trim() ? [valor] : []
   }
   return []
+}
+
+function normalizarLista(valor: unknown): string[] {
+  return normalizarItens(valor)
+    .map(v => String(v))
+    .filter(Boolean)
+}
+
+function formatarDiasFuncionamento(valor: unknown): string {
+  const itens = normalizarItens(valor)
+  const reconhecidos = new Set<string>()
+  const naoReconhecidos: string[] = []
+
+  for (const item of itens) {
+    const texto = typeof item === 'string' ? item.trim() : String(item ?? '').trim()
+    if (!texto) continue
+    const chave = normalizarDiaHorario(texto)
+    if (chave) {
+      reconhecidos.add(chave)
+    } else if (!naoReconhecidos.includes(texto)) {
+      naoReconhecidos.push(texto)
+    }
+  }
+
+  const ordenados = DIAS_HORARIO.filter(dia => reconhecidos.has(dia.chave)).map(dia => dia.rotulo)
+  const todos = [...ordenados, ...naoReconhecidos]
+  return todos.length > 0 ? todos.join(', ') : PLACEHOLDER_VAZIO
 }
 
 function formatarDataHora(valor: string): string {
@@ -108,8 +142,11 @@ export function formatarValorCampo(
   if (valor === null || valor === undefined) return PLACEHOLDER_VAZIO
 
   if (formato === 'turnos') {
-    const turnos = nomesTurnos(normalizarLista(valor))
+    const turnos = nomesTurnos(normalizarItens(valor))
     return turnos.length > 0 ? capitalizarLista(turnos) : PLACEHOLDER_VAZIO
+  }
+  if (formato === 'dias_funcionamento') {
+    return formatarDiasFuncionamento(valor)
   }
   if (formato === 'lista') {
     const lista = normalizarLista(valor)
@@ -195,6 +232,7 @@ export const ENUM_LABELS: Record<string, Record<string, string>> = {
   tipo_ocorrencia: TIPO_OCORRENCIA_LABEL,
   tipo_vinculo: TIPO_VINCULO_LABEL,
   forma_ingresso: FORMA_INGRESSO_LABEL,
+  turma_situacao: TURMA_SITUACAO_LABEL,
 }
 
 export const ENUM_FIELD_FORMAT: Record<string, string> = {

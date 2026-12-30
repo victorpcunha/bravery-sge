@@ -474,6 +474,14 @@ Sistema de Gestão Escolar completo: turmas, quadro de aulas, indicadores de ava
   - **Pendências de ambiente**: executar QA manual dos cenários 3.1–3.15 do `quickstart.md` (T012, T016, T020, T022–T026, T029) em escola com Etapas/Subetapas/Matrizes de teste; validar cópia de turmas, legado e Censo em ambiente real.
   - Notas: 0 migrations; 0 novas deps npm; 0 novas rotas/permissões; 0 alterações no Censo; `turmas-copia.ts` sem alteração estrutural (já copia composição/Subetapas/disciplinas por Etapa).
 
+- **Relatórios Customizados — Ajustes de Campos, Colunas e Agrupamento (spec 069, implementada 2026-12-30)**:
+  - Spec + plan + research + data-model + contracts + quickstart + tasks em `specs/069-relatorios-ajustes-campos/`.
+  - **Campos**: Alunos Matriculados passa a usar WhatsApp + Telefone Secundário (`telefone_secundario`), sem Matrícula Ativa/Turma Ativa, com Situação da Turma (Ativa/Fechada) e Subetapa no grupo Etapa; Turmas troca Turma Ativa/Turma Fechada por Situação da Turma e adiciona Subetapas; Profissionais usa WhatsApp + Telefone Secundário (sem Telefone Celular/Fixo); Responsáveis adiciona Subetapa; Ocorrências permanecem somente Positiva/Negativa. Turnos corrigidos (`[object Object]` → nomes) e Dias de Funcionamento normalizados para nomes canônicos via `turma-horarios`.
+  - **Reordenação/Agrupamento**: `ColunasCard` ganhou drag-and-drop por Pointer Events (mouse/toque) com alça e indicador visual, mantendo setas ↑/↓ e X; `OrdenacaoCard` permite agrupar por qualquer campo agrupável (mesmo fora das colunas) e oferece "Exibir a coluna do agrupamento nos detalhes" (padrão desmarcado). `ConfigRelatorio.exibirColunaAgrupamento` é persistido em `relatorios_preferencias.exibir_coluna_agrupamento`; preview/PDF filtram a coluna oculta; zero colunas visíveis renderiza resumo por grupo; `compatibilidade.ts` sanitiza preferências antigas (aliases/descarte de campos obsoletos).
+  - **Situação da Turma**: listagem exibe somente Fechada/Ativa (sem Inativa); removidos handler/action mortos `toggleTurmaAtiva` e filtros legados de `turmas.ativo` em Dashboard/Censo/Rematrícula; coluna `turmas.ativo` mantida no banco sem uso como filtro de negócio.
+  - **Migration (aplicar via SQL Editor)**: `supabase-migrations/patch_relatorios_ajustes.sql` (coluna `exibir_coluna_agrupamento` + colunas nas views `relatorios_vw_matriculas/turmas/profissionais/responsaveis`; idempotente). **Pendência de ambiente**: aplicar migration e executar QA manual do `specs/069-relatorios-ajustes-campos/quickstart.md` §§1–12.
+  - **Verificado**: `npx tsc --noEmit` limpo, `npx next build` verde (61 páginas/mesmas rotas), smoke Node dos helpers puros OK (`formatarValorCampo`, `validarConfigRelatorio`, `sanitizarConfigRelatorio`); eslint sem novos achados nos arquivos alterados (baseline pré-existente em `page.tsx`/`turmas.ts`/`censo-regras.ts`/`rematriculas.ts`). 0 novas deps npm; 0 novas rotas/permissões.
+
 ## Known Issues
 - All server actions use `'use server'` + `getSupabaseAdmin()` (service_role, bypass RLS)
 - `academico_anos_letivos` usa coluna `status` (string), NÃO `ativo` (boolean)
@@ -763,10 +771,10 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/068-turma-multietapa-subetapas/plan.md
-Feature: Turma Multietapa, Subetapas e Disciplinas por Etapa de Ensino
-Spec: specs/068-turma-multietapa-subetapas/spec.md
-Data model: specs/068-turma-multietapa-subetapas/data-model.md
-Quickstart: specs/068-turma-multietapa-subetapas/quickstart.md
-Contracts: specs/068-turma-multietapa-subetapas/contracts/
+Current plan: specs/069-relatorios-ajustes-campos/plan.md
+Feature: Ajustes de Campos, Colunas e Agrupamento nos Relatórios Customizados
+Spec: specs/069-relatorios-ajustes-campos/spec.md
+Data model: specs/069-relatorios-ajustes-campos/data-model.md
+Quickstart: specs/069-relatorios-ajustes-campos/quickstart.md
+Contracts: specs/069-relatorios-ajustes-campos/contracts/
 <!-- SPECKIT END -->

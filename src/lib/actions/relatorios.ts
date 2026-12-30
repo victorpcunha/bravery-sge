@@ -26,6 +26,7 @@ import {
   type PreferenciaRelatorioDTO,
   type PrevisualizacaoRelatorio,
 } from '@/lib/relatorios/tipos'
+import { sanitizarConfigRelatorio } from '@/lib/relatorios/compatibilidade'
 import {
   validarConfigRelatorio,
   validarNomePreferencia,
@@ -109,6 +110,7 @@ function validarConfigParaExecucao(
     colunas: config.colunas,
     ordenacao: config.ordenacao,
     agrupamento: config.agrupamento,
+    exibirColunaAgrupamento: config.exibirColunaAgrupamento === true,
   }
 }
 
@@ -131,6 +133,7 @@ function validarConfigParaPreferencia(
     colunas: config.colunas,
     ordenacao: config.ordenacao,
     agrupamento: config.agrupamento,
+    exibirColunaAgrupamento: config.exibirColunaAgrupamento === true,
   }
 }
 
@@ -294,6 +297,7 @@ type PreferenciaRow = {
   colunas: unknown
   ordenacao: unknown
   agrupamento: string | null
+  exibir_coluna_agrupamento: boolean | null
   criado_por: string | null
   atualizado_por: string | null
   created_at: string
@@ -311,13 +315,14 @@ type PreferenciaSnapshot = {
   colunas: unknown
   ordenacao: unknown
   agrupamento: string | null
+  exibir_coluna_agrupamento: boolean | null
   criado_por: string | null
   atualizado_por: string | null
 }
 
 const SELECT_PREFERENCIA =
   'id, school_id, nome, entidade, filtros, colunas, ordenacao, agrupamento, ' +
-  'criado_por, atualizado_por, created_at, updated_at, ' +
+  'exibir_coluna_agrupamento, criado_por, atualizado_por, created_at, updated_at, ' +
   'criador:criado_por(nome_completo), atualizador:atualizado_por(nome_completo)'
 
 function nomeEmbedded(
@@ -361,13 +366,14 @@ function parseOrdenacao(valor: unknown): ConfigRelatorio['ordenacao'] {
 }
 
 function configDaPreferencia(row: PreferenciaRow): ConfigRelatorio {
-  return {
+  return sanitizarConfigRelatorio(row.entidade, {
     entidade: row.entidade,
     filtros: parseJsonArray(row.filtros) as FiltroRelatorio[],
     colunas: parseJsonArray(row.colunas).filter((v): v is string => typeof v === 'string'),
     ordenacao: parseOrdenacao(row.ordenacao),
     agrupamento: row.agrupamento || null,
-  }
+    exibirColunaAgrupamento: row.exibir_coluna_agrupamento === true,
+  })
 }
 
 function preferenciaDTO(row: PreferenciaRow): PreferenciaRelatorioDTO {
@@ -394,6 +400,7 @@ function snapshotPreferencia(row: PreferenciaRow): PreferenciaSnapshot {
     colunas: row.colunas,
     ordenacao: row.ordenacao,
     agrupamento: row.agrupamento,
+    exibir_coluna_agrupamento: row.exibir_coluna_agrupamento,
     criado_por: row.criado_por,
     atualizado_por: row.atualizado_por,
   }
@@ -459,6 +466,7 @@ export async function salvarPreferenciaRelatorio(input: {
     colunas: config.colunas,
     ordenacao: config.ordenacao,
     agrupamento: config.agrupamento,
+    exibir_coluna_agrupamento: config.exibirColunaAgrupamento,
     criado_por: ator.atorId,
     atualizado_por: ator.atorId,
   }
@@ -522,6 +530,7 @@ export async function atualizarPreferenciaRelatorio(input: {
     colunas: config.colunas,
     ordenacao: config.ordenacao,
     agrupamento: config.agrupamento,
+    exibir_coluna_agrupamento: config.exibirColunaAgrupamento,
     atualizado_por: ator.atorId,
     updated_at: new Date().toISOString(),
   }

@@ -40,6 +40,14 @@ export async function exportarRelatorioPdf(input: {
     throw new Error('Selecione ao menos uma coluna para gerar o relatório.')
   }
 
+  const campoAgrupamento = input.config.agrupamento
+    ? input.entidade.campos.find(c => c.id === input.config.agrupamento)
+    : null
+  const colunasExibidas =
+    campoAgrupamento && !input.config.exibirColunaAgrupamento
+      ? colunas.filter(c => c.campo !== campoAgrupamento.id)
+      : colunas
+
   // Abre a aba sincronamente, antes de qualquer await, para não ser bloqueada pelo navegador.
   const janela = window.open('', '_blank')
   if (!janela) {
@@ -100,9 +108,6 @@ export async function exportarRelatorioPdf(input: {
     if (linhas.length > limiteEfetivo) linhas = linhas.slice(0, limiteEfetivo)
 
     const cortado = total > LIMITE_EXPORTACAO_RELATORIO
-    const campoAgrupamento = input.config.agrupamento
-      ? input.entidade.campos.find(c => c.id === input.config.agrupamento)
-      : null
 
     const [{ pdf }, modulo] = await Promise.all([
       import('@react-pdf/renderer'),
@@ -114,7 +119,7 @@ export async function exportarRelatorioPdf(input: {
       entidadeNome: input.entidade.nome,
       escola,
       dataEmissao: '',
-      colunas,
+      colunas: colunasExibidas,
       filtrosAplicados: input.filtrosAplicados,
       agrupamento: campoAgrupamento
         ? { campo: campoAgrupamento.id, rotulo: campoAgrupamento.rotulo }

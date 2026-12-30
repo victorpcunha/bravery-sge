@@ -17,6 +17,7 @@ export type FonteOpcoesDinamica =
   | 'funcoes'
   | 'responsaveis'
   | 'profissionais_nomes'
+  | 'subetapas'
 
 export type CampoCatalogo = CampoPublico & {
   /** Coluna usada para exibição/ordenação/agrupamento. */
@@ -212,6 +213,18 @@ function campoEtapa(): CampoCatalogo {
   )
 }
 
+function campoSubetapa(): CampoCatalogo {
+  return campoReferencia(
+    'subetapa',
+    'etapa',
+    'Subetapa',
+    'subetapa_nome',
+    'subetapa_id',
+    'subetapas',
+    ['ano_letivo', 'etapa']
+  )
+}
+
 function campoTurma(rotulo = 'Turma'): CampoCatalogo {
   return campoReferencia(
     'turma',
@@ -281,7 +294,7 @@ const MATRICULAS: EntidadeCatalogo = {
     campoTexto('aluno_filiacao_2', 'aluno', 'Filiação 2', 'aluno_filiacao_2', { formato: 'texto_titulo' }),
     campoTexto('aluno_email', 'aluno', 'E-mail', 'aluno_email'),
     campoTexto('aluno_whatsapp', 'aluno', 'WhatsApp', 'aluno_whatsapp'),
-    campoTexto('aluno_telefone_celular', 'aluno', 'Telefone Celular', 'aluno_telefone_celular'),
+    campoTexto('aluno_telefone_secundario', 'aluno', 'Telefone Secundário', 'aluno_telefone_secundario'),
     campoTexto('aluno_logradouro', 'aluno', 'Logradouro', 'aluno_logradouro'),
     campoTexto('aluno_numero', 'aluno', 'Número do Endereço', 'aluno_numero'),
     campoTexto('aluno_bairro', 'aluno', 'Bairro', 'aluno_bairro'),
@@ -293,13 +306,13 @@ const MATRICULAS: EntidadeCatalogo = {
     campoTexto('matricula_codigo_inep', 'matricula', 'Código INEP da Matrícula', 'matricula_codigo_inep'),
     campoTexto('matricula_codigo', 'matricula', 'Código da Matrícula', 'matricula_codigo'),
     campoNumero('matricula_numero_chamada', 'matricula', 'Número de Chamada', 'matricula_numero_chamada'),
-    campoBooleano('matricula_ativa', 'matricula', 'Matrícula Ativa', 'matricula_ativa'),
     campoTurma('Turma'),
     campoTexto('turma_codigo_inep', 'turma', 'Código INEP da Turma', 'turma_codigo_inep'),
     campoLista('turma_turnos', 'turma', 'Turnos', 'turma_turnos', 'turnos'),
-    campoBooleano('turma_ativa', 'turma', 'Turma Ativa', 'turma_ativa'),
+    campoEnum('turma_situacao', 'turma', 'Situação da Turma', 'turma_situacao', 'turma_situacao'),
     ...camposAnoLetivo(),
     campoEtapa(),
+    campoSubetapa(),
     ...camposEscola(true),
   ],
 }
@@ -325,15 +338,15 @@ const TURMAS: EntidadeCatalogo = {
   campos: [
     campoTexto('turma_nome', 'turma', 'Nome da Turma', 'turma_nome'),
     campoTexto('turma_codigo_inep', 'turma', 'Código INEP', 'turma_codigo_inep'),
-    campoBooleano('turma_ativa', 'turma', 'Turma Ativa', 'turma_ativa'),
+    campoEnum('turma_situacao', 'turma', 'Situação da Turma', 'turma_situacao', 'turma_situacao'),
     campoNumero('turma_capacidade', 'turma', 'Capacidade de Alunos', 'turma_capacidade'),
     campoLista('turma_turnos', 'turma', 'Turnos', 'turma_turnos', 'turnos'),
-    campoLista('turma_dias_funcionamento', 'turma', 'Dias de Funcionamento', 'turma_dias_funcionamento'),
+    campoLista('turma_dias_funcionamento', 'turma', 'Dias de Funcionamento', 'turma_dias_funcionamento', 'dias_funcionamento'),
     campoLista('turma_tipos', 'turma', 'Tipos de Turma', 'turma_tipos'),
     campoData('turma_criada_em', 'turma', 'Data de Cadastro', 'turma_criada_em'),
-    campoBooleano('turma_fechada', 'turma', 'Turma Fechada', 'turma_fechada'),
     ...camposAnoLetivo(),
     campoEtapa(),
+    campoTexto('subetapas_nomes', 'etapa', 'Subetapas', 'subetapas_nomes'),
     ...camposEscola(),
     campoTexto('profissionais_nomes', 'profissionais', 'Profissionais da Turma', 'profissionais_nomes'),
   ],
@@ -361,9 +374,8 @@ const PROFISSIONAIS: EntidadeCatalogo = {
     campoData('pessoa_data_nascimento', 'pessoa', 'Data de Nascimento', 'pessoa_data_nascimento'),
     campoEnum('pessoa_sexo', 'pessoa', 'Sexo', 'pessoa_sexo', 'sexo'),
     campoTexto('pessoa_email', 'pessoa', 'E-mail', 'pessoa_email'),
-    campoTexto('pessoa_telefone_celular', 'pessoa', 'Telefone Celular', 'pessoa_telefone_celular'),
-    campoTexto('pessoa_telefone_fixo', 'pessoa', 'Telefone Fixo', 'pessoa_telefone_fixo'),
     campoTexto('pessoa_whatsapp', 'pessoa', 'WhatsApp', 'pessoa_whatsapp'),
+    campoTexto('pessoa_telefone_secundario', 'pessoa', 'Telefone Secundário', 'pessoa_telefone_secundario'),
     campoReferencia('funcao', 'vinculo', 'Função', 'funcao_nome', 'funcao_id', 'funcoes'),
     campoEnum('vinculo_regime', 'vinculo', 'Regime de Contratação', 'vinculo_regime', 'regime'),
     campoEnum('vinculo_situacao', 'vinculo', 'Situação do Vínculo', 'vinculo_situacao', 'situacao_vinculo'),
@@ -412,6 +424,7 @@ const RESPONSAVEIS: EntidadeCatalogo = {
     campoTurma('Turma'),
     ...camposAnoLetivo(),
     campoEtapa(),
+    campoSubetapa(),
     ...camposEscola(),
   ],
 }

@@ -388,7 +388,6 @@ async function buscarTurmasSemProfessor(schoolId: string, anoLetivoId: string) {
     )
     .eq('turmas.school_id', schoolId)
     .eq('turmas.ano_letivo_id', anoLetivoId)
-    .eq('turmas.ativo', true)
 
   const { data: disciplinasData } = await query
   if (!disciplinasData || disciplinasData.length === 0) {

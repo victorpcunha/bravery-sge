@@ -106,6 +106,7 @@ export type ConfigRelatorio = {
   colunas: string[]
   ordenacao: OrdenacaoRelatorio
   agrupamento: string | null
+  exibirColunaAgrupamento: boolean
 }
 
 export type ModoRelatorio = 'novo' | 'usar' | 'editar'
@@ -120,6 +121,7 @@ export type FormatoCampo =
   | 'sim_nao'
   | 'enum'
   | 'turnos'
+  | 'dias_funcionamento'
   | 'lista'
 
 export type OpcaoFiltro = {
@@ -224,7 +226,14 @@ export const MAX_COLUNAS_AVISO_PDF = 12
 export const MAX_COLUNAS_RETRATO = 6
 
 export function configInicial(entidade = ''): ConfigRelatorio {
-  return { entidade, filtros: [], colunas: [], ordenacao: null, agrupamento: null }
+  return {
+    entidade,
+    filtros: [],
+    colunas: [],
+    ordenacao: null,
+    agrupamento: null,
+    exibirColunaAgrupamento: false,
+  }
 }
 
 export function configVazia(config: ConfigRelatorio): boolean {

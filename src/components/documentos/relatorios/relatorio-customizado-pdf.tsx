@@ -286,36 +286,39 @@ export function RelatorioCustomizadoPdf({
               </Text>
             ) : (
               <View>
-                <View fixed style={styles.tableHeader}>
-                  {colunas.map((coluna, i) => (
-                    <Text
-                      key={coluna.campo}
-                      style={[
-                        styles.thText,
-                        {
-                          flexGrow: pesos[i] / totalPesos,
-                          flexBasis: 0,
-                          fontSize: dim.headerFont,
-                          paddingVertical: dim.paddingV,
-                          paddingHorizontal: dim.paddingH,
-                        },
-                      ]}
-                    >
-                      {coluna.rotulo}
-                    </Text>
-                  ))}
-                </View>
+                {colunas.length > 0 && (
+                  <View fixed style={styles.tableHeader}>
+                    {colunas.map((coluna, i) => (
+                      <Text
+                        key={coluna.campo}
+                        style={[
+                          styles.thText,
+                          {
+                            flexGrow: pesos[i] / totalPesos,
+                            flexBasis: 0,
+                            fontSize: dim.headerFont,
+                            paddingVertical: dim.paddingV,
+                            paddingHorizontal: dim.paddingH,
+                          },
+                        ]}
+                      >
+                        {coluna.rotulo}
+                      </Text>
+                    ))}
+                  </View>
+                )}
 
-                {grupos
-                  ? grupos.map(grupo => (
-                      <View key={grupo.valor}>
-                        <View style={styles.grupoRow} wrap={false}>
-                          <Text style={[styles.grupoTexto, { fontSize: dim.headerFont + 0.5 }]}>
-                            {agrupamento?.rotulo}: {grupo.valor} ({grupo.linhas.length}{' '}
-                            registro{grupo.linhas.length === 1 ? '' : 's'})
-                          </Text>
-                        </View>
-                        {grupo.linhas.map((linha, index) => (
+                {grupos ? (
+                  grupos.map(grupo => (
+                    <View key={grupo.valor}>
+                      <View style={styles.grupoRow} wrap={false}>
+                        <Text style={[styles.grupoTexto, { fontSize: dim.headerFont + 0.5 }]}>
+                          {agrupamento?.rotulo}: {grupo.valor} ({grupo.linhas.length}{' '}
+                          registro{grupo.linhas.length === 1 ? '' : 's'})
+                        </Text>
+                      </View>
+                      {colunas.length > 0 &&
+                        grupo.linhas.map((linha, index) => (
                           <LinhaPdf
                             key={index}
                             linha={linha}
@@ -326,19 +329,21 @@ export function RelatorioCustomizadoPdf({
                             zebra={index % 2 === 1}
                           />
                         ))}
-                      </View>
-                    ))
-                  : linhas.map((linha, index) => (
-                      <LinhaPdf
-                        key={index}
-                        linha={linha}
-                        colunas={colunas}
-                        pesos={pesos}
-                        totalPesos={totalPesos}
-                        dim={dim}
-                        zebra={index % 2 === 1}
-                      />
-                    ))}
+                    </View>
+                  ))
+                ) : colunas.length > 0 ? (
+                  linhas.map((linha, index) => (
+                    <LinhaPdf
+                      key={index}
+                      linha={linha}
+                      colunas={colunas}
+                      pesos={pesos}
+                      totalPesos={totalPesos}
+                      dim={dim}
+                      zebra={index % 2 === 1}
+                    />
+                  ))
+                ) : null}
               </View>
             )}
           </View>

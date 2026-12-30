@@ -4301,7 +4301,6 @@ export async function validarVinculosAluno(schoolId: string): Promise<ErroValida
     .select('aluno_id, turma_id, turmas!inner(id, nome, tipos_turma, etapa_codigo, tipo_mediacao, iftp, fgb)')
     .eq('school_id', schoolId)
     .eq('ativo', true)
-    .eq('turmas.ativo', true)
 
   if (error || !matriculas?.length) return erros
 
@@ -4549,7 +4548,6 @@ export async function validarHorariosCoincidentes(schoolId: string): Promise<Err
     `)
     .eq('school_id', schoolId)
     .eq('ativo', true)
-    .eq('turmas.ativo', true)
     .in('turmas.tipo_mediacao', ['Presencial', '1'])
 
   if (error || !matriculas?.length) return erros

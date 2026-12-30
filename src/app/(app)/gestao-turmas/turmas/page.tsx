@@ -26,7 +26,7 @@ import {
   normalizarSituacaoAno,
 } from '@/lib/turmas-contexto'
 import {
-  getTurmas, deleteTurma, toggleTurmaAtiva,
+  getTurmas, deleteTurma,
   getAnoLetivoAtivo, getAnosLetivosAdmin,
 } from '@/lib/actions/turmas'
 import { TurmaForm } from './TurmaForm'
@@ -212,14 +212,6 @@ export default function TurmasPage() {
       setDeleteId(null)
       void recarregar()
     } catch (e: any) { toast.error(e?.message || 'Erro ao excluir') }
-  }
-
-  const handleToggleAtiva = async (id: string, ativo: boolean) => {
-    try {
-      await toggleTurmaAtiva(id, ativo, pessoaId)
-      toast.success(ativo ? 'Turma ativada' : 'Turma inativada')
-      void recarregar()
-    } catch (e: any) { toast.error(e?.message || 'Erro ao alterar status') }
   }
 
   if (authLoading) {
@@ -430,9 +422,7 @@ export default function TurmasPage() {
                         {t.fechada ? (
                           <StatusBadge status="warning">Fechada</StatusBadge>
                         ) : (
-                          <StatusBadge status={t.ativo ? 'success' : 'muted'}>
-                            {t.ativo ? 'Ativa' : 'Inativa'}
-                          </StatusBadge>
+                          <StatusBadge status="success">Ativa</StatusBadge>
                         )}
                       </TableCell>
                       <TableCell>
