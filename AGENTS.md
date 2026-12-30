@@ -726,13 +726,21 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
   - **Verificado**: `npx tsc --noEmit` limpo; `npx next build` verde (61 páginas, mesmas rotas); smoke Node dos helpers puros OK; `npx eslint` sem achados novos (apenas baseline pré-existente de `any`/`set-state-in-effect` em `page.tsx`/`turmas.ts`). **Pendência de ambiente**: QA manual dos cenários 3.1–3.12 de `specs/064-turmas-ano-planejamento/quickstart.md` (T013) em escola com ano ativo + ano em planejamento.
   - Notas: 0 migrations; 0 novas deps npm; 0 novas rotas/recursos de permissão; 0 alterações no Censo.
 
+- **Dias e Horários de Funcionamento da Turma e Regra do Censo (spec 065, implementada 2026-12-30)**:
+  - Spec/plan/research/data-model/contracts/quickstart/tasks em `specs/065-turma-dias-horarios-censo/`.
+  - **Modal de Turma**: cards Turno da Turma + Dias de Funcionamento consolidados em **"Turnos e Dias de funcionamento"**; subcard **"Dias e Horários de Funcionamento"** com pills de dias, pergunta **"Todos os dias com mesmo horário?"** (pills Sim/Não, padrão Sim), modo Sim em destaque (horário compartilhado = horário do Turno, Total por dia e Carga horária semanal em HH:MM) e modo Não com lista só dos dias marcados (TimePicker Inicial/Final obrigatórios, Duração por dia, Carga Horária Semanal readOnly em HH:MM); validação inline + servidor com regra do Censo (HH:MM, horas 00–23, minutos múltiplos de 5, início < fim). `TimePicker` ganhou `invalid` opcional; `PillToggleGroup` ganhou `aria-pressed`.
+  - **Arquivos**: `src/lib/turma-horarios.ts` (novo, neutro: catálogo de dias/campos 7–13, validação, duração/carga HH:MM, montagem dos campos efetivos, `horariosParaCenso`, `validarHorariosCenso`); `src/components/turmas/dias-horarios-funcionamento.tsx` (novo subcard); `TurmaForm.tsx`; `src/lib/actions/turmas.ts` (validação/normalização em `createTurma`/`updateTurma` + tipos); `turmas-copia.ts` (copia `dias_mesmo_horario`); `censo.ts` e `censo-regras.ts` (campos 7–13 só da configuração da turma; removida derivação do Quadro de Aulas; Presencial exige ≥1 dia válido; Semipresencial/EAD exporta nulo e não gera erro por configuração interna; duplicadas usam a mesma fonte).
+  - **Persistência**: reutiliza `turmas.horario_domingo..horario_sabado` (`HH:MM-HH:MM`, nulo em dia não selecionado) + nova coluna `turmas.dias_mesmo_horario BOOLEAN NOT NULL DEFAULT TRUE`; migration `supabase-migrations/patch_turma_dias_horarios_censo.sql` faz backfill idempotente de turmas legadas com dias + turno válidos (modo Sim), preservando `horario_*` existentes — **aplicar via SQL Editor antes de publicar/testar**.
+  - **Verificado**: `npx tsc --noEmit` limpo; `npx next build` verde (61 páginas, mesmas rotas); smoke Node dos helpers puros OK; `npx eslint` sem achados nos arquivos novos (`turma-horarios.ts`, `dias-horarios-funcionamento.tsx`, `time-picker.tsx`, `pill-toggle.tsx`, `turmas-copia.ts`) e apenas baseline pré-existente em `TurmaForm.tsx`/`turmas.ts`/`censo.ts`/`censo-regras.ts`. **Pendências de ambiente**: aplicar migration via SQL Editor e executar QA manual dos cenários 3.1–3.15 de `specs/065-turma-dias-horarios-censo/quickstart.md` (T002, T013, T017, T021–T026).
+  - Notas: 1 migration (a aplicar); 0 novas deps npm; 0 novas rotas/recursos de permissão; 1 componente novo + 1 módulo neutro; Quadro de Aulas inalterado.
+
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/064-turmas-ano-planejamento/plan.md
-Feature: Bloqueio de Criação e Cópia de Turmas em Ano Letivo Não Ativo
-Spec: specs/064-turmas-ano-planejamento/spec.md
-Data model: specs/064-turmas-ano-planejamento/data-model.md
-Quickstart: specs/064-turmas-ano-planejamento/quickstart.md
-Contracts: specs/064-turmas-ano-planejamento/contracts/
+Current plan: specs/065-turma-dias-horarios-censo/plan.md
+Feature: Dias e Horários de Funcionamento da Turma e Regra do Censo (Campos 7 a 13)
+Spec: specs/065-turma-dias-horarios-censo/spec.md
+Data model: specs/065-turma-dias-horarios-censo/data-model.md
+Quickstart: specs/065-turma-dias-horarios-censo/quickstart.md
+Contracts: specs/065-turma-dias-horarios-censo/contracts/
 <!-- SPECKIT END -->

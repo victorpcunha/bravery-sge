@@ -111,6 +111,7 @@ type TurmaRow = {
   multietapa_subetapas_ids: unknown
   turnos: unknown
   dias_funcionamento: unknown
+  dias_mesmo_horario: boolean | null
   tipos_turma: unknown
   organizacao_curricular: unknown
   areas_itinerario: unknown
@@ -953,6 +954,7 @@ export async function copiarTurmas(input: CopiarTurmasInput): Promise<ResultadoC
       multietapa_subetapas_ids: subetapasDestinoIds,
       turnos: comoArrayJson(turma.turnos),
       dias_funcionamento: comoArrayJson(turma.dias_funcionamento),
+      dias_mesmo_horario: turma.dias_mesmo_horario ?? true,
       tipos_turma: comoArrayJson(turma.tipos_turma),
       organizacao_curricular: comoArrayJson(turma.organizacao_curricular),
       areas_itinerario: comoArrayJson(turma.areas_itinerario),

@@ -42,9 +42,10 @@ type TimePickerProps = {
   disabled?: boolean
   placeholder?: string
   ariaLabel?: string
+  invalid?: boolean
 }
 
-export function TimePicker({ value, onChange, disabled, placeholder = 'Selecionar', ariaLabel }: TimePickerProps) {
+export function TimePicker({ value, onChange, disabled, placeholder = 'Selecionar', ariaLabel, invalid: invalidProp }: TimePickerProps) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState(value || '')
   const [invalid, setInvalid] = useState(false)
@@ -175,7 +176,7 @@ export function TimePicker({ value, onChange, disabled, placeholder = 'Seleciona
             onFocus={() => setOpen(true)}
             onKeyDown={handleKeyDown}
             aria-label={ariaLabel}
-            aria-invalid={invalid || undefined}
+            aria-invalid={invalid || invalidProp || undefined}
             placeholder={placeholder}
             disabled={disabled}
             autoComplete="off"

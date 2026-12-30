@@ -19,6 +19,7 @@ import { ATIVIDADES_COMPLEMENTARES as CATALOGO_ATIVIDADES } from '@/data/censo/a
 import { EIXOS_EP, getCursoEP } from '@/data/censo/cursos-ep'
 import { AREA_KEY_POR_NUMERO, AREAS_DESABILITADAS_POR_ETAPA } from '@/data/censo/regras-areas'
 import { mapearAreasPorMatriz } from '@/lib/censo-areas-prof'
+import { horariosParaCenso, validarHorariosCenso } from '@/lib/turma-horarios'
 import { LINGUAS_INDIGENAS } from '@/data/censo/linguas-indigenas'
 import { POVOS_INDIGENAS } from '@/data/censo/povos-indigenas'
 import { PAISES_CODIGOS } from '@/data/censo/paises'
@@ -1783,16 +1784,11 @@ export async function validarRegistro20(schoolId: string): Promise<ErroValidacao
     return erros
   }
 
-  // Pre-query professionals, students, quadro de aulas and disciplinas for all turmas at once
+  // Pre-query professionals, students and disciplinas for all turmas at once
   const turmaIds = turmas.map((t) => t.id)
-  const [profResult, matResult, quadroResult, discsResult] = await Promise.all([
+  const [profResult, matResult, discsResult] = await Promise.all([
     supabase.from('turmas_profissionais').select('turma_id, vinculo_profissional_id').in('turma_id', turmaIds),
     supabase.from('academico_matriculas').select('turma_id').eq('situacao', 'Ativo').in('turma_id', turmaIds),
-    supabase.from('quadro_aulas_horarios')
-      .select('quadro_aula_id, dia_semana, horario_inicial, horario_final, quadro_aulas!inner(turma_id)')
-      .in('quadro_aulas.turma_id', turmaIds)
-      .eq('quadro_aulas.ativo', true)
-      .eq('ativo', true),
     supabase.from('turmas_disciplinas')
       .select('turma_id, academico_matriz_disciplinas(academico_disciplinas(nome))')
       .in('turma_id', turmaIds),
@@ -1849,41 +1845,6 @@ export async function validarRegistro20(schoolId: string): Promise<ErroValidacao
     if (areas.size > 0) areasDerivadasPorTurma.set(tid, areas)
   }
 
-  // Derive INEP horarios from Quadro de Aulas
-  // Map: turma_id → Record<dia_semana, { min: string, max: string }>
-  const horariosDerivados = new Map<string, Record<string, { inicio: string; fim: string }>>()
-  for (const h of (quadroResult.data || [])) {
-    const turmaId = (h as any).quadro_aulas?.turma_id
-    if (!turmaId) continue
-    const dia = String(h.dia_semana)
-    const inicio = String(h.horario_inicial || '').substring(0, 5)
-    const fim = String(h.horario_final || '').substring(0, 5)
-    if (!inicio || !fim) continue
-
-    if (!horariosDerivados.has(turmaId)) {
-      horariosDerivados.set(turmaId, {})
-    }
-    const diaMap = horariosDerivados.get(turmaId)!
-    if (!diaMap[dia] || inicio < diaMap[dia].inicio) {
-      if (!diaMap[dia]) diaMap[dia] = { inicio, fim }
-      else diaMap[dia].inicio = inicio
-    }
-    if (!diaMap[dia] || fim > diaMap[dia].fim) {
-      if (!diaMap[dia]) diaMap[dia] = { inicio, fim }
-      else diaMap[dia].fim = fim
-    }
-  }
-
-  const DIA_MAP_TO_INEP: Record<string, string> = {
-    '0': 'horario_domingo', '1': 'horario_segunda', '2': 'horario_terca',
-    '3': 'horario_quarta', '4': 'horario_quinta', '5': 'horario_sexta', '6': 'horario_sabado',
-  }
-
-  const DIAS_SEMANA = [
-    'horario_domingo', 'horario_segunda', 'horario_terca',
-    'horario_quarta', 'horario_quinta', 'horario_sexta', 'horario_sabado',
-  ]
-
   const AREAS = [
     'area_quimica', 'area_fisica', 'area_matematica_turma', 'area_biologia',
     'area_ciencias', 'area_portugues', 'area_ingles', 'area_espanhol',
@@ -1901,7 +1862,6 @@ export async function validarRegistro20(schoolId: string): Promise<ErroValidacao
 
   const ETAPAS_SEM_ALTERNANCIA = new Set([1, 2, 3, 14, 15, 16, 17, 18, 56])
   const ETAPAS_EDUCACAO_INFANTIL = new Set([1, 2, 3])
-  const HORARIO_REGEX = /^\d{2}:\d{2}-\d{2}:\d{2}$/
 
   function addErro(
     turma: Record<string, unknown>,
@@ -1973,72 +1933,21 @@ export async function validarRegistro20(schoolId: string): Promise<ErroValidacao
     }
 
     // -------------------------------------------------------------------
-    // 3. Horários (when tipo_mediacao = '1' — Presencial)
-    // Derivados do Quadro de Aulas (quadro_aulas_horarios).
-    // v4 n=1 de cada dia: nulo quando mediação ≠ 1.
+    // 3. Horários (campos 7 a 13) — configuração de Dias e Horários de
+    // Funcionamento da turma. Presenciais exigem ≥1 dia válido; campos
+    // devem ser nulos para mediação ≠ 1 (não exigidos/erro).
     // -------------------------------------------------------------------
-    const turmaHorariosGeral = horariosDerivados.get(turma.id as string)
-    const temHorarioDerivado = !!turmaHorariosGeral && Object.keys(turmaHorariosGeral).length > 0
-    if (tipoMediacao === '2' || tipoMediacao === '3') {
-      if (temHorarioDerivado) {
-        addErro(turma, 'horario_segunda', 3, 'Horários devem ser nulos',
-          'Horários devem ser nulos quando a mediação não é Presencial. Revise o Quadro de Aulas.',
-          '', 'horarios', 'horario_segunda')
-      }
-    }
-    if (tipoMediacao === '1') {
-      const turmaHorarios = horariosDerivados.get(turma.id as string)
-      const horariosPreenchidos = DIAS_SEMANA.filter((h) => {
-        const diaInep = Object.keys(DIA_MAP_TO_INEP).find((k) => DIA_MAP_TO_INEP[k] === h)
-        return diaInep && turmaHorarios?.[diaInep]
-      })
-
-      if (horariosPreenchidos.length === 0) {
-        addErro(turma, 'horario_segunda', 3, 'Horários da turma',
-          'Pelo menos um dia da semana com horário deve ser informado quando a mediação for Presencial. Configure o Quadro de Aulas.',
-          '', 'horarios', 'horario_segunda')
-      } else {
-        for (const campo of horariosPreenchidos) {
-          const diaInep = Object.keys(DIA_MAP_TO_INEP).find((k) => DIA_MAP_TO_INEP[k] === campo)!
-          const h = turmaHorarios?.[diaInep]
-          if (!h) continue
-          const valor = `${h.inicio}-${h.fim}`
-
-          if (!HORARIO_REGEX.test(valor)) {
-            addErro(turma, campo, 3, 'Formato de horário',
-              `Horário de "${campo}" deve estar no formato hh:mm-hh:mm (ex: 07:00-11:30).`,
-              valor, 'horarios', campo)
-            continue
-          }
-
-          const [inicio, fim] = valor.split('-')
-          const [hi, mi] = inicio.split(':').map(Number)
-          const [hf, mf] = fim.split(':').map(Number)
-
-          if (isNaN(hi) || isNaN(mi) || isNaN(hf) || isNaN(mf)) continue
-
-          if (hi < 0 || hi > 23 || hf < 0 || hf > 23 || mi < 0 || mi > 59 || mf < 0 || mf > 59) {
-            addErro(turma, campo, 3, 'Hora inválida',
-              `Horário "${campo}": horas de 00 a 23 e minutos de 00 a 59. Valor: ${valor}`,
-              valor, 'horarios', campo)
-            continue
-          }
-
-          if (mi % 5 !== 0 || mf % 5 !== 0) {
-            addErro(turma, campo, 3, 'Minutos do horário',
-              `Horário "${campo}": os minutos devem ser múltiplos de 5. Valor: ${valor}`,
-              valor, 'horarios', campo)
-          }
-
-          const inicioMin = hi * 60 + mi
-          const fimMin = hf * 60 + mf
-          if (inicioMin >= fimMin) {
-            addErro(turma, campo, 3, 'Ordem do horário',
-              `Horário "${campo}": a hora de início (${inicio}) deve ser anterior à hora de término (${fim}).`,
-              valor, 'horarios', campo)
-          }
-        }
-      }
+    for (const erroHorario of validarHorariosCenso(turma)) {
+      addErro(
+        turma,
+        erroHorario.campo,
+        erroHorario.numeroCampo,
+        erroHorario.regra,
+        erroHorario.mensagem,
+        erroHorario.valor,
+        'horarios',
+        erroHorario.campo,
+      )
     }
 
     // -------------------------------------------------------------------
@@ -2376,10 +2285,9 @@ export async function validarRegistro20(schoolId: string): Promise<ErroValidacao
     for (const turma of turmas) {
       const med = String((turma as any).tipo_mediacao ?? '')
       const medCod = med === 'Presencial' ? '1' : med === 'Semipresencial' ? '2' : med === 'Educação a Distância - EAD' ? '3' : med
-      const hd = horariosDerivados.get(String((turma as any).id))
-      const horarios = hd
-        ? Object.keys(hd).sort().map((d) => `${d}=${hd[d].inicio}-${hd[d].fim}`).join(';')
-        : ''
+      const horarios = horariosParaCenso(turma as any)
+        .map(v => v ?? '')
+        .join(';')
       const chave = [
         String((turma as any).nome || ''),
         medCod,

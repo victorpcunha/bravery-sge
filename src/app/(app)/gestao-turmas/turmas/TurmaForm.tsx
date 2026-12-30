@@ -12,7 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Plus, Pencil, Trash2, UserPlus, UserX, UserCheck, Clock, Calendar as CalendarIconLucide, CalendarIcon, BookOpen, GraduationCap, Puzzle, X } from 'lucide-react'
+import { Plus, Pencil, Trash2, UserPlus, UserX, UserCheck, Clock, CalendarIcon, BookOpen, GraduationCap, Puzzle, X } from 'lucide-react'
 import { getSubetapas, type Subetapa } from '@/lib/actions/etapas-ensino'
 import { ETAPAS_ENSINO, ETAPAS_AGREGADAS } from '@/data/censo/etapas-ensino'
 import { COMPATIBILIDADE_MEDIACAO_TURMA_ETAPA } from '@/data/censo/tipo-turma-mediacao'
@@ -26,6 +26,18 @@ import {
 } from '@/lib/actions/turmas'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { TimePicker } from '@/components/ui/time-picker'
+import { DiasHorariosFuncionamento } from '@/components/turmas/dias-horarios-funcionamento'
+import {
+  DIAS_HORARIO,
+  MENSAGENS_HORARIO,
+  montarCamposHorarioTurma,
+  normalizarDiaHorario,
+  resolverConfiguracaoHorarios,
+  validarIntervaloHorario,
+  type DiaSemanaChave,
+  type HorariosPorDia,
+} from '@/lib/turma-horarios'
 
 function formatDate(d: string) {
   if (!d) return ''
@@ -44,10 +56,6 @@ function parseDataLocal(s: string): Date | undefined {
 function toISODate(d: Date): string {
   return format(d, 'yyyy-MM-dd')
 }
-
-const DIAS_SEMANA = [
-  'Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado',
-]
 
 const TIPOS_MEDIACAO = ['Presencial', 'Semipresencial', 'Educação a Distância - EAD']
 const TIPOS_ENSINO = ['Não informado', 'Remota', 'Híbrida']
@@ -126,6 +134,8 @@ type FormData = {
   multietapa: boolean
   turnos: Turno[]
   dias_funcionamento: string[]
+  dias_mesmo_horario: boolean
+  horarios_por_dia: HorariosPorDia
   tipos_turma: string[]
   organizacao_curricular: string[]
   areas_itinerario: string[]
@@ -143,7 +153,8 @@ const emptyForm: FormData = {
   nome: '', tipo_mediacao: 'Presencial', tipo_ensino: 'Não informado', capacidade_alunos: 0,
   local_funcionamento: 'A turma não está em local de funcionamento diferenciado', ciclo_inicio: null, educacao_bilingue_surdos: false,
   formacao_alternancia: false, etapa_ensino_id: '', multietapa: false,
-  turnos: [], dias_funcionamento: [], tipos_turma: [], organizacao_curricular: [],
+  turnos: [], dias_funcionamento: [], dias_mesmo_horario: true, horarios_por_dia: {},
+  tipos_turma: [], organizacao_curricular: [],
   areas_itinerario: [], tipo_curso: null, curso_tecnico_id: null, forma_organizacao: null,
   etapa_agregada: null, etapa_codigo: null, turma_especial: false, eixo_qualificacao: null,
   multietapa_subetapas_ids: [],
@@ -184,21 +195,29 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
   const [dataTermino, setDataTermino] = useState('')
 
   const [loading, setLoading] = useState(false)
+  const [mostrarErrosHorario, setMostrarErrosHorario] = useState(false)
 
   useEffect(() => {
     if (editId) {
     if (!schoolId && !editId) { toast.error('Selecione uma escola primeiro'); return }
 
     setLoading(true)
+      setMostrarErrosHorario(false)
       getTurma(editId).then(result => {
         const t = result.turma
+        const configHorarios = resolverConfiguracaoHorarios(t as any)
+        const diasCarregados = configHorarios.diasSelecionados.length > 0
+          ? configHorarios.diasSelecionados
+          : (t.dias_funcionamento || [])
         setForm({
           nome: t.nome || '', tipo_mediacao: t.tipo_mediacao || 'Presencial', tipo_ensino: t.tipo_ensino || null,
           capacidade_alunos: t.capacidade_alunos || 0, local_funcionamento: t.local_funcionamento || null,
           ciclo_inicio: t.ciclo_inicio || null, educacao_bilingue_surdos: t.educacao_bilingue_surdos || false,
           formacao_alternancia: t.formacao_alternancia || false,
           etapa_ensino_id: t.etapa_ensino_id || '', multietapa: t.multietapa || false,
-          turnos: t.turnos || [], dias_funcionamento: t.dias_funcionamento || [],
+          turnos: t.turnos || [], dias_funcionamento: diasCarregados,
+          dias_mesmo_horario: configHorarios.mesmoHorario,
+          horarios_por_dia: configHorarios.horariosPorDia,
           tipos_turma: t.tipos_turma || [], organizacao_curricular: t.organizacao_curricular || [],
           areas_itinerario: t.areas_itinerario || [], tipo_curso: t.tipo_curso || null,
           curso_tecnico_id: t.curso_tecnico_id || null, forma_organizacao: t.forma_organizacao || null,
@@ -221,6 +240,7 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
         .finally(() => setLoading(false))
     } else {
       setForm(emptyForm)
+      setMostrarErrosHorario(false)
       setSelectedDisciplinas([])
       setAtividadesSelecionadas([])
       setMultietapaEtapas([])
@@ -255,10 +275,43 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
   }
 
   const handleToggleDia = (dia: string) => {
-    const novos = form.dias_funcionamento.includes(dia)
-      ? form.dias_funcionamento.filter(d => d !== dia)
-      : [...form.dias_funcionamento, dia]
-    updateForm('dias_funcionamento', novos)
+    setForm(prev => {
+      const novos = prev.dias_funcionamento.includes(dia)
+        ? prev.dias_funcionamento.filter(d => d !== dia)
+        : [...prev.dias_funcionamento, dia]
+      return { ...prev, dias_funcionamento: novos }
+    })
+  }
+
+  const handleChangeMesmoHorario = (valor: boolean) => {
+    setForm(prev => {
+      if (valor) return { ...prev, dias_mesmo_horario: true }
+      const preenchidos: HorariosPorDia = { ...prev.horarios_por_dia }
+      const inicio = prev.turnos[0]?.horario_inicial || ''
+      const fim = prev.turnos[0]?.horario_final || ''
+      for (const info of DIAS_HORARIO) {
+        if (!prev.dias_funcionamento.some(dia => normalizarDiaHorario(dia) === info.chave)) continue
+        preenchidos[info.chave] = { inicio, fim }
+      }
+      return { ...prev, dias_mesmo_horario: false, horarios_por_dia: preenchidos }
+    })
+  }
+
+  const handleChangeHorarioDia = (
+    dia: DiaSemanaChave,
+    campo: 'inicio' | 'fim',
+    valor: string,
+  ) => {
+    setForm(prev => {
+      const atual = prev.horarios_por_dia[dia] ?? { inicio: '', fim: '' }
+      return {
+        ...prev,
+        horarios_por_dia: {
+          ...prev.horarios_por_dia,
+          [dia]: { ...atual, [campo]: valor },
+        },
+      }
+    })
   }
 
   const handleToggleOrgCurricular = (item: string) => {
@@ -446,6 +499,18 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
       toast.error('Selecione o tipo de curso para formação técnica'); return
     }
 
+    const resultadoHorarios = montarCamposHorarioTurma({
+      diasMesmoHorario: form.dias_mesmo_horario,
+      diasFuncionamento: form.dias_funcionamento,
+      turnos: form.turnos,
+      horariosPorDia: form.horarios_por_dia,
+    })
+    if (!resultadoHorarios.ok) {
+      setMostrarErrosHorario(true)
+      toast.error(resultadoHorarios.erros[0]?.mensagem || 'Revise os horários de funcionamento')
+      return
+    }
+
     setLoading(true)
     try {
       const atividadesPayload: Record<string, string | null> = {}
@@ -454,8 +519,11 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
           ? (atividadesSelecionadas[i - 1] || null)
           : null
       }
+      const { horarios_por_dia: _horariosPorDia, ...formBase } = form
+      void _horariosPorDia
       const payload = {
-        ...form,
+        ...formBase,
+        ...resultadoHorarios.campos,
         // Fora de Curricular/tipo 9 a etapa é sempre nula, inclusive p/ o Censo (FR-006)
         etapa_agregada: isTipoComEtapa ? form.etapa_agregada : null,
         etapa_codigo: isTipoComEtapa ? form.etapa_codigo : null,
@@ -668,6 +736,17 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
     )
   }
 
+  const turnoAtual = form.turnos[0]
+  const erroTurnoInline = turnoAtual?.turno
+    ? validarIntervaloHorario(turnoAtual.horario_inicial || '', turnoAtual.horario_final || '', {
+        campo: 'turno',
+        mensagemObrigatorio: MENSAGENS_HORARIO.horarioTurnoObrigatorio,
+      })
+    : null
+  const mostrarErroTurno = !!erroTurnoInline && (
+    mostrarErrosHorario || !!turnoAtual?.horario_inicial || !!turnoAtual?.horario_final
+  )
+
   return (
     <>
       <div className="flex-1 overflow-y-auto px-6 py-4 space-y-6">
@@ -805,56 +884,82 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
           </div>
         </div>
 
-        {/* Card: Turno da Turma */}
+        {/* Card: Turnos e Dias de funcionamento */}
         <div className="border border-border rounded-lg p-5 bg-muted/40 space-y-4">
           <h3 className="font-semibold text-base flex items-center gap-2">
             <Clock className="h-4 w-4 text-primary" />
-            Turno da Turma *
+            Turnos e Dias de funcionamento *
           </h3>
-          <PillToggleGroup
-            options={TURNOS_OPCOES.map(t => ({ value: t, label: t }))}
-            value={form.turnos[0]?.turno || ''}
-            onValueChange={handleTurnoSelect}
-          />
+
+          <div className="space-y-2">
+            <Label>Turno *</Label>
+            <div role="group" aria-label="Turno">
+              <PillToggleGroup
+                options={TURNOS_OPCOES.map(t => ({ value: t, label: t }))}
+                value={form.turnos[0]?.turno || ''}
+                onValueChange={handleTurnoSelect}
+              />
+            </div>
+          </div>
+
           {form.turnos.length > 0 && form.turnos[0]?.turno && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label>Horário Inicial *</Label>
-                <Input
-                  type="time"
-                  value={form.turnos[0]?.horario_inicial || ''}
-                  onChange={e => {
-                    const newTurnos = [{ ...form.turnos[0], horario_inicial: e.target.value }]
-                    updateForm('turnos', newTurnos)
-                  }}
-                />
+            <div className="space-y-2">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label>Horário Inicial *</Label>
+                  <TimePicker
+                    value={form.turnos[0]?.horario_inicial || ''}
+                    onChange={valor => {
+                      const newTurnos = [{ ...form.turnos[0], horario_inicial: valor }]
+                      updateForm('turnos', newTurnos)
+                    }}
+                    ariaLabel="Horário inicial do turno"
+                    placeholder="00:00"
+                    invalid={
+                      mostrarErroTurno &&
+                      !!erroTurnoInline &&
+                      (erroTurnoInline.subcampo === 'inicio' || erroTurnoInline.subcampo === 'intervalo')
+                    }
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Horário Final *</Label>
+                  <TimePicker
+                    value={form.turnos[0]?.horario_final || ''}
+                    onChange={valor => {
+                      const newTurnos = [{ ...form.turnos[0], horario_final: valor }]
+                      updateForm('turnos', newTurnos)
+                    }}
+                    ariaLabel="Horário final do turno"
+                    placeholder="00:00"
+                    invalid={
+                      mostrarErroTurno &&
+                      !!erroTurnoInline &&
+                      (erroTurnoInline.subcampo === 'fim' || erroTurnoInline.subcampo === 'intervalo')
+                    }
+                  />
+                </div>
               </div>
-              <div className="space-y-1.5">
-                <Label>Horário Final *</Label>
-                <Input
-                  type="time"
-                  value={form.turnos[0]?.horario_final || ''}
-                  onChange={e => {
-                    const newTurnos = [{ ...form.turnos[0], horario_final: e.target.value }]
-                    updateForm('turnos', newTurnos)
-                  }}
-                />
-              </div>
+              {mostrarErroTurno && erroTurnoInline && (
+                <p role="alert" className="text-[13px] text-destructive">
+                  {erroTurnoInline.mensagem}
+                </p>
+              )}
             </div>
           )}
-        </div>
 
-        {/* Card: Dias de Funcionamento */}
-        <div className="border border-border rounded-lg p-5 bg-muted/40 space-y-3">
-          <h3 className="font-semibold text-base flex items-center gap-2">
-            <CalendarIconLucide className="h-4 w-4 text-primary" />
-            Dias de Funcionamento *
-          </h3>
-          <PillToggleGroup
-            options={DIAS_SEMANA.map(d => ({ value: d, label: d.replace('-feira', '') }))}
-            selectedValues={form.dias_funcionamento}
-            onToggleValue={handleToggleDia}
-            multiple
+          <DiasHorariosFuncionamento
+            diasSelecionados={form.dias_funcionamento}
+            onToggleDia={handleToggleDia}
+            mesmoHorario={form.dias_mesmo_horario}
+            onChangeMesmoHorario={handleChangeMesmoHorario}
+            turno={{
+              inicio: form.turnos[0]?.horario_inicial || '',
+              fim: form.turnos[0]?.horario_final || '',
+            }}
+            horariosPorDia={form.horarios_por_dia}
+            onChangeHorarioDia={handleChangeHorarioDia}
+            mostrarErros={mostrarErrosHorario}
           />
         </div>
 

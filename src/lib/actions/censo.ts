@@ -7,6 +7,7 @@ import { getFuncaoCenso50 } from '@/data/censo/funcoes-registro-50'
 import { codigoTipoTurma, codigoFormaOrganizacao } from '@/data/censo/tipo-turma-codigos'
 import { derivarAreasDeDisciplinas } from '@/data/censo/areas-turma'
 import { mapearAreasPorMatriz } from '@/lib/censo-areas-prof'
+import { horariosParaCenso } from '@/lib/turma-horarios'
 import { validarCenso as validarCensoInternal } from './censo-regras'
 import { ResultadoValidacao, ResultadoExportacao } from './censo-types'
 
@@ -69,33 +70,6 @@ export async function exportarCenso(schoolId: string, anoLetivoId: string): Prom
 
   const turmaIds = new Set((turmas || []).map((t: any) => t.id))
   const turmaIdsArr = Array.from(turmaIds)
-
-  // Derive horarios from Quadro de Aulas
-  const { data: quadroHorarios } = await sb
-    .from('quadro_aulas_horarios')
-    .select('dia_semana, horario_inicial, horario_final, quadro_aulas!inner(turma_id)')
-    .in('quadro_aulas.turma_id', turmaIdsArr)
-    .eq('quadro_aulas.ativo', true)
-    .eq('ativo', true)
-
-  // Build map: turma_id → { '1': 'HH:MM-HH:MM', '2': ... }
-  const horariosPorTurma = new Map<string, Record<string, string>>()
-  for (const h of (quadroHorarios || [])) {
-    const turmaId = (h as any).quadro_aulas?.turma_id
-    if (!turmaId) continue
-    const dia = String(h.dia_semana)
-    const inicio = String(h.horario_inicial || '').substring(0, 5)
-    const fim = String(h.horario_final || '').substring(0, 5)
-    if (!inicio || !fim) continue
-    if (!horariosPorTurma.has(turmaId)) horariosPorTurma.set(turmaId, {})
-    const entry = horariosPorTurma.get(turmaId)!
-    if (!entry[dia] || inicio < entry[dia].substring(0, 5)) {
-      entry[dia] = `${inicio}-${fim}`
-    } else {
-      const [, f] = entry[dia].split('-')
-      if (fim > f) entry[dia] = `${entry[dia].substring(0, 5)}-${fim}`
-    }
-  }
 
   // Derive areas from turmas_disciplinas
   const { data: turmasDiscs } = await sb
@@ -161,7 +135,7 @@ export async function exportarCenso(schoolId: string, anoLetivoId: string): Prom
 
     if (!isDesativada) {
       for (const turma of turmas || []) {
-        linhas.push(buildRegistro20(turma, school, horariosPorTurma, areasPorTurma))
+        linhas.push(buildRegistro20(turma, school, areasPorTurma))
       }
     }
 
@@ -594,7 +568,7 @@ function buildRegistro10(school: any): string {
 // REGISTRO 20 — TURMA (v4: 66 campos)
 // ---------------------------------------------------------------------------
 
-function buildRegistro20(turma: any, school: any, horariosPorTurma?: Map<string, Record<string, string>>, areasPorTurma?: Map<string, Set<string>>): string {
+function buildRegistro20(turma: any, school: any, areasPorTurma?: Map<string, Set<string>>): string {
   // EI não exporta áreas (v4: nulas) — as disciplinas seguem no quadro
   const etapaEI20 = ['1', '2', '3'].includes(String(turma.etapa_codigo || ''))
   const b = (f: string) => {
@@ -609,14 +583,8 @@ function buildRegistro20(turma: any, school: any, horariosPorTurma?: Map<string,
   // Campos 's' booleanos: sempre 0/1 (nunca nulo)
   const obg01 = (v: any) => (v === true || v === 'true' || v === '1' || v === 1 ? '1' : '0')
 
-  // Derive horarios from Quadro de Aulas if available, fallback to column
-  const h = (dia: number): string => {
-    if (horariosPorTurma) {
-      const entry = horariosPorTurma.get(turma.id)
-      if (entry?.[String(dia)]) return entry[String(dia)]
-    }
-    return s(`horario_${['domingo','segunda','terca','quarta','quinta','sexta','sabado'][dia]}`)
-  }
+  // Horários de funcionamento: campos 7-13 vêm exclusivamente da configuração da turma
+  const horariosCenso = horariosParaCenso(turma)
 
   // Derive FGB/IFA/IFTP from organizacao_curricular JSONB
   const org = (turma.organizacao_curricular || []) as string[]
@@ -660,8 +628,8 @@ function buildRegistro20(turma: any, school: any, horariosPorTurma?: Map<string,
     s('nome'), // 5
     mediacaoCodigo, // 6
 
-    // Horários (7-13, derivados do Quadro de Aulas)
-    h(0), h(1), h(2), h(3), h(4), h(5), h(6),
+    // Horários (7-13, configuração de Dias e Horários de Funcionamento da turma)
+    ...horariosCenso.map(valor => valor ?? ''),
 
     tipoTurmaCodigo, // 14
     atv(1), atv(2), atv(3), atv(4), atv(5), atv(6), // 15-20

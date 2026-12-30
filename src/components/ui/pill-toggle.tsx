@@ -52,6 +52,7 @@ export function PillToggleGroup({
             key={opt.value}
             type="button"
             disabled={opt.disabled}
+            aria-pressed={active}
             onClick={() => handleClick(opt)}
             className={cn(
               'rounded-md border transition-[color,box-shadow] outline-none whitespace-nowrap font-medium',

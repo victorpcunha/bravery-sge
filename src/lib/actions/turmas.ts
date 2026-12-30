@@ -10,6 +10,12 @@ import {
   MENSAGEM_CRIACAO_APENAS_ANO_ATIVO,
   podeCriarTurmasNoAno,
 } from '@/lib/turmas-contexto'
+import {
+  DIAS_HORARIO,
+  montarCamposHorarioTurma,
+  type HorarioDia,
+  type HorariosPorDia,
+} from '@/lib/turma-horarios'
 
 const supabase = getSupabaseAdmin()
 
@@ -73,6 +79,14 @@ export type Turma = {
   multietapa: boolean
   turnos: Turno[]
   dias_funcionamento: string[]
+  dias_mesmo_horario: boolean
+  horario_domingo: string | null
+  horario_segunda: string | null
+  horario_terca: string | null
+  horario_quarta: string | null
+  horario_quinta: string | null
+  horario_sexta: string | null
+  horario_sabado: string | null
   tipos_turma: string[]
   organizacao_curricular: string[]
   areas_itinerario: string[]
@@ -94,6 +108,45 @@ export type Turno = {
   turno: string
   horario_inicial: string
   horario_final: string
+}
+
+function lerHorarioCampo(valor: unknown): HorarioDia | undefined {
+  if (typeof valor !== 'string') return undefined
+  const v = valor.trim()
+  if (!v) return undefined
+  const separador = v.indexOf('-')
+  if (separador <= 0) return { inicio: v, fim: '' }
+  return { inicio: v.slice(0, separador).trim(), fim: v.slice(separador + 1).trim() }
+}
+
+function normalizarHorariosTurma(raw: Record<string, unknown>) {
+  const mesmoHorario = !(raw.dias_mesmo_horario === false || raw.dias_mesmo_horario === 'false')
+  const diasFuncionamento = Array.isArray(raw.dias_funcionamento)
+    ? raw.dias_funcionamento.map(dia => String(dia))
+    : []
+  const horariosPorDia: HorariosPorDia = {}
+  if (!mesmoHorario) {
+    for (const info of DIAS_HORARIO) {
+      const horario = lerHorarioCampo(raw[info.campo])
+      if (horario) horariosPorDia[info.chave] = horario
+    }
+  }
+
+  const resultado = montarCamposHorarioTurma({
+    diasMesmoHorario: mesmoHorario,
+    diasFuncionamento,
+    turnos: raw.turnos,
+    horariosPorDia,
+  })
+
+  if (!resultado.ok) {
+    throw new Error(resultado.erros[0].mensagem)
+  }
+
+  return {
+    dias_mesmo_horario: mesmoHorario,
+    ...resultado.campos,
+  }
 }
 
 export type TurmaDisciplina = {
@@ -254,6 +307,14 @@ export async function createTurma(data: {
   multietapa?: boolean
   turnos?: Turno[]
   dias_funcionamento?: string[]
+  dias_mesmo_horario?: boolean
+  horario_domingo?: string | null
+  horario_segunda?: string | null
+  horario_terca?: string | null
+  horario_quarta?: string | null
+  horario_quinta?: string | null
+  horario_sexta?: string | null
+  horario_sabado?: string | null
   tipos_turma?: string[]
   organizacao_curricular?: string[]
   areas_itinerario?: string[]
@@ -299,6 +360,7 @@ export async function createTurma(data: {
   }
 
   const { disciplinas, multietapa_etapas, multietapa_subetapas_ids, ...turmaData } = data
+  const horariosNormalizados = normalizarHorariosTurma(turmaData)
 
   // Mantém o JSONB etapas_ensino_ids sincronizado (etapa principal +
   // extras multietapa) — leitores como Matrículas/Rematrículas o utilizam
@@ -310,6 +372,7 @@ export async function createTurma(data: {
     .from('turmas')
     .insert({
       ...turmaData,
+      ...horariosNormalizados,
       etapas_ensino_ids: etapasSincronizadas,
       educacao_bilingue_surdos: turmaData.educacao_bilingue_surdos || false,
       formacao_alternancia: turmaData.formacao_alternancia || false,
@@ -364,6 +427,14 @@ export async function updateTurma(id: string, data: {
   multietapa?: boolean
   turnos?: Turno[]
   dias_funcionamento?: string[]
+  dias_mesmo_horario?: boolean
+  horario_domingo?: string | null
+  horario_segunda?: string | null
+  horario_terca?: string | null
+  horario_quarta?: string | null
+  horario_quinta?: string | null
+  horario_sexta?: string | null
+  horario_sabado?: string | null
   tipos_turma?: string[]
   organizacao_curricular?: string[]
   areas_itinerario?: string[]
@@ -402,8 +473,12 @@ export async function updateTurma(id: string, data: {
     updateData.turnos = JSON.parse(JSON.stringify(updateData.turnos)) as any
   }
 
+  const estadoFinalHorarios = { ...(anterior as any), ...updateData } as Record<string, unknown>
+  const horariosNormalizados = normalizarHorariosTurma(estadoFinalHorarios)
+
   const { error } = await supabase.from('turmas').update({
     ...updateData,
+    ...horariosNormalizados,
     // Mantém o JSONB etapas_ensino_ids sincronizado quando a etapa
     // principal ou as extras multietapa mudam
     ...((updateData.etapa_ensino_id !== undefined || multietapa_etapas !== undefined)
