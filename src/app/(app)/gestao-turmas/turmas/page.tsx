@@ -1,8 +1,8 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { useTabSearchParams } from '@/lib/tab-params'
+import { useTabSearchParams, useTabActive } from '@/lib/tab-params'
 import { useAuth } from '@/components/providers/auth-provider'
 import { usePermissoes } from '@/hooks/use-permissoes'
 import { useListagem } from '@/hooks/use-listagem'
@@ -18,13 +18,19 @@ import { FilterBar, FilterField } from '@/components/layout/filter-bar'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { StatusBadge } from '@/components/feedback/status-badge'
-import { Plus, Pencil, Trash2, GraduationCap, AlertCircle, RefreshCcw, Loader2 } from 'lucide-react'
+import { Plus, Pencil, Trash2, GraduationCap, AlertCircle, RefreshCcw, Loader2, CalendarClock, CalendarX } from 'lucide-react'
 import { getEtapasEnsino } from '@/lib/actions/etapas-ensino'
+import {
+  formatarOpcaoAnoLetivo,
+  montarBloqueioAnoLetivo,
+  normalizarSituacaoAno,
+} from '@/lib/turmas-contexto'
 import {
   getTurmas, deleteTurma, toggleTurmaAtiva,
   getAnoLetivoAtivo, getAnosLetivosAdmin,
 } from '@/lib/actions/turmas'
 import { TurmaForm } from './TurmaForm'
+import { CopiaTurmasButton } from '@/components/turmas/copia-turmas-button'
 import { toast } from 'sonner'
 
 const TIPOS_TURMA_FILTRO = [
@@ -39,8 +45,8 @@ export default function TurmasPage() {
   const router = useRouter()
   const searchParams = useTabSearchParams()
   const editFromUrlParam = searchParams.get('edit')
-  const { pessoaId } = usePermissoes(schoolId)
-  const [anoLetivo, setAnoLetivo] = useState<{ id: string; descricao: string } | null>(null)
+  const { pessoaId, pode, isSetup } = usePermissoes(schoolId)
+  const [anoLetivo, setAnoLetivo] = useState<{ id: string; descricao: string; status?: string } | null>(null)
   const [anosLetivos, setAnosLetivos] = useState<any[]>([])
   const [anosResolvidos, setAnosResolvidos] = useState(false)
   const [search, setSearch] = useState('')
@@ -55,6 +61,13 @@ export default function TurmasPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
 
   const effectiveSchoolId = selectedSchoolId || schoolId
+  const podeCopiar = pode.criar('gestao-turmas.turmas') && !isSetup && Boolean(pessoaId)
+  const visaoAgregada = isSuperAdmin && !selectedSchoolId
+
+  const ultimaEscolaRef = useRef<string | null>(null)
+  const tabActive = useTabActive()
+  const tabAtivaAnteriorRef = useRef(tabActive)
+  const primeiraAtivacaoAbaRef = useRef(true)
 
   useEffect(() => {
     if (!authLoading && !user) router.push('/login')
@@ -66,6 +79,13 @@ export default function TurmasPage() {
       return
     }
     const escola = selectedSchoolId || schoolId
+    if (ultimaEscolaRef.current !== escola) {
+      ultimaEscolaRef.current = escola
+      setAnoLetivoFiltro('')
+      setAnoLetivo(null)
+      setAnosLetivos([])
+      setEtapas([])
+    }
     if (!escola) return
     let cancelado = false
     setAnosResolvidos(false)
@@ -74,7 +94,7 @@ export default function TurmasPage() {
       getAnosLetivosAdmin(escola),
     ]).then(async ([ano, anos]) => {
       if (cancelado) return
-      if (ano) setAnoLetivo(ano)
+      setAnoLetivo(ano)
       setAnosLetivos(anos || [])
       const etapasResult = await getEtapasEnsino(escola, ano?.id)
       if (cancelado) return
@@ -88,7 +108,59 @@ export default function TurmasPage() {
     }
   }, [schoolId, selectedSchoolId, isSuperAdmin, allSchools])
 
+  // Revalida o contexto de anos (situação/ano ativo) ao reativar a aba
+  useEffect(() => {
+    const ativouAgora = tabActive && !tabAtivaAnteriorRef.current
+    tabAtivaAnteriorRef.current = tabActive
+    if (!tabActive) {
+      primeiraAtivacaoAbaRef.current = false
+      return
+    }
+    if (!ativouAgora) return
+    if (primeiraAtivacaoAbaRef.current) return
+    if (isSuperAdmin && allSchools.length > 0 && !selectedSchoolId) return
+    const escola = selectedSchoolId || schoolId
+    if (!escola) return
+    let cancelado = false
+    const anoAtualId = anoLetivo?.id ?? null
+    const tinhaEtapas = etapas.length > 0
+    Promise.all([
+      getAnoLetivoAtivo(escola),
+      getAnosLetivosAdmin(escola),
+    ]).then(async ([ano, anos]) => {
+      if (cancelado) return
+      setAnoLetivo(ano)
+      setAnosLetivos(anos || [])
+      setAnoLetivoFiltro(prev =>
+        prev && !(anos || []).some((a: { id: string }) => a.id === prev) ? '' : prev
+      )
+      if (ano?.id !== anoAtualId || !tinhaEtapas) {
+        const etapasResult = await getEtapasEnsino(escola, ano?.id)
+        if (cancelado) return
+        setEtapas(etapasResult || [])
+      }
+    }).catch(() => {})
+    return () => {
+      cancelado = true
+    }
+  }, [tabActive, selectedSchoolId, schoolId, isSuperAdmin, allSchools, anoLetivo?.id, etapas.length])
+
   const anoEfetivo = anoLetivoFiltro || anoLetivo?.id || ''
+  const anoEmContexto =
+    anosLetivos.find((a: any) => a.id === anoEfetivo) ??
+    (anoLetivo && anoLetivo.id === anoEfetivo ? anoLetivo : null)
+  const bloqueioAno = !visaoAgregada
+    ? montarBloqueioAnoLetivo({
+        ano: anoEmContexto
+          ? {
+              descricao: String(anoEmContexto.descricao ?? ''),
+              status: normalizarSituacaoAno(anoEmContexto.status),
+            }
+          : null,
+        anoAtivoDescricao: anoLetivo?.descricao ?? null,
+      })
+    : null
+  const acoesAnoLiberadas = anosResolvidos && bloqueioAno === null
   const {
     dados: turmas,
     hasLoadedOnce,
@@ -109,6 +181,7 @@ export default function TurmasPage() {
   })
 
   const handleOpenNew = () => {
+    if (bloqueioAno || !anosResolvidos) return
     setEditId(null)
     setDialogOpen(true)
   }
@@ -208,7 +281,7 @@ export default function TurmasPage() {
                   </SelectTrigger>
                   <SelectContent>
                     {anosLetivos.map((a: any) => (
-                      <SelectItem key={a.id} value={a.id}>{a.descricao}</SelectItem>
+                      <SelectItem key={a.id} value={a.id}>{formatarOpcaoAnoLetivo(a)}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -252,6 +325,14 @@ export default function TurmasPage() {
               }
             />
           </Card>
+        ) : bloqueioAno && turmas.length === 0 ? (
+          <Card className="shadow-sm">
+            <EmptyState
+              icon={bloqueioAno.situacao === 'planejamento' ? CalendarClock : CalendarX}
+              title={bloqueioAno.titulo}
+              description={bloqueioAno.descricao}
+            />
+          </Card>
         ) : turmas.length === 0 ? (
           <Card className="shadow-sm">
             <EmptyState
@@ -263,21 +344,64 @@ export default function TurmasPage() {
                   : 'Clique em "Nova Turma" para cadastrar.'
               }
               action={
-                <Button onClick={handleOpenNew}>
-                  <Plus className="mr-2 h-4 w-4" /> Nova Turma
-                </Button>
+                <div className="flex flex-col items-center justify-center gap-2 sm:flex-row">
+                  {acoesAnoLiberadas && podeCopiar && (
+                    <CopiaTurmasButton
+                      schoolId={effectiveSchoolId}
+                      pessoaId={pessoaId}
+                      visaoAgregada={visaoAgregada}
+                      onCompleted={() => {
+                        void recarregar()
+                      }}
+                    />
+                  )}
+                  {acoesAnoLiberadas && (
+                    <Button onClick={handleOpenNew}>
+                      <Plus className="mr-2 h-4 w-4" /> Nova Turma
+                    </Button>
+                  )}
+                </div>
               }
             />
           </Card>
         ) : (
-          <PageSection variant="flush" title={`${turmas.length} turma(s)`} actions={
-            <div className="flex items-center gap-2">
+          <>
+            {bloqueioAno && (
+              <div
+                role="status"
+                className="mb-4 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-foreground break-words"
+              >
+                {bloqueioAno.situacao === 'planejamento' ? (
+                  <CalendarClock className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
+                ) : (
+                  <CalendarX className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
+                )}
+                <div className="min-w-0 space-y-1">
+                  <p className="text-[14px] font-semibold">{bloqueioAno.titulo}</p>
+                  <p className="text-[13px] text-foreground">{bloqueioAno.descricao}</p>
+                </div>
+              </div>
+            )}
+            <PageSection variant="flush" title={`${turmas.length} turma(s)`} actions={
+            <div className="flex flex-wrap items-center justify-end gap-2">
               {refreshing && (
                 <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Atualizando" />
               )}
-              <Button onClick={handleOpenNew} size="sm">
-                <Plus className="mr-2 h-4 w-4" /> Nova Turma
-              </Button>
+              {acoesAnoLiberadas && podeCopiar && (
+                <CopiaTurmasButton
+                  schoolId={effectiveSchoolId}
+                  pessoaId={pessoaId}
+                  visaoAgregada={visaoAgregada}
+                  onCompleted={() => {
+                    void recarregar()
+                  }}
+                />
+              )}
+              {acoesAnoLiberadas && (
+                <Button onClick={handleOpenNew} size="sm">
+                  <Plus className="mr-2 h-4 w-4" /> Nova Turma
+                </Button>
+              )}
             </div>
           }>
             <Table>
@@ -326,6 +450,7 @@ export default function TurmasPage() {
                 </TableBody>
               </Table>
           </PageSection>
+          </>
         )}
       </PageContainer>
 

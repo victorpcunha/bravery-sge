@@ -710,13 +710,29 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
   - **Migrations (aplicar via SQL Editor)**: `patch_bncc_01_base_contextos.sql`, `patch_bncc_02_fundamental_parte1.sql` e `patch_bncc_03_fundamental_parte2.sql` (geradas em partes < 1 MB) e `supabase-migrations/patch_etapas_ensino_consolidacao.sql`; validação com `node scripts/bncc/validar-paridade-bncc.mjs` (exit 0 após aplicar).
   - **Verificado**: `npx tsc --noEmit` limpo, `node scripts/bncc/gerar-seed-bncc.mjs --check` OK; eslint mantém baseline pré-existente de `any`/`set-state-in-effect`; `next build` conforme execução local.
 
+- **Cópia de Turmas entre Anos Letivos (spec 063, implementada 2026-12-30)**:
+  - Spec/plan/research/data-model/contracts/quickstart/tasks em `specs/063-copia-turmas/`.
+  - **Migration**: `supabase-migrations/turmas_copia.sql` (`turmas.turma_origem_id` auto-FK `ON DELETE SET NULL` + índice único parcial `uq_turmas_origem_ano_letivo (turma_origem_id, ano_letivo_id)`; copiar turma existente para o mesmo destino é bloqueado também no banco) — **aplicar via SQL Editor**.
+  - **Lógica**: `src/lib/turmas-copia.ts` (neutro: tipos, textos canônicos, `normalizarNomeTurma`, `vincularAtivoNaData`, rótulos de motivos); `src/lib/actions/turmas-copia.ts` (`verificarPreRequisitosCopiaTurmas`, `listarTurmasCopia`, `copiarTurmas`) com `validarPermissaoServer('gestao-turmas.turmas','criar')` + `validarEscolaDaPessoa` em todas as actions, leituras em lote (`.in` ≤ 100 IDs, `.range` 1.000), remapeamento de etapas por `etapa_codigo` ativa no destino (principal e multietapa; turma sem etapa passa direto), disciplinas/campos de experiência por `disciplina_id`/`campo_experiencia_id` nas matrizes ativas do novo ano (ausentes viram avisos `sem_matriz_ativa`/`item_ausente_matriz` sem bloquear a turma), profissionais ativos em `data_termino` da origem (ignora `ativo` atual) com novo vínculo iniciando em `data_inicio` do destino, `disciplinas_ids` remapeadas para itens copiados e `atividades_ids` copiadas, bloqueios (`turma_invalida`, `ja_copiada`, `etapa_indisponivel`, `nome_duplicado`), compensação por turma em falha e auditoria da operação (`entidade: 'turmas_copia'`) + de cada turma criada (`entidade: 'turmas'`). Nenhum dado operacional (matrículas/frequências/diários/notas/quadros/planos) é copiado.
+  - **UI**: `src/components/turmas/` (`copia-turmas-button.tsx` orquestrador/alertas, `copia-turmas-dialog.tsx` config/processando/erro/resultado + confirmação, `copia-turmas-turmas-card.tsx`, `copia-turmas-resultado.tsx`); integrado em `src/app/(app)/gestao-turmas/turmas/page.tsx` ao lado de "Nova Turma" (lista e estado vazio), botão condicionado a `pode.criar('gestao-turmas.turmas') && !isSetup && pessoaId`, alerta de seleção de unidade na visão agregada do Superadmin e refresh da listagem via `onCompleted`.
+  - **Verificado**: `npx tsc --noEmit` limpo; `npx eslint` sem achados nos arquivos novos (`src/lib/turmas-copia.ts`, `src/lib/actions/turmas-copia.ts`, `src/components/turmas`); `npx next build` verde (mesmas rotas); smoke dos helpers puros OK. **Pendências de ambiente**: aplicar `turmas_copia.sql` via SQL Editor e executar o QA manual do `specs/063-copia-turmas/quickstart.md` §3.1–3.13 (permissões, Superadmin, responsividade/dark mode, auditoria).
+  - Notas: 1 migration (a aplicar); 0 novas deps npm; 0 novas rotas/recursos de permissão; 0 alterações no Censo.
+
+- **Bloqueio de Criação e Cópia de Turmas em Ano Letivo Não Ativo (spec 064, implementada 2026-12-30)**:
+  - Spec/plan/research/data-model/contracts/quickstart/tasks em `specs/064-turmas-ano-planejamento/`.
+  - **Regra**: "Nova Turma" e "Copiar Turmas" só aparecem quando o ano em contexto (filtro de Ano Letivo ou ano ativo padrão) está `ativo`; em ano `planejamento`/`encerrado` as ações somem (estado vazio e cabeçalho, inclusive com turmas legadas) e a tela exibe o motivo (estado vazio ou aviso `role="status"` com tokens `bg-warning/10 border-warning/40`). Filtro exibe `descricao — situação` (`2027 — Em planejamento`).
+  - **Arquivos**: `src/lib/turmas-contexto.ts` (novo, neutro: tipos, `ROTULO_SITUACAO_ANO`, `MENSAGEM_CRIACAO_APENAS_ANO_ATIVO`, `normalizarSituacaoAno`, `rotuloSituacaoAno`, `formatarOpcaoAnoLetivo`, `podeCriarTurmasNoAno`, `montarBloqueioAnoLetivo`); `src/lib/actions/turmas.ts` (`createTurma` valida que `ano_letivo_id` existe, pertence à escola e está ativo antes de qualquer insert/auditoria); `src/app/(app)/gestao-turmas/turmas/page.tsx` (situação no filtro, derivação `anoEmContexto`/`bloqueioAno`/`acoesAnoLiberadas`, estados vazios/bloqueio e aviso, guarda em `handleOpenNew`, reset do contexto ao trocar de escola, revalidação do contexto ao reativar a aba via `useTabActive`).
+  - **Preservado**: fluxo do ano ativo e Cópia de Turmas (spec 063) sem alteração; permissões existentes inalteradas; visão agregada do Superadmin mantém o alerta de selecionar unidade; Superadmin com escola específica recebe bloqueio por escola/ano.
+  - **Verificado**: `npx tsc --noEmit` limpo; `npx next build` verde (61 páginas, mesmas rotas); smoke Node dos helpers puros OK; `npx eslint` sem achados novos (apenas baseline pré-existente de `any`/`set-state-in-effect` em `page.tsx`/`turmas.ts`). **Pendência de ambiente**: QA manual dos cenários 3.1–3.12 de `specs/064-turmas-ano-planejamento/quickstart.md` (T013) em escola com ano ativo + ano em planejamento.
+  - Notas: 0 migrations; 0 novas deps npm; 0 novas rotas/recursos de permissão; 0 alterações no Censo.
+
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/062-correcao-bncc-etapas/plan.md
-Feature: Correção Integral da BNCC e das Etapas de Ensino
-Spec: specs/062-correcao-bncc-etapas/spec.md
-Data model: specs/062-correcao-bncc-etapas/data-model.md
-Quickstart: specs/062-correcao-bncc-etapas/quickstart.md
-Contracts: specs/062-correcao-bncc-etapas/contracts/
+Current plan: specs/064-turmas-ano-planejamento/plan.md
+Feature: Bloqueio de Criação e Cópia de Turmas em Ano Letivo Não Ativo
+Spec: specs/064-turmas-ano-planejamento/spec.md
+Data model: specs/064-turmas-ano-planejamento/data-model.md
+Quickstart: specs/064-turmas-ano-planejamento/quickstart.md
+Contracts: specs/064-turmas-ano-planejamento/contracts/
 <!-- SPECKIT END -->

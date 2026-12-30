@@ -6,6 +6,10 @@ import { garantirTurmaAberta } from './garantir-turma-aberta'
 import { COMPATIBILIDADE_MEDIACAO_TURMA_ETAPA } from '@/data/censo/tipo-turma-mediacao'
 import { codigoTipoTurma } from '@/data/censo/tipo-turma-codigos'
 import { MAX_ATIVIDADES_POR_TURMA } from '@/data/censo/atividades-complementares'
+import {
+  MENSAGEM_CRIACAO_APENAS_ANO_ATIVO,
+  podeCriarTurmasNoAno,
+} from '@/lib/turmas-contexto'
 
 const supabase = getSupabaseAdmin()
 
@@ -273,6 +277,27 @@ export async function createTurma(data: {
   await validarPermWrite('gestao-turmas.turmas', 'criar', pessoaId)
   validarMatrizTipoEtapa(data as any)
   validarAtividadesTurma(data as any)
+
+  // Turmas só podem ser criadas em ano letivo ativo da mesma escola (spec 064)
+  const { data: anoLetivoData, error: erroAnoLetivo } = await supabase
+    .from('academico_anos_letivos')
+    .select('id, school_id, status')
+    .eq('id', data.ano_letivo_id)
+    .maybeSingle()
+
+  if (erroAnoLetivo) {
+    throw new Error('Não foi possível validar o ano letivo. Tente novamente.')
+  }
+
+  const anoLetivo = anoLetivoData as { id: string; school_id: string; status: string } | null
+  if (
+    !anoLetivo ||
+    anoLetivo.school_id !== data.school_id ||
+    !podeCriarTurmasNoAno(anoLetivo.status)
+  ) {
+    throw new Error(MENSAGEM_CRIACAO_APENAS_ANO_ATIVO)
+  }
+
   const { disciplinas, multietapa_etapas, multietapa_subetapas_ids, ...turmaData } = data
 
   // Mantém o JSONB etapas_ensino_ids sincronizado (etapa principal +
