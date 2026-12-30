@@ -28,11 +28,17 @@ import {
   type TurmaAbertaResumo,
   type TurmaStatusResumo,
 } from '@/lib/ano-letivo-regras'
+import {
+  MENSAGEM_ERRO_CRIACAO_ANO_COM_COPIA,
+  normalizarCopiaEtapasRpc,
+  type ResumoCopiaEtapas,
+} from '@/lib/etapas-copia'
 import { validarEscolaDaPessoa } from './perfis'
 
 const supabase = getSupabaseAdmin()
 
 const MODULO_ANOS_LETIVOS = 'Estrutura Acadêmica — Anos Letivos'
+const MODULO_ETAPAS = 'Estrutura Acadêmica — Etapas'
 
 export type AnoLetivo = {
   id: string
@@ -43,6 +49,11 @@ export type AnoLetivo = {
   status: 'ativo' | 'planejamento' | 'encerrado'
   created_at: string
   updated_at: string
+}
+
+export type ResultadoCriacaoAnoLetivo = {
+  ano: AnoLetivo
+  copiaEtapas: ResumoCopiaEtapas
 }
 
 export type ResultadoPendenciasEncerramento =
@@ -87,6 +98,7 @@ type ResultadoRpcAnoLetivo = {
   ano_planejamento?: ResumoAnoRpc
   turmas_abertas?: TurmaAbertaRpc[]
   status_atual?: string
+  copia_etapas?: unknown
 }
 
 function normalizarResultadoRpc(data: unknown): ResultadoRpcAnoLetivo {
@@ -351,7 +363,10 @@ export async function getAnoLetivo(id: string) {
   return data as AnoLetivo
 }
 
-export async function createAnoLetivo(ano: Partial<AnoLetivo>, pessoaId?: string | null): Promise<AnoLetivo> {
+export async function createAnoLetivo(
+  ano: Partial<AnoLetivo>,
+  pessoaId?: string | null
+): Promise<ResultadoCriacaoAnoLetivo> {
   await exigirSessaoInterna({ tocarPresenca: false })
 
   const status = ano.status ?? 'planejamento'
@@ -377,7 +392,7 @@ export async function createAnoLetivo(ano: Partial<AnoLetivo>, pessoaId?: string
     p_status: status,
   })
 
-  if (error) throw new Error(error.message)
+  if (error) throw new Error(MENSAGEM_ERRO_CRIACAO_ANO_COM_COPIA)
 
   const resultado = normalizarResultadoRpc(data)
   if (!resultado.ok) {
@@ -395,8 +410,31 @@ export async function createAnoLetivo(ano: Partial<AnoLetivo>, pessoaId?: string
   const novo = resultado.ano
   if (!novo) throw new Error(MENSAGEM_OPERACAO_NAO_CONCLUIDA)
 
+  const copiaEtapas = normalizarCopiaEtapasRpc(resultado.copia_etapas)
+
   await registrar('criar', MODULO_ANOS_LETIVOS, 'academico_anos_letivos', novo.id, pessoaId, novo.school_id, null, novo)
-  return novo
+
+  if (copiaEtapas.etapas.length > 0) {
+    await registrarAuditoria({
+      school_id: novo.school_id,
+      pessoa_id: pessoaId || null,
+      modulo: MODULO_ETAPAS,
+      entidade: 'academico_etapas_ensino',
+      entidade_id: novo.id,
+      registro_nome: `Etapas copiadas — ${novo.descricao}`,
+      acao: 'criar',
+      dados_anteriores: null,
+      dados_novos: {
+        ano_letivo_id: novo.id,
+        ano_letivo: novo.descricao,
+        origem_ano_letivo_id: copiaEtapas.origemId,
+        origem_ano_letivo: copiaEtapas.origemDescricao,
+        etapas: copiaEtapas.etapas,
+      },
+    })
+  }
+
+  return { ano: novo, copiaEtapas }
 }
 
 export async function ativarAnoLetivo(id: string, pessoaId?: string | null): Promise<AnoLetivo> {

@@ -457,6 +457,15 @@ Sistema de Gestão Escolar completo: turmas, quadro de aulas, indicadores de ava
   - **Portal**: migration `sessao_portal_inatividade.sql`, sessão de portal no servidor (60 min, aviso aos 30 restantes), `portal-provider` sem Supabase Auth, timer/pop-up (`sessao-portal-timer.tsx`, `inatividade-portal-dialog.tsx`) e proteção via `exigirSessaoPortal` em `validarVinculoPortal`/`getSessaoPortal`.
   - **Pendências de ambiente**: aplicar as 3 migrations via SQL Editor; validar QA do quickstart; build local bloqueado por erro de download do `next/font/google` no ambiente (não relacionado ao código); tarefas de paridade/medição de performance e QA manual ainda abertas em `tasks.md`.
 
+- **Cópia Automática de Etapas e Subetapas ao Criar Novo Ano Letivo (spec 067, implementada 2026-12-30)**:
+  - Spec/plan/research/data-model/contracts/quickstart/tasks em `specs/067-copia-etapas-ano-letivo/`
+  - **Regra**: ao criar um novo ano letivo (planejamento ou ativo), o sistema copia automaticamente para o novo ano todas as etapas de ensino e subetapas do ano letivo de referência da mesma escola (prioridade: ano `ativo` com etapas; depois o ano com etapas de `data_inicio` mais recente; sem origem → ano inicia vazio sem erro). Cópia preserva `etapa_codigo`, `etapa_nome`, `etapa_tipo`, `ativa` e todas as subetapas, com IDs novos e `ano_letivo_id` do novo ano; remoção/ajuste no novo ano é feita nas configurações de Etapas (desativar etapa, editar/excluir subetapa) sem afetar o ano de origem
+  - **Migration (aplicar via SQL Editor)**: `supabase-migrations/patch_copia_etapas_ano_letivo.sql` estende `academico_ano_letivo_criar` (transação única + lock da spec 066) com a seleção da origem, cópia via `ON CONFLICT (school_id, ano_letivo_id, etapa_codigo) DO NOTHING` e retorno `copia_etapas`; falha reverte ano + etapas + subetapas (atomicidade); sem alteração de schema
+  - **Arquivos**: `src/lib/etapas-copia.ts` (novo neutro: tipos, normalização do retorno, contagens, mensagens canônicas), `src/lib/actions/calendarios.ts` (`createAnoLetivo` retorna `{ ano, copiaEtapas }`, trata exceção da RPC com mensagem atômica, audita cópia consolidada em `Estrutura Acadêmica — Etapas`), `src/app/(app)/gestao-academica/estrutura-academica/TabCalendarios.tsx` (toast com quantidades copiadas)
+  - **Verificado**: smoke Node dos helpers puros OK; `npx tsc --noEmit` limpo; `npx eslint` sem achados novos (apenas baseline pré-existente em `TabCalendarios.tsx`); `npx next build` verde (61 páginas, mesmas rotas)
+  - **Pendências de ambiente**: aplicar a migration via SQL Editor e executar QA manual dos cenários 3.1–3.12 do `quickstart.md` (T004, T007–T009, T012–T014, T017)
+  - Notas: 0 novas deps npm; 0 novas rotas/recursos de permissão; 0 alterações de schema no Censo; exclusão de ano com etapas copiadas segue a regra existente de dependências (sem alteração)
+
 ## Known Issues
 - All server actions use `'use server'` + `getSupabaseAdmin()` (service_role, bypass RLS)
 - `academico_anos_letivos` usa coluna `status` (string), NÃO `ativo` (boolean)
@@ -746,10 +755,10 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/066-ano-letivo-regras/plan.md
-Feature: Regras de Situação e Encerramento do Ano Letivo
-Spec: specs/066-ano-letivo-regras/spec.md
-Data model: specs/066-ano-letivo-regras/data-model.md
-Quickstart: specs/066-ano-letivo-regras/quickstart.md
-Contracts: specs/066-ano-letivo-regras/contracts/
+Current plan: specs/067-copia-etapas-ano-letivo/plan.md
+Feature: Cópia Automática de Etapas e Subetapas ao Criar Novo Ano Letivo
+Spec: specs/067-copia-etapas-ano-letivo/spec.md
+Data model: specs/067-copia-etapas-ano-letivo/data-model.md
+Quickstart: specs/067-copia-etapas-ano-letivo/quickstart.md
+Contracts: specs/067-copia-etapas-ano-letivo/contracts/
 <!-- SPECKIT END -->

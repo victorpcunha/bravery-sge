@@ -56,6 +56,7 @@ import {
   type FonteCalendario,
 } from '@/lib/calendario-utils'
 import { getEtapasEnsino, type EtapaEnsino } from '@/lib/actions/etapas-ensino'
+import { mensagemCriacaoAnoComCopiaEtapas } from '@/lib/etapas-copia'
 
 const monthNames = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
 
@@ -313,7 +314,7 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
     }
 
     try {
-      const novo = await createAnoLetivo({
+      const { ano: novo, copiaEtapas } = await createAnoLetivo({
         school_id: effectiveSchoolId,
         descricao: anoForm.descricao.trim(),
         data_inicio: anoForm.data_inicio,
@@ -327,7 +328,7 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
       setEventos([])
       setShowAnoModal(false)
       setAnoForm({ descricao: '', data_inicio: '', data_termino: '', status: 'planejamento' })
-      toast.success('Ano letivo criado!')
+      toast.success(mensagemCriacaoAnoComCopiaEtapas(novo.descricao, copiaEtapas))
     } catch (error: any) {
       toast.error(error?.message || 'Erro ao criar ano letivo.')
     }
