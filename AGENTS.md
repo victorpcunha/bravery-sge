@@ -734,13 +734,22 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
   - **Verificado**: `npx tsc --noEmit` limpo; `npx next build` verde (61 páginas, mesmas rotas); smoke Node dos helpers puros OK; `npx eslint` sem achados nos arquivos novos (`turma-horarios.ts`, `dias-horarios-funcionamento.tsx`, `time-picker.tsx`, `pill-toggle.tsx`, `turmas-copia.ts`) e apenas baseline pré-existente em `TurmaForm.tsx`/`turmas.ts`/`censo.ts`/`censo-regras.ts`. **Pendências de ambiente**: aplicar migration via SQL Editor e executar QA manual dos cenários 3.1–3.15 de `specs/065-turma-dias-horarios-censo/quickstart.md` (T002, T013, T017, T021–T026).
   - Notas: 1 migration (a aplicar); 0 novas deps npm; 0 novas rotas/recursos de permissão; 1 componente novo + 1 módulo neutro; Quadro de Aulas inalterado.
 
+- **Regras de Situação e Encerramento do Ano Letivo (spec 066, implementada 2026-12-30)**:
+  - Spec/plan/research/data-model/contracts/quickstart/tasks em `specs/066-ano-letivo-regras/`.
+  - **Unicidade do ano ativo**: no máximo um ano letivo `Ativo` por escola. Com ano ativo, o modal "Novo Ano Letivo" oferece apenas "Em planejamento" (opção "Ativo" ausente, situação em leitura); sem ano ativo, permite criar como "Ativo" e persiste exatamente a situação escolhida (sem conversão silenciosa). Ativar planejamento com outro ativo é bloqueado com mensagem citando o ano ativo; legado com 2+ ativos é sinalizado no card e permite encerrar excedentes (sem correção automática).
+  - **Encerramento**: ação disponível apenas para ano `Ativo`; permitido somente quando todas as turmas do ano estão `fechada = true`; havendo turma aberta, bloqueia no servidor e exibe diálogo oficial com contagem e nomes de todas as turmas abertas. Confirmação revalida o estado; ano sem turmas pode ser encerrado. `data_termino` é apenas informativa (nenhuma transição automática por data).
+  - **Arquivos**: `supabase-migrations/patch_ano_letivo_regras.sql` (novo: RPCs transacionais `academico_ano_letivo_criar/ativar/encerrar` com advisory lock por escola, sem alterar tabelas/colunas); `src/lib/ano-letivo-regras.ts` (novo, neutro: tipos, rótulos, validações puras e mensagens canônicas); `src/lib/actions/calendarios.ts` (`createAnoLetivo` via RPC, nova `ativarAnoLetivo`, nova `getPendenciasEncerramentoAnoLetivo`, `encerrarAnoLetivo` com união discriminada/`turmasAbertas`, `updateAnoLetivo` sem bypass de transições, escopo por escola + auditoria preservados); `src/components/calendarios/ano-letivo-encerramento-dialog.tsx` (novo diálogo de bloqueio); `src/app/(app)/gestao-academica/estrutura-academica/TabCalendarios.tsx` (modal condicional, aviso de legado, matriz de ações por situação, linha de apoio de ativação, fluxo de pré-checagem/confirmação/encerramento, refresh de anos ao reativar a aba).
+  - **Proteção da exclusão do ano letivo (complemento)**: `deleteAnoLetivo` agora retorna união discriminada e bloqueia no servidor quando existem registros vinculados (turmas, alunos matriculados, matrizes, etapas, campos de experiência, quadro de aulas, planos de ensino, indicadores, histórico manual, faturamento, justificativas em lote, uniformes, comunicados e lançamentos por turma como frequências/notas/recuperações/avaliações por indicadores/conselho/planos aplicados), sem excluir nem auditar; nova `getPendenciasExclusaoAnoLetivo` (leitura, com escopo de escola) faz a pré-checagem; novo diálogo `src/components/calendarios/ano-letivo-exclusao-dialog.tsx` lista as dependências com quantidades; confirmação revalida no servidor. Calendários/eventos continuam em cascata apenas quando não há dependências (texto do modal preservado).
+  - **Verificado**: `npx tsc --noEmit` limpo; `npx next build` verde (61 páginas, mesmas rotas); smoke Node dos helpers puros OK; `npx eslint` sem achados nos arquivos novos/alterados (`ano-letivo-regras.ts`, `calendarios.ts`, `ano-letivo-encerramento-dialog.tsx`, `ano-letivo-exclusao-dialog.tsx`) e apenas baseline pré-existente (`any`/`set-state-in-effect`) em `TabCalendarios.tsx`. **Pendências de ambiente**: aplicar `patch_ano_letivo_regras.sql` via SQL Editor (T004) e executar QA manual dos cenários 3.1–3.12 de `specs/066-ano-letivo-regras/quickstart.md` (T012/T015), incluindo chamadas RPC diretas/concorrência, legado com 2 ativos, corrida de turma reaberta, 320 px/dark mode e auditoria; QA da proteção de exclusão (ano vazio, ano com cada tipo de vínculo, corrida e confirmação revalidada).
+  - Notas: 1 migration (a aplicar); 0 novas deps npm; 0 novas rotas/recursos de permissão; 2 componentes novos + 1 módulo neutro; 0 alterações no Censo.
+
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/065-turma-dias-horarios-censo/plan.md
-Feature: Dias e Horários de Funcionamento da Turma e Regra do Censo (Campos 7 a 13)
-Spec: specs/065-turma-dias-horarios-censo/spec.md
-Data model: specs/065-turma-dias-horarios-censo/data-model.md
-Quickstart: specs/065-turma-dias-horarios-censo/quickstart.md
-Contracts: specs/065-turma-dias-horarios-censo/contracts/
+Current plan: specs/066-ano-letivo-regras/plan.md
+Feature: Regras de Situação e Encerramento do Ano Letivo
+Spec: specs/066-ano-letivo-regras/spec.md
+Data model: specs/066-ano-letivo-regras/data-model.md
+Quickstart: specs/066-ano-letivo-regras/quickstart.md
+Contracts: specs/066-ano-letivo-regras/contracts/
 <!-- SPECKIT END -->

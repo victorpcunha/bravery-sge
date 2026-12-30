@@ -1,7 +1,8 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useAuth } from '@/components/providers/auth-provider'
+import { useTabActive } from '@/lib/tab-params'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,13 +16,27 @@ import { StatusBadge } from '@/components/feedback/status-badge'
 import { StatCard } from '@/components/ui/stat-card'
 import { ClickablePill } from '@/components/ui/clickable-pill'
 import { toast } from 'sonner'
-import { Plus, Trash2, Calendar, ShieldAlert, Pencil, CalendarCheck, ClipboardList } from 'lucide-react'
+import { Plus, Trash2, Calendar, ShieldAlert, Pencil, CalendarCheck, ClipboardList, AlertTriangle, Loader2 } from 'lucide-react'
 import { usePermissoes } from '@/hooks/use-permissoes'
+import { AnoLetivoEncerramentoDialog } from '@/components/calendarios/ano-letivo-encerramento-dialog'
+import { AnoLetivoExclusaoDialog } from '@/components/calendarios/ano-letivo-exclusao-dialog'
+import {
+  detectarAnosAtivosDuplicados,
+  mensagemAnosAtivosDuplicados,
+  opcoesSituacaoCriacao,
+  rotuloSituacaoAnoLetivo,
+  validarAtivacaoAnoLetivo,
+  validarCriacaoAnoLetivo,
+  type DependenciaExclusaoAnoLetivo,
+} from '@/lib/ano-letivo-regras'
 import {
   getAnosLetivos,
   createAnoLetivo,
   updateAnoLetivo,
   deleteAnoLetivo,
+  getPendenciasExclusaoAnoLetivo,
+  ativarAnoLetivo,
+  getPendenciasEncerramentoAnoLetivo,
   encerrarAnoLetivo,
   getCalendarios,
   createCalendario,
@@ -61,6 +76,15 @@ function formatarData(dataStr: string) {
   return new Date(Number(ano), Number(mes) - 1, Number(dia)).toLocaleDateString('pt-BR')
 }
 
+function mensagemErro(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message) return error.message
+  if (error && typeof error === 'object' && 'message' in error) {
+    const message = (error as { message?: unknown }).message
+    if (typeof message === 'string' && message) return message
+  }
+  return fallback
+}
+
 interface TabCalendariosProps {
   schoolId: string | null
 }
@@ -68,6 +92,8 @@ interface TabCalendariosProps {
 export function TabCalendarios({ schoolId }: TabCalendariosProps) {
   const { isSuperAdmin, allSchools, pessoaId } = useAuth()
   const { pode, loaded: permLoaded } = usePermissoes(schoolId)
+  const tabActive = useTabActive()
+  const primeiraAtivacaoAbaRef = useRef(false)
 
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null)
 
@@ -84,6 +110,16 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
   const [eventoDiaUnico, setEventoDiaUnico] = useState(false)
   const [diaLetivoPadrao, setDiaLetivoPadrao] = useState(false)
   const [anoToEncerrar, setAnoToEncerrar] = useState<string | null>(null)
+  const [verificandoEncerramento, setVerificandoEncerramento] = useState(false)
+  const [bloqueioEncerramento, setBloqueioEncerramento] = useState<{
+    mensagem: string
+    turmas: { id: string; nome: string }[]
+  } | null>(null)
+  const [verificandoExclusao, setVerificandoExclusao] = useState(false)
+  const [bloqueioExclusao, setBloqueioExclusao] = useState<{
+    mensagem: string
+    dependencias: DependenciaExclusaoAnoLetivo[]
+  } | null>(null)
   const [calendarioEditId, setCalendarioEditId] = useState<string | null>(null)
   const [eventoEditId, setEventoEditId] = useState<string | null>(null)
   const [showDayModal, setShowDayModal] = useState(false)
@@ -112,6 +148,13 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
   })
 
   const effectiveSchoolId = selectedSchoolId || schoolId
+  const temAnoAtivo = anosLetivos.some(a => a.status === 'ativo')
+  const anoAtivoPrincipal = anosLetivos.find(a => a.status === 'ativo') ?? null
+  const anosAtivosDuplicados = detectarAnosAtivosDuplicados(anosLetivos)
+  const opcoesCriacao = opcoesSituacaoCriacao(anosLetivos)
+  const validacaoAtivacaoSelecionada = selectedAno
+    ? validarAtivacaoAnoLetivo({ ano: selectedAno, anos: anosLetivos })
+    : null
 
   function fonteCalendarioAtual(): FonteCalendario | null {
     if (!selectedCalendario) return null
@@ -140,6 +183,18 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
     if (!effectiveSchoolId) { setLoadingData(false); return }
     loadData()
   }, [effectiveSchoolId, isSuperAdmin, allSchools, selectedSchoolId])
+
+  useEffect(() => {
+    if (!tabActive) return
+    if (!primeiraAtivacaoAbaRef.current) {
+      primeiraAtivacaoAbaRef.current = true
+      return
+    }
+    if (isSuperAdmin && allSchools.length > 0 && !selectedSchoolId) return
+    if (!effectiveSchoolId) return
+    void refreshAnosLetivos()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabActive])
 
   useEffect(() => {
     if (!showCalendarioModal) return
@@ -204,6 +259,45 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
     }
   }
 
+  async function refreshAnosLetivos() {
+    if (!effectiveSchoolId) return
+    try {
+      const anos = await getAnosLetivos(effectiveSchoolId)
+      setAnosLetivos(anos)
+      const anoAtualId = selectedAno?.id ?? null
+      const anoAtualizado = anoAtualId ? anos.find(a => a.id === anoAtualId) ?? null : null
+      if (anoAtualizado) {
+        setSelectedAno(anoAtualizado)
+        return
+      }
+      const proximoAno = anos[0] ?? null
+      setSelectedAno(proximoAno)
+      if (proximoAno) {
+        const cals = await getCalendarios(proximoAno.id)
+        setCalendarios(cals)
+        if (cals.length > 0) {
+          setSelectedCalendario(cals[0])
+          const evts = await getEventos(cals[0].id)
+          setEventos(evts)
+        } else {
+          setSelectedCalendario(null)
+          setEventos([])
+        }
+      } else {
+        setCalendarios([])
+        setSelectedCalendario(null)
+        setEventos([])
+      }
+    } catch (error) {
+      console.error('Erro ao atualizar anos letivos:', error)
+    }
+  }
+
+  function openAnoModal() {
+    setAnoForm({ descricao: '', data_inicio: '', data_termino: '', status: 'planejamento' })
+    setShowAnoModal(true)
+  }
+
   async function handleCreateAno() {
     if (!effectiveSchoolId) { toast.error('Escola não selecionada'); return }
     if (!anoForm.descricao.trim()) { toast.error('O campo Descrição é obrigatório.'); return }
@@ -211,18 +305,22 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
     if (!anoForm.data_termino) { toast.error('O campo Término é obrigatório.'); return }
     if (new Date(anoForm.data_termino) < new Date(anoForm.data_inicio)) { toast.error('A data de término não pode ser anterior à data de início.'); return }
 
-    const anoEmPlanejamento = anosLetivos.find(a => a.status === 'planejamento')
-    if (anoEmPlanejamento) { toast.error('Já existe um ano letivo em planejamento. Finalize ou encerre o atual antes de criar outro.'); return }
+    const statusEscolhido = temAnoAtivo ? 'planejamento' : anoForm.status
+    const validacao = validarCriacaoAnoLetivo({ status: statusEscolhido, anos: anosLetivos })
+    if (!validacao.ok) {
+      toast.error(validacao.mensagem)
+      return
+    }
 
     try {
       const novo = await createAnoLetivo({
         school_id: effectiveSchoolId,
-        descricao: anoForm.descricao,
+        descricao: anoForm.descricao.trim(),
         data_inicio: anoForm.data_inicio,
         data_termino: anoForm.data_termino,
-        status: 'planejamento'
+        status: statusEscolhido as 'ativo' | 'planejamento'
       }, pessoaId)
-      setAnosLetivos([novo, ...anosLetivos])
+      setAnosLetivos(prev => [novo, ...prev])
       setSelectedAno(novo)
       setCalendarios([])
       setSelectedCalendario(null)
@@ -236,27 +334,61 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
   }
 
   async function handleEncerrarAno(id: string) {
-    setAnoToEncerrar(id)
+    if (verificandoEncerramento) return
+    setVerificandoEncerramento(true)
+    try {
+      const resultado = await getPendenciasEncerramentoAnoLetivo(id, pessoaId)
+      if (resultado.ok) {
+        setAnoToEncerrar(id)
+        return
+      }
+      if (resultado.codigo === 'turmas_abertas') {
+        setBloqueioEncerramento({ mensagem: resultado.mensagem, turmas: resultado.turmasAbertas })
+        return
+      }
+      toast.error(resultado.mensagem)
+      await refreshAnosLetivos()
+    } catch (error: unknown) {
+      toast.error(mensagemErro(error, 'Erro ao verificar pendências do ano letivo.'))
+    } finally {
+      setVerificandoEncerramento(false)
+    }
   }
 
   async function confirmEncerrarAno() {
     if (!anoToEncerrar) return
+    const idAno = anoToEncerrar
     try {
-      const atualizado = await encerrarAnoLetivo(anoToEncerrar, pessoaId)
-      setAnosLetivos(anosLetivos.map(a => a.id === anoToEncerrar ? atualizado : a))
-      if (selectedAno?.id === anoToEncerrar) setSelectedAno(atualizado)
-      toast.success('Ano letivo encerrado!')
-    } catch (error: any) {
-      toast.error(error?.message || 'Erro ao encerrar ano letivo.')
-    } finally {
+      const resultado = await encerrarAnoLetivo(idAno, pessoaId)
       setAnoToEncerrar(null)
+      if (resultado.ok) {
+        setAnosLetivos(prev => prev.map(a => a.id === idAno ? resultado.ano : a))
+        if (selectedAno?.id === idAno) setSelectedAno(resultado.ano)
+        toast.success('Ano letivo encerrado!')
+        return
+      }
+      if (resultado.codigo === 'turmas_abertas') {
+        setBloqueioEncerramento({ mensagem: resultado.mensagem, turmas: resultado.turmasAbertas })
+        return
+      }
+      toast.error(resultado.mensagem)
+      await refreshAnosLetivos()
+    } catch (error: unknown) {
+      setAnoToEncerrar(null)
+      toast.error(mensagemErro(error, 'Erro ao encerrar ano letivo.'))
     }
   }
 
   async function handleAtivarAno(id: string) {
+    const ano = anosLetivos.find(a => a.id === id) ?? null
+    const validacao = validarAtivacaoAnoLetivo({ ano, anos: anosLetivos })
+    if (!validacao.ok) {
+      toast.error(validacao.mensagem)
+      return
+    }
     try {
-      const atualizado = await updateAnoLetivo(id, { status: 'ativo' }, pessoaId)
-      setAnosLetivos(anosLetivos.map(a => a.id === id ? atualizado : a))
+      const atualizado = await ativarAnoLetivo(id, pessoaId)
+      setAnosLetivos(prev => prev.map(a => a.id === id ? atualizado : a))
       if (selectedAno?.id === id) setSelectedAno(atualizado)
       toast.success('Ano letivo ativado!')
     } catch (error: any) {
@@ -267,7 +399,7 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
   async function handleReativarAno(id: string) {
     try {
       const atualizado = await updateAnoLetivo(id, { status: 'planejamento' }, pessoaId)
-      setAnosLetivos(anosLetivos.map(a => a.id === id ? atualizado : a))
+      setAnosLetivos(prev => prev.map(a => a.id === id ? atualizado : a))
       if (selectedAno?.id === id) setSelectedAno(atualizado)
       toast.success('Ano letivo reativado!')
     } catch (error: any) {
@@ -397,24 +529,52 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
     }
   }
 
-  function handleDeleteAnoClick(ano: AnoLetivo, e: React.MouseEvent) {
+  async function handleDeleteAnoClick(ano: AnoLetivo, e: React.MouseEvent) {
     e.stopPropagation()
-    setAnoParaExcluir(ano)
-    setShowExcluirAnoDialog(true)
+    if (verificandoExclusao) return
+    setVerificandoExclusao(true)
+    try {
+      const resultado = await getPendenciasExclusaoAnoLetivo(ano.id, pessoaId)
+      if (resultado.ok) {
+        setAnoParaExcluir(ano)
+        setShowExcluirAnoDialog(true)
+        return
+      }
+      if (resultado.codigo === 'dependencias') {
+        setBloqueioExclusao({ mensagem: resultado.mensagem, dependencias: resultado.dependencias })
+        return
+      }
+      toast.error(resultado.mensagem)
+      await refreshAnosLetivos()
+    } catch (error: unknown) {
+      toast.error(mensagemErro(error, 'Erro ao verificar dependências do ano letivo.'))
+    } finally {
+      setVerificandoExclusao(false)
+    }
   }
 
   async function confirmDeleteAno() {
     if (!anoParaExcluir) return
+    const anoAlvo = anoParaExcluir
     try {
-      if (selectedAno?.id === anoParaExcluir.id) { setSelectedAno(null); setCalendarios([]); setSelectedCalendario(null); setEventos([]) }
-      await deleteAnoLetivo(anoParaExcluir.id, pessoaId)
-      const anos = await getAnosLetivos(effectiveSchoolId)
-      setAnosLetivos(anos)
+      const resultado = await deleteAnoLetivo(anoAlvo.id, pessoaId)
       setShowExcluirAnoDialog(false)
       setAnoParaExcluir(null)
+      if (!resultado.ok) {
+        if (resultado.codigo === 'dependencias') {
+          setBloqueioExclusao({ mensagem: resultado.mensagem, dependencias: resultado.dependencias })
+          return
+        }
+        toast.error(resultado.mensagem)
+        await refreshAnosLetivos()
+        return
+      }
+      if (selectedAno?.id === anoAlvo.id) { setSelectedAno(null); setCalendarios([]); setSelectedCalendario(null); setEventos([]) }
+      const anos = await getAnosLetivos(effectiveSchoolId)
+      setAnosLetivos(anos)
       toast.success('Ano letivo excluído!')
-    } catch (error: any) {
-      toast.error(error?.message || 'Erro ao excluir ano letivo.')
+    } catch (error: unknown) {
+      toast.error(mensagemErro(error, 'Erro ao excluir ano letivo.'))
     }
   }
 
@@ -816,13 +976,25 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
           <Card className="shadow-sm">
             <CardHeader className="pb-3 flex flex-row items-center justify-between">
               <CardTitle className="text-[16px] font-semibold text-foreground">Anos Letivos</CardTitle>
-              <Button size="lg" onClick={() => setShowAnoModal(true)}>
+              <Button size="lg" onClick={openAnoModal}>
                 <Plus className="h-4 w-4 mr-2" />Novo Ano Letivo
               </Button>
             </CardHeader>
             <CardContent>
               {anosLetivos.length > 0 ? (
                 <div className="space-y-4">
+                  {anosAtivosDuplicados.length > 1 && (
+                    <div
+                      role="status"
+                      className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-foreground"
+                    >
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+                      <p className="break-words text-[13px]">
+                        {mensagemAnosAtivosDuplicados(anosAtivosDuplicados)}
+                      </p>
+                    </div>
+                  )}
+
                   <div>
                     <Label className="text-xs text-muted-foreground mb-1 block">Selecionar ano</Label>
                     <Select value={selectedAno?.id ?? ''} onValueChange={handleSelectAno}>
@@ -832,7 +1004,7 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
                       <SelectContent>
                         {anosLetivos.map(ano => (
                           <SelectItem key={ano.id} value={ano.id}>
-                            {ano.descricao} — {ano.status === 'ativo' ? 'Ativo' : ano.status === 'planejamento' ? 'Em Planejamento' : 'Encerrado'}
+                            {ano.descricao} — {rotuloSituacaoAnoLetivo(ano.status)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -844,7 +1016,7 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
                       <div className="flex items-center justify-between">
                         <span className="font-medium text-foreground">{selectedAno.descricao}</span>
                         <StatusBadge status={selectedAno.status === 'ativo' ? 'success' : selectedAno.status === 'planejamento' ? 'warning' : 'muted'}>
-                          {selectedAno.status === 'ativo' ? 'Ativo' : selectedAno.status === 'planejamento' ? 'Em Planejamento' : 'Encerrado'}
+                          {rotuloSituacaoAnoLetivo(selectedAno.status)}
                         </StatusBadge>
                       </div>
                       <div className="text-[15px]">
@@ -860,22 +1032,58 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
                         <span className="font-medium text-foreground">{formatarData(selectedAno.data_termino)}</span>
                       </div>
 
-                      <div className="flex gap-2 pt-1">
-                        {(selectedAno.status === 'planejamento' || selectedAno.status === 'ativo') && (
-                          <>
-                            {selectedAno.status === 'planejamento' && (
-                              <Button size="sm" className="flex-1" onClick={() => handleAtivarAno(selectedAno.id)}>Ativar</Button>
-                            )}
-                            <Button size="sm" variant="outline" className="flex-1" onClick={() => handleEncerrarAno(selectedAno.id)}>Encerrar</Button>
-                          </>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {selectedAno.status === 'planejamento' && (
+                          <Button size="sm" className="flex-1" onClick={() => handleAtivarAno(selectedAno.id)}>Ativar</Button>
+                        )}
+                        {selectedAno.status === 'ativo' && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="flex-1"
+                            onClick={() => handleEncerrarAno(selectedAno.id)}
+                            disabled={verificandoEncerramento}
+                          >
+                            {verificandoEncerramento ? (
+                              <>
+                                <Loader2 className="h-4 w-4 mr-1.5 animate-spin" aria-hidden="true" />
+                                Verificando...
+                              </>
+                            ) : 'Encerrar'}
+                          </Button>
                         )}
                         {selectedAno.status === 'encerrado' && (
                           <Button size="sm" className="flex-1" onClick={() => handleReativarAno(selectedAno.id)}>Reativar Ano</Button>
                         )}
-                        <Button size="sm" variant="destructive" className="flex-1" onClick={(e) => handleDeleteAnoClick(selectedAno, e)} title="Excluir">
-                          <Trash2 className="h-4 w-4 mr-1.5" />Excluir
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          className="flex-1"
+                          onClick={(e) => handleDeleteAnoClick(selectedAno, e)}
+                          disabled={verificandoExclusao}
+                          title="Excluir"
+                        >
+                          {verificandoExclusao ? (
+                            <>
+                              <Loader2 className="h-4 w-4 mr-1.5 animate-spin" aria-hidden="true" />
+                              Verificando...
+                            </>
+                          ) : (
+                            <>
+                              <Trash2 className="h-4 w-4 mr-1.5" />Excluir
+                            </>
+                          )}
                         </Button>
                       </div>
+
+                      {selectedAno.status === 'planejamento'
+                        && validacaoAtivacaoSelecionada
+                        && !validacaoAtivacaoSelecionada.ok
+                        && validacaoAtivacaoSelecionada.codigo === 'ano_ativo_existente' && (
+                        <p role="status" className="break-words text-[13px] text-muted-foreground">
+                          {validacaoAtivacaoSelecionada.mensagem}
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>
@@ -975,13 +1183,30 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
             </div>
             <div>
               <Label className="text-foreground font-medium block mb-2">Situação <span className="text-destructive">*</span></Label>
-              <Select value={anoForm.status || ""} onValueChange={(v) => setAnoForm({ ...anoForm, status: v })}>
-                <SelectTrigger className="border-border w-full"><SelectValue placeholder="Selecione uma situação" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="planejamento">Planejamento</SelectItem>
-                  <SelectItem value="ativo">Ativo</SelectItem>
-                </SelectContent>
-              </Select>
+              {opcoesCriacao.includes('ativo') ? (
+                <Select value={anoForm.status || ''} onValueChange={(v) => setAnoForm({ ...anoForm, status: v })}>
+                  <SelectTrigger className="border-border w-full"><SelectValue placeholder="Selecione uma situação" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="planejamento">Em planejamento</SelectItem>
+                    <SelectItem value="ativo">Ativo</SelectItem>
+                  </SelectContent>
+                </Select>
+              ) : (
+                <div className="space-y-2">
+                  <Input
+                    value="Em planejamento"
+                    disabled
+                    readOnly
+                    aria-label="Situação (fixo: Em planejamento)"
+                    className="border-border"
+                  />
+                  <p className="text-[13px] text-muted-foreground">
+                    {temAnoAtivo && anoAtivoPrincipal
+                      ? `Já existe um ano letivo ativo (${anoAtivoPrincipal.descricao}). Novos anos letivos são criados em planejamento.`
+                      : 'Novos anos letivos são criados em planejamento.'}
+                  </p>
+                </div>
+              )}
             </div>
             <DatePickerDual
               labelInicio="Início" labelTermino="Término"
@@ -1209,6 +1434,20 @@ export function TabCalendarios({ schoolId }: TabCalendariosProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AnoLetivoEncerramentoDialog
+        open={!!bloqueioEncerramento}
+        onOpenChange={(open) => { if (!open) setBloqueioEncerramento(null) }}
+        mensagem={bloqueioEncerramento?.mensagem ?? ''}
+        turmas={bloqueioEncerramento?.turmas ?? []}
+      />
+
+      <AnoLetivoExclusaoDialog
+        open={!!bloqueioExclusao}
+        onOpenChange={(open) => { if (!open) setBloqueioExclusao(null) }}
+        mensagem={bloqueioExclusao?.mensagem ?? ''}
+        dependencias={bloqueioExclusao?.dependencias ?? []}
+      />
 
       {/* Confirm dialogs */}
       <ConfirmDialog
