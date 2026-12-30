@@ -466,6 +466,14 @@ Sistema de Gestão Escolar completo: turmas, quadro de aulas, indicadores de ava
   - **Pendências de ambiente**: aplicar a migration via SQL Editor e executar QA manual dos cenários 3.1–3.12 do `quickstart.md` (T004, T007–T009, T012–T014, T017)
   - Notas: 0 novas deps npm; 0 novas rotas/recursos de permissão; 0 alterações de schema no Censo; exclusão de ano com etapas copiadas segue a regra existente de dependências (sem alteração)
 
+- **Turma Multietapa, Subetapas e Disciplinas por Etapa de Ensino (spec 068, implementada 2026-12-30)**:
+  - Spec/plan/research/data-model/contracts/quickstart/tasks em `specs/068-turma-multietapa-subetapas/`
+  - **Regras**: "Multietapa" é o primeiro controle de Configurações; "Organização Curricular da Turma" vem depois de Configurações; "Etapas de Ensino da Turma Multietapa" antecede "Formas de Organização da Turma" e "Disciplinas". Em etapa única, Etapa com Subetapas cadastradas exibe seleção múltipla de Subetapas em Configurações. Em multietapa, o card de composição seleciona Etapas de Ensino componentes elegíveis (mapa INEP: Infantil Unificada → Creche/Pré-escola; Fundamental – multi → 1º ao 9º Ano; EI+EF multietapa → etapas regulares de EI/EF; EJA Multietapas → 69/70) e, sob cada componente, suas Subetapas; o card Disciplinas é separado por Etapa componente, com seleção independente e obrigatória por Etapa quando aplicável. Validação pura compartilhada + validação autoritativa no servidor; 0 migrations (reutiliza `turmas_multietapa`, `multietapa_subetapas_ids` como lista única de Subetapas da turma, `turmas_disciplinas` e `etapas_ensino_ids`).
+  - **Arquivos**: `src/lib/turma-composicao.ts` (novo neutro: mapa de componentes, validação pura, agrupamento/achatamento e mensagens), `src/lib/actions/turmas.ts` (`getEstruturaEtapasTurma` em lote, `getTurma` enriquecido com Subetapas/componentes/Etapa das disciplinas/fallback legado, validação/persistência em `createTurma`/`updateTurma`), `src/components/turmas/subetapas-etapa-selector.tsx` (novo), `src/components/turmas/composicao-etapas-card.tsx` (novo), `src/components/turmas/disciplinas-por-etapa-card.tsx` (novo), `src/app/(app)/gestao-turmas/turmas/TurmaForm.tsx` (ordem dos cards, estado normalizado, carga em lote, handlers, validação/payload, modal de profissional com Etapa em nomes homônimos)
+  - **Verificado**: smoke Node de `src/lib/turma-composicao.ts` OK; `npx tsc --noEmit` limpo; `npx next build` verde (61 páginas, mesmas rotas); `npx eslint` sem achados novos nos arquivos novos/alterados (baseline pré-existente de `any`/`set-state-in-effect`/`exhaustive-deps` em `TurmaForm.tsx`/`turmas.ts`).
+  - **Pendências de ambiente**: executar QA manual dos cenários 3.1–3.15 do `quickstart.md` (T012, T016, T020, T022–T026, T029) em escola com Etapas/Subetapas/Matrizes de teste; validar cópia de turmas, legado e Censo em ambiente real.
+  - Notas: 0 migrations; 0 novas deps npm; 0 novas rotas/permissões; 0 alterações no Censo; `turmas-copia.ts` sem alteração estrutural (já copia composição/Subetapas/disciplinas por Etapa).
+
 ## Known Issues
 - All server actions use `'use server'` + `getSupabaseAdmin()` (service_role, bypass RLS)
 - `academico_anos_letivos` usa coluna `status` (string), NÃO `ativo` (boolean)
@@ -755,10 +763,10 @@ Nos PDFs react-pdf (sem acesso a tokens CSS), use SEMPRE `src/lib/pdf-palette.ts
 <!-- END:project-summary -->
 
 <!-- SPECKIT START -->
-Current plan: specs/067-copia-etapas-ano-letivo/plan.md
-Feature: Cópia Automática de Etapas e Subetapas ao Criar Novo Ano Letivo
-Spec: specs/067-copia-etapas-ano-letivo/spec.md
-Data model: specs/067-copia-etapas-ano-letivo/data-model.md
-Quickstart: specs/067-copia-etapas-ano-letivo/quickstart.md
-Contracts: specs/067-copia-etapas-ano-letivo/contracts/
+Current plan: specs/068-turma-multietapa-subetapas/plan.md
+Feature: Turma Multietapa, Subetapas e Disciplinas por Etapa de Ensino
+Spec: specs/068-turma-multietapa-subetapas/spec.md
+Data model: specs/068-turma-multietapa-subetapas/data-model.md
+Quickstart: specs/068-turma-multietapa-subetapas/quickstart.md
+Contracts: specs/068-turma-multietapa-subetapas/contracts/
 <!-- SPECKIT END -->

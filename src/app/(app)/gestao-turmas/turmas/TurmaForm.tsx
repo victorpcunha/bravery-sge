@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { Button } from '@/components/ui/button'
@@ -13,21 +13,36 @@ import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Plus, Pencil, Trash2, UserPlus, UserX, UserCheck, Clock, CalendarIcon, BookOpen, GraduationCap, Puzzle, X } from 'lucide-react'
-import { getSubetapas, type Subetapa } from '@/lib/actions/etapas-ensino'
 import { ETAPAS_ENSINO, ETAPAS_AGREGADAS } from '@/data/censo/etapas-ensino'
 import { COMPATIBILIDADE_MEDIACAO_TURMA_ETAPA } from '@/data/censo/tipo-turma-mediacao'
 import { codigoTipoTurma } from '@/data/censo/tipo-turma-codigos'
 import { agruparAtividades, getAtividadeByCodigo, MAX_ATIVIDADES_POR_TURMA } from '@/data/censo/atividades-complementares'
 import {
-  getTurma, createTurma, updateTurma,
+  getTurma, createTurma, updateTurma, getEstruturaEtapasTurma,
   addProfissionalTurma, updateProfissionalTurma, removeProfissionalTurma,
-  getDisciplinasPorMatriz, getProfissionaisAtivos, getVinculosAtivosProfissional,
+  getProfissionaisAtivos, getVinculosAtivosProfissional,
   type Turno,
 } from '@/lib/actions/turmas'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { TimePicker } from '@/components/ui/time-picker'
 import { DiasHorariosFuncionamento } from '@/components/turmas/dias-horarios-funcionamento'
+import { SubetapasEtapaSelector } from '@/components/turmas/subetapas-etapa-selector'
+import { ComposicaoEtapasCard, type EtapaComponenteOpcao } from '@/components/turmas/composicao-etapas-card'
+import { DisciplinasPorEtapaCard, type GrupoDisciplinasEtapa } from '@/components/turmas/disciplinas-por-etapa-card'
+import {
+  achatarDisciplinasPorEtapa,
+  achatarSubetapasPorEtapa,
+  calcularExigirDisciplinas,
+  etapasComponentesElegiveis,
+  ehEtapaMultietapa,
+  formasOrganizacaoCompativeis,
+  subetapasOrfas,
+  validarComposicaoTurma,
+  type EstruturaEtapaTurma,
+  type ErroComposicaoTurma,
+  type SelecaoComposicaoTurma,
+} from '@/lib/turma-composicao'
 import {
   DIAS_HORARIO,
   MENSAGENS_HORARIO,
@@ -106,7 +121,6 @@ const FORMA_ORGANIZACAO_LABELS: Record<string, string> = {
   'Grupos não-seriados com base na idade ou competência (art. 23 da LDB)': 'Grupos Não Seriados',
 }
 
-const MULTIETA_CODES = [3, 22, 56, 72]
 const EIXO_QUALIFICACAO_CODES = [67, 68, 73, 75]
 const AGREGADA_INFANTIL = 301
 const AGREGADA_MEDIO = 304
@@ -146,7 +160,6 @@ type FormData = {
   etapa_codigo: string | null
   turma_especial: boolean
   eixo_qualificacao: string | null
-  multietapa_subetapas_ids: string[]
 }
 
 const emptyForm: FormData = {
@@ -157,7 +170,6 @@ const emptyForm: FormData = {
   tipos_turma: [], organizacao_curricular: [],
   areas_itinerario: [], tipo_curso: null, curso_tecnico_id: null, forma_organizacao: null,
   etapa_agregada: null, etapa_codigo: null, turma_especial: false, eixo_qualificacao: null,
-  multietapa_subetapas_ids: [],
 }
 
 type TurmaFormProps = {
@@ -172,13 +184,17 @@ type TurmaFormProps = {
 
 export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSaved, onCancel }: TurmaFormProps) {
   const [form, setForm] = useState<FormData>(emptyForm)
-  const [selectedDisciplinas, setSelectedDisciplinas] = useState<string[]>([])
+  const [componentesSelecionadas, setComponentesSelecionadas] = useState<string[]>([])
+  const [subetapasPorEtapa, setSubetapasPorEtapa] = useState<Record<string, string[]>>({})
+  const [disciplinasPorEtapa, setDisciplinasPorEtapa] = useState<Record<string, string[]>>({})
+  const [estruturaPorEtapa, setEstruturaPorEtapa] = useState<Record<string, EstruturaEtapaTurma>>({})
+  const [carregandoEstrutura, setCarregandoEstrutura] = useState(false)
+  const [erroEstrutura, setErroEstrutura] = useState<string | null>(null)
+  const [errosComposicao, setErrosComposicao] = useState<ErroComposicaoTurma[]>([])
+  const requestEstruturaRef = useRef(0)
   const [atividadesSelecionadas, setAtividadesSelecionadas] = useState<string[]>([])
   const [atividadeSelect, setAtividadeSelect] = useState('')
-  const [multietapaEtapas, setMultietapaEtapas] = useState<string[]>([])
   const [profissionais, setProfissionais] = useState<any[]>([])
-  const [disciplinasDisponiveis, setDisciplinasDisponiveis] = useState<any[]>([])
-  const [subetapasDisponiveis, setSubetapasDisponiveis] = useState<Subetapa[]>([])
 
   const [profModalOpen, setProfModalOpen] = useState(false)
   const [profissionaisDisponiveis, setProfissionaisDisponiveis] = useState<any[]>([])
@@ -197,14 +213,55 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
   const [loading, setLoading] = useState(false)
   const [mostrarErrosHorario, setMostrarErrosHorario] = useState(false)
 
-  useEffect(() => {
-    if (editId) {
-    if (!schoolId && !editId) { toast.error('Selecione uma escola primeiro'); return }
+  const carregarEstrutura = async (
+    etapaIds: string[],
+    schoolIdParam?: string | null,
+    anoLetivoParam?: { id: string } | null
+  ): Promise<Record<string, EstruturaEtapaTurma>> => {
+    const ids = [...new Set(etapaIds.filter(id => typeof id === 'string' && id.trim() !== ''))]
+    const requestId = ++requestEstruturaRef.current
+    const escola = schoolIdParam !== undefined ? schoolIdParam : schoolId
+    const anoId = anoLetivoParam?.id ?? anoLetivo?.id ?? null
+    if (!escola || !anoId || ids.length === 0) {
+      if (requestEstruturaRef.current === requestId) {
+        setCarregandoEstrutura(false)
+        setErroEstrutura(null)
+      }
+      return {}
+    }
+    setCarregandoEstrutura(true)
+    setErroEstrutura(null)
+    try {
+      const resultado = await getEstruturaEtapasTurma({
+        schoolId: escola,
+        anoLetivoId: anoId,
+        etapaIds: ids,
+        pessoaId: pessoaId ?? null,
+      })
+      setEstruturaPorEtapa(prev => ({ ...prev, ...resultado }))
+      return resultado
+    } catch {
+      if (requestEstruturaRef.current === requestId) {
+        setErroEstrutura('Não foi possível carregar as etapas e subetapas da estrutura acadêmica. Tente novamente.')
+      }
+      return {}
+    } finally {
+      if (requestEstruturaRef.current === requestId) {
+        setCarregandoEstrutura(false)
+      }
+    }
+  }
 
-    setLoading(true)
+  useEffect(() => {
+    requestEstruturaRef.current += 1
+    if (editId) {
+      setLoading(true)
       setMostrarErrosHorario(false)
-      getTurma(editId).then(result => {
+      getTurma(editId).then(async result => {
         const t = result.turma
+        setErrosComposicao([])
+        setErroEstrutura(null)
+        setCarregandoEstrutura(false)
         const configHorarios = resolverConfiguracaoHorarios(t as any)
         const diasCarregados = configHorarios.diasSelecionados.length > 0
           ? configHorarios.diasSelecionados
@@ -225,28 +282,81 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
           etapa_codigo: (t as any).etapa_codigo || null,
           turma_especial: (t as any).turma_especial === '1' || (t as any).turma_especial === true,
           eixo_qualificacao: (t as any).eixo_qualificacao || null,
-          multietapa_subetapas_ids: (t as any).multietapa_subetapas_ids || [],
         })
-        setSelectedDisciplinas(result.disciplinas.map((d: any) => d.matriz_disciplina_id))
+
+        const componentes = (result.multietapa || [])
+          .map(m => String(m.etapa_ensino_id))
+          .filter(Boolean)
+        const subMap: Record<string, string[]> = {}
+        for (const sub of (result.subetapas || []) as Array<{ id: string; etapa_ensino_id: string }>) {
+          const etapaId = String(sub.etapa_ensino_id || '')
+          const chave = etapaId || '__orfas__'
+          const atuais = subMap[chave] ?? []
+          if (!atuais.includes(String(sub.id))) atuais.push(String(sub.id))
+          subMap[chave] = atuais
+        }
+        const discMap: Record<string, string[]> = {}
+        for (const item of (result.disciplinas || []) as Array<{
+          matriz_disciplina_id: string
+          etapa_ensino_id?: string | null
+        }>) {
+          const chave = item.etapa_ensino_id ? String(item.etapa_ensino_id) : '__orfas__'
+          const atuais = discMap[chave] ?? []
+          if (!atuais.includes(String(item.matriz_disciplina_id))) atuais.push(String(item.matriz_disciplina_id))
+          discMap[chave] = atuais
+        }
+
+        setComponentesSelecionadas(componentes)
+        setSubetapasPorEtapa(subMap)
+        setDisciplinasPorEtapa(discMap)
+        setEstruturaPorEtapa({})
         setAtividadesSelecionadas(
           [1, 2, 3, 4, 5, 6]
             .map(i => (t as any)[`atividade_complementar_${i}`])
             .filter(c => c && String(c).trim() !== '')
             .map(c => String(c).trim())
         )
-        setMultietapaEtapas(result.multietapa.map((m: any) => m.etapa_ensino_id))
         setProfissionais(result.profissionais || [])
+
+        const principalId = t.etapa_ensino_id ? String(t.etapa_ensino_id) : ''
+        const codigoPrincipalRaw =
+          (t as any).etapa_codigo ?? etapas.find(e => e.id === t.etapa_ensino_id)?.etapa_codigo
+        const codigoPrincipal = parseInt(String(codigoPrincipalRaw ?? ''))
+        const candidatas =
+          t.multietapa && Number.isFinite(codigoPrincipal)
+            ? etapas
+                .filter(e => {
+                  const codigo = parseInt(String(e.etapa_codigo))
+                  return Number.isFinite(codigo) && etapasComponentesElegiveis(codigoPrincipal).includes(codigo)
+                })
+                .map(e => String(e.id))
+            : []
+        const idsEstrutura = [
+          ...new Set([
+            principalId,
+            ...componentes,
+            ...Object.keys(subMap).filter(chave => chave !== '__orfas__'),
+            ...Object.keys(discMap).filter(chave => chave !== '__orfas__'),
+            ...candidatas,
+          ].filter(Boolean)),
+        ]
+        await carregarEstrutura(idsEstrutura, t.school_id ?? schoolId, {
+          id: t.ano_letivo_id ?? anoLetivo?.id ?? '',
+        })
       }).catch(() => toast.error('Erro ao carregar turma'))
         .finally(() => setLoading(false))
     } else {
       setForm(emptyForm)
       setMostrarErrosHorario(false)
-      setSelectedDisciplinas([])
+      setComponentesSelecionadas([])
+      setSubetapasPorEtapa({})
+      setDisciplinasPorEtapa({})
+      setEstruturaPorEtapa({})
+      setErrosComposicao([])
+      setErroEstrutura(null)
+      setCarregandoEstrutura(false)
       setAtividadesSelecionadas([])
-      setMultietapaEtapas([])
       setProfissionais([])
-      setDisciplinasDisponiveis([])
-      setSubetapasDisponiveis([])
     }
   }, [editId])
 
@@ -255,6 +365,17 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
   const handleTurnoSelect = (turno: string) => {
     const existente = form.turnos[0]
     updateForm('turnos', [{ turno, horario_inicial: existente?.horario_inicial || '', horario_final: existente?.horario_final || '' }])
+  }
+
+  const limparSelecoesComposicao = () => {
+    requestEstruturaRef.current += 1
+    setComponentesSelecionadas([])
+    setSubetapasPorEtapa({})
+    setDisciplinasPorEtapa({})
+    setEstruturaPorEtapa({})
+    setCarregandoEstrutura(false)
+    setErroEstrutura(null)
+    setErrosComposicao([])
   }
 
   const handleTipoTurmaSelect = (tipo: string) => {
@@ -270,7 +391,7 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
         etapa_codigo: null,
         forma_organizacao: null,
       }))
-      setSubetapasDisponiveis([])
+      limparSelecoesComposicao()
     }
   }
 
@@ -328,20 +449,67 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
     updateForm('areas_itinerario', novos)
   }
 
-  const handleToggleDisciplina = (matrizDisciplinaId: string) => {
-    setSelectedDisciplinas(prev =>
-      prev.includes(matrizDisciplinaId)
-        ? prev.filter(id => id !== matrizDisciplinaId)
-        : [...prev, matrizDisciplinaId]
-    )
+  const handleToggleDisciplinaEtapa = (etapaId: string, matrizDisciplinaId: string) => {
+    setDisciplinasPorEtapa(prev => {
+      const atuais = prev[etapaId] ?? []
+      const novos = atuais.includes(matrizDisciplinaId)
+        ? atuais.filter(id => id !== matrizDisciplinaId)
+        : [...atuais, matrizDisciplinaId]
+      return { ...prev, [etapaId]: novos }
+    })
+    setErrosComposicao([])
   }
-  const handleToggleSubetapa = (subetapaId: string) => {
-    setForm(prev => ({
-      ...prev,
-      multietapa_subetapas_ids: prev.multietapa_subetapas_ids.includes(subetapaId)
-        ? prev.multietapa_subetapas_ids.filter(id => id !== subetapaId)
-        : [...prev.multietapa_subetapas_ids, subetapaId],
-    }))
+
+  const handleToggleTodasDisciplinasEtapa = (etapaId: string) => {
+    const disponiveis = estruturaPorEtapa[etapaId]?.disciplinas ?? []
+    const idsDisponiveis = disponiveis.map(item => item.id)
+    setDisciplinasPorEtapa(prev => {
+      const atuaisValidos = (prev[etapaId] ?? []).filter(id => idsDisponiveis.includes(id))
+      const todasMarcadas = idsDisponiveis.length > 0 && idsDisponiveis.every(id => atuaisValidos.includes(id))
+      return { ...prev, [etapaId]: todasMarcadas ? [] : idsDisponiveis }
+    })
+    setErrosComposicao([])
+  }
+
+  const handleToggleSubetapaEtapa = (etapaId: string, subetapaId: string) => {
+    setSubetapasPorEtapa(prev => {
+      const atuais = prev[etapaId] ?? []
+      const novos = atuais.includes(subetapaId)
+        ? atuais.filter(id => id !== subetapaId)
+        : [...atuais, subetapaId]
+      return { ...prev, [etapaId]: novos }
+    })
+    setErrosComposicao([])
+  }
+
+  const handleToggleSubetapaUnica = (subetapaId: string) => {
+    if (!form.etapa_ensino_id) return
+    handleToggleSubetapaEtapa(form.etapa_ensino_id, subetapaId)
+  }
+
+  const handleToggleComponente = (etapaId: string) => {
+    const jaSelecionada = componentesSelecionadas.includes(etapaId)
+    if (jaSelecionada) {
+      setComponentesSelecionadas(prev => prev.filter(id => id !== etapaId))
+      setSubetapasPorEtapa(prev => {
+        const copia = { ...prev }
+        delete copia[etapaId]
+        return copia
+      })
+      setDisciplinasPorEtapa(prev => {
+        const copia = { ...prev }
+        delete copia[etapaId]
+        return copia
+      })
+      setErrosComposicao([])
+      return
+    }
+
+    setComponentesSelecionadas(prev => (prev.includes(etapaId) ? prev : [...prev, etapaId]))
+    setErrosComposicao([])
+    if (!estruturaPorEtapa[etapaId]) {
+      void carregarEstrutura([etapaId])
+    }
   }
 
   const handleAdicionarAtividade = () => {
@@ -363,41 +531,110 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
   }
 
   const etapaSelecionada = etapas.find(e => e.id === form.etapa_ensino_id)
-  const etapaCodigoNum = etapaSelecionada?.etapa_codigo ? parseInt(etapaSelecionada.etapa_codigo) : null
+  const etapaCodigoNum = etapaSelecionada?.etapa_codigo
+    ? parseInt(etapaSelecionada.etapa_codigo)
+    : form.etapa_codigo
+      ? parseInt(form.etapa_codigo)
+      : null
+  const principalId = form.etapa_ensino_id || null
+
+  const codigosComponentesCandidatas = etapasComponentesElegiveis(etapaCodigoNum)
+  const etapasComponentesBase: EtapaComponenteOpcao[] = (etapas ?? [])
+    .filter(e => {
+      const codigo = parseInt(String(e.etapa_codigo))
+      return Number.isFinite(codigo) && codigosComponentesCandidatas.includes(codigo)
+    })
+    .map(e => ({
+      id: String(e.id),
+      codigo: parseInt(String(e.etapa_codigo)),
+      nome: String(e.etapa_nome || 'Etapa de Ensino'),
+    }))
+    .sort((a: EtapaComponenteOpcao, b: EtapaComponenteOpcao) => a.codigo - b.codigo)
+  const etapasComponentesExtras: EtapaComponenteOpcao[] = componentesSelecionadas
+    .filter(id => !etapasComponentesBase.some(e => e.id === id))
+    .map(id => {
+      const estrutura = estruturaPorEtapa[id]
+      const daProp = (etapas ?? []).find(e => e.id === id)
+      const codigo = estrutura?.codigo ?? parseInt(String(daProp?.etapa_codigo ?? ''))
+      return {
+        id,
+        codigo: Number.isFinite(codigo) ? codigo : 9999,
+        nome: estrutura?.nome || daProp?.etapa_nome || 'Etapa selecionada (indisponível)',
+      }
+    })
+  const etapasComponentesOpcoes = [...etapasComponentesBase, ...etapasComponentesExtras]
+
+  const allowedEtapaIds = form.multietapa ? componentesSelecionadas : principalId ? [principalId] : []
+  const estruturaPrincipal = principalId ? estruturaPorEtapa[principalId] : undefined
+  const subetapasPrincipal = estruturaPrincipal?.subetapas ?? []
+  const subetapasSelecionadasPrincipal = principalId ? (subetapasPorEtapa[principalId] ?? []) : []
+  const mostrarSubetapasUnica = !form.multietapa && !!principalId && subetapasPrincipal.length > 0
+
+  const estruturaCarregadaParaPermitidas =
+    !carregandoEstrutura &&
+    !erroEstrutura &&
+    allowedEtapaIds.every(id => Boolean(estruturaPorEtapa[id]))
+  const todosSubetapasOpcoes = Object.values(estruturaPorEtapa).flatMap(etapa => etapa.subetapas)
+  const todasSubetapasSelecionadas = Object.values(subetapasPorEtapa).flat()
+  const subetapasOrfasIds = estruturaCarregadaParaPermitidas
+    ? subetapasOrfas(todosSubetapasOpcoes, todasSubetapasSelecionadas, allowedEtapaIds)
+    : []
+  const discDisponiveisPermitidas = new Set(
+    allowedEtapaIds.flatMap(id => (estruturaPorEtapa[id]?.disciplinas ?? []).map(item => item.id))
+  )
+  const todasDisciplinasSelecionadas = Object.values(disciplinasPorEtapa).flat()
+  const disciplinasOrfasIds = estruturaCarregadaParaPermitidas
+    ? [...new Set(todasDisciplinasSelecionadas.filter(id => !discDisponiveisPermitidas.has(id)))]
+    : []
 
   const handleEtapaAgregadaChange = (agregadaCodigo: string) => {
-    updateForm('etapa_agregada', agregadaCodigo)
-    updateForm('etapa_ensino_id', '')
-    setSubetapasDisponiveis([])
+    setForm(prev => ({
+      ...prev,
+      etapa_agregada: agregadaCodigo,
+      etapa_ensino_id: '',
+      etapa_codigo: null,
+    }))
+    limparSelecoesComposicao()
+  }
+
+  const handleToggleMultietapa = () => {
+    const novo = !form.multietapa
+    setForm(prev => ({
+      ...prev,
+      multietapa: novo,
+      etapa_ensino_id: '',
+      etapa_agregada: null,
+      etapa_codigo: null,
+    }))
+    limparSelecoesComposicao()
   }
 
   const handleEtapaEnsinoChange = (etapaId: string) => {
     const etapa = etapas.find(e => e.id === etapaId)
     const cod = etapa?.etapa_codigo ? parseInt(etapa.etapa_codigo) : null
     const agregada = cod ? ETAPAS_ENSINO.find(e => e.codigo === cod)?.agregada : null
-    updateForm('etapa_ensino_id', etapaId)
-    if (agregada) {
-      updateForm('etapa_agregada', String(agregada))
-    }
-    updateForm('etapa_codigo', cod ? String(cod) : null)
+    setForm(prev => ({
+      ...prev,
+      etapa_ensino_id: etapaId,
+      etapa_agregada: agregada ? String(agregada) : prev.etapa_agregada,
+      etapa_codigo: cod ? String(cod) : null,
+    }))
+    limparSelecoesComposicao()
+    if (!etapaId) return
 
-    if (cod && MULTIETA_CODES.includes(cod)) {
-      getSubetapas(etapaId).then(setSubetapasDisponiveis).catch(() => setSubetapasDisponiveis([]))
-    } else {
-      setSubetapasDisponiveis([])
-      setForm(prev => ({ ...prev, multietapa_subetapas_ids: [] }))
-    }
+    const idsParaCarregar = form.multietapa && cod != null
+      ? [
+          etapaId,
+          ...(etapas ?? [])
+            .filter(e => {
+              const codigo = parseInt(String(e.etapa_codigo))
+              return Number.isFinite(codigo) && etapasComponentesElegiveis(cod).includes(codigo)
+            })
+            .map(e => String(e.id)),
+        ]
+      : [etapaId]
+    void carregarEstrutura([...new Set(idsParaCarregar)])
   }
-
-  useEffect(() => {
-    if (!form.etapa_ensino_id || !anoLetivo) {
-      setDisciplinasDisponiveis([])
-      return
-    }
-    getDisciplinasPorMatriz(form.etapa_ensino_id, schoolId, anoLetivo.id)
-      .then(setDisciplinasDisponiveis)
-      .catch(() => setDisciplinasDisponiveis([]))
-  }, [form.etapa_ensino_id, schoolId, anoLetivo])
 
   // Agregadas derivadas das etapas ATIVAS da escola/ano (FR-007)
   const agregadasDisponiveis = ETAPAS_AGREGADAS.filter(a =>
@@ -426,7 +663,7 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
   const etapasFiltradas = (etapas ?? []).filter(e => {
     if (form.multietapa) {
       const cod = parseInt(e.etapa_codigo)
-      return !isNaN(cod) && MULTIETA_CODES.includes(cod)
+      return !isNaN(cod) && ehEtapaMultietapa(cod)
     }
     if (!form.etapa_agregada) return true
     const cod = parseInt(e.etapa_codigo)
@@ -470,13 +707,124 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
   const showAreasItinerario = showOrganizacaoCurricular && form.organizacao_curricular.includes('Itinerário formativo de aprofundamento')
   const showFormacaoTecnica = showOrganizacaoCurricular && form.organizacao_curricular.includes('Itinerário de formação técnica e profissional')
   const showDisciplinas = !isInfantil && isCurricular
-  const showFormasOrganizacao = !!form.etapa_ensino_id && etapaCodigoNum != null && !isInfantil
-  const showMultietapaSubetapas = form.multietapa && form.etapa_ensino_id && etapaCodigoNum != null && MULTIETA_CODES.includes(etapaCodigoNum)
+  const showComposicaoMultietapa = form.multietapa && !!form.etapa_ensino_id
   const showEixoQualificacao = etapaCodigoNum != null && EIXO_QUALIFICACAO_CODES.includes(etapaCodigoNum)
 
-  const formasDisponiveis = etapaCodigoNum
-    ? FORMAS_ORGANIZACAO.filter(f => FORMAS_POR_ETAPA[f]?.has(etapaCodigoNum))
-    : []
+  const codigosComponentes = componentesSelecionadas
+    .map(id => {
+      const estrutura = estruturaPorEtapa[id]
+      if (estrutura) return estrutura.codigo
+      const daProp = (etapas ?? []).find(e => e.id === id)
+      return parseInt(String(daProp?.etapa_codigo ?? ''))
+    })
+    .filter((codigo): codigo is number => Number.isFinite(codigo))
+
+  const formasDisponiveis = form.multietapa
+    ? formasOrganizacaoCompativeis(codigosComponentes, FORMAS_ORGANIZACAO, FORMAS_POR_ETAPA)
+    : etapaCodigoNum
+      ? FORMAS_ORGANIZACAO.filter(f => FORMAS_POR_ETAPA[f]?.has(etapaCodigoNum))
+      : []
+  const showFormasOrganizacao = form.multietapa
+    ? !!form.etapa_ensino_id &&
+      !isInfantil &&
+      componentesSelecionadas.length > 0 &&
+      formasDisponiveis.length > 0
+    : !!form.etapa_ensino_id &&
+      etapaCodigoNum != null &&
+      !isInfantil &&
+      formasDisponiveis.length > 0
+
+  const etapasComponentesSelecionadasOpcoes = etapasComponentesOpcoes.filter(etapa =>
+    componentesSelecionadas.includes(etapa.id)
+  )
+
+  const errosComposicaoPorEtapa: Record<string, string[]> = {}
+  for (const erro of errosComposicao) {
+    if (!erro.etapaId) continue
+    if (erro.campo !== 'subetapas' && erro.campo !== 'componentes') continue
+    const atuais = errosComposicaoPorEtapa[erro.etapaId] ?? []
+    atuais.push(erro.mensagem)
+    errosComposicaoPorEtapa[erro.etapaId] = atuais
+  }
+  const mensagemSubetapasOrfas =
+    'Há subetapas vinculadas a etapas que não estão selecionadas como componentes desta turma. Selecione a etapa correspondente ou remova-as antes de salvar.'
+  const erroGeralComposicao =
+    errosComposicao.find(erro => erro.campo === 'componentes' && !erro.etapaId)?.mensagem ??
+    errosComposicao.find(erro => erro.codigo === 'etapa_multietapa_invalida')?.mensagem ??
+    errosComposicao.find(erro => erro.codigo === 'selecao_orfa' && erro.campo === 'subetapas')?.mensagem ??
+    (subetapasOrfasIds.length > 0 ? mensagemSubetapasOrfas : null)
+  const erroSubetapasUnica =
+    errosComposicao.find(erro => erro.campo === 'subetapas' && (!erro.etapaId || erro.etapaId === principalId))
+      ?.mensagem ??
+    (!form.multietapa && subetapasOrfasIds.length > 0 ? mensagemSubetapasOrfas : null)
+
+  const erroGeralDisciplinas =
+    errosComposicao.find(erro => erro.campo === 'disciplinas' && !erro.etapaId)?.mensagem ??
+    (disciplinasOrfasIds.length > 0
+      ? 'Há disciplinas selecionadas que não pertencem às etapas selecionadas desta turma. Revise as disciplinas por etapa.'
+      : null)
+
+  const gruposDisciplinas: GrupoDisciplinasEtapa[] =
+    form.multietapa &&
+    showDisciplinas &&
+    componentesSelecionadas.length > 0 &&
+    !carregandoEstrutura &&
+    etapasComponentesSelecionadasOpcoes.every(etapa => Boolean(estruturaPorEtapa[etapa.id]))
+      ? etapasComponentesSelecionadasOpcoes.map(etapa => {
+          const estrutura = estruturaPorEtapa[etapa.id]
+          const disciplinas = estrutura?.disciplinas ?? []
+          const idsDisponiveis = new Set(disciplinas.map(item => item.id))
+          const selecionadas = (disciplinasPorEtapa[etapa.id] ?? []).filter(id => idsDisponiveis.has(id))
+          let erroGrupo =
+            errosComposicao.find(erro => erro.campo === 'disciplinas' && erro.etapaId === etapa.id)?.mensagem ?? null
+          if (!erroGrupo && (disciplinasPorEtapa[etapa.id] ?? []).some(id => !idsDisponiveis.has(id))) {
+            erroGrupo = 'Há disciplinas selecionadas que não pertencem à matriz curricular desta etapa.'
+          }
+          return {
+            etapaId: etapa.id,
+            etapaNome: estrutura?.nome || etapa.nome,
+            disciplinas,
+            selecionadas,
+            temMatrizAtiva: estrutura?.temMatrizAtiva ?? false,
+            erro: erroGrupo,
+          }
+        })
+      : []
+
+  const idsEtapasSelecionadas = form.multietapa
+    ? etapasComponentesSelecionadasOpcoes.map(etapa => etapa.id)
+    : principalId
+      ? [principalId]
+      : []
+  const itensDisciplinasSelecionadas = idsEtapasSelecionadas.flatMap(etapaId => {
+    const estrutura = estruturaPorEtapa[etapaId]
+    if (!estrutura) return []
+    const selecionadas = new Set(disciplinasPorEtapa[etapaId] ?? [])
+    return estrutura.disciplinas
+      .filter(item => selecionadas.has(item.id))
+      .map(item => ({ id: item.id, nome: item.nome, etapaNome: estrutura.nome }))
+  })
+  const contagemNomesDisciplinas = new Map<string, number>()
+  for (const item of itensDisciplinasSelecionadas) {
+    contagemNomesDisciplinas.set(item.nome, (contagemNomesDisciplinas.get(item.nome) ?? 0) + 1)
+  }
+  const disciplinasSelecionadasRotuladas = itensDisciplinasSelecionadas.map(item => ({
+    ...item,
+    label:
+      form.multietapa && (contagemNomesDisciplinas.get(item.nome) ?? 0) > 1
+        ? `${item.nome} — ${item.etapaNome}`
+        : item.nome,
+  }))
+  const gruposDisciplinasProfissional = idsEtapasSelecionadas.flatMap(etapaId => {
+    const estrutura = estruturaPorEtapa[etapaId]
+    if (!estrutura) return []
+    const selecionadas = new Set(disciplinasPorEtapa[etapaId] ?? [])
+    const disciplinas = estrutura.disciplinas
+      .filter(item => selecionadas.has(item.id))
+      .map(item => ({ id: item.id, nome: item.nome }))
+    if (disciplinas.length === 0) return []
+    return [{ etapaId, etapaNome: estrutura.nome, disciplinas }]
+  })
 
   const handleSave = async () => {
     if (!form.nome.trim()) { toast.error('Nome da turma é obrigatório'); return }
@@ -492,11 +840,58 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
     if (showAtividadesCard && atividadesSelecionadas.length === 0) {
       toast.error('Turma com atividade complementar deve ter ao menos uma atividade'); return
     }
-    if (showDisciplinas && selectedDisciplinas.length === 0) {
-      toast.error('Turma curricular deve ter ao menos uma disciplina'); return
-    }
     if (showFormacaoTecnica && !form.tipo_curso) {
       toast.error('Selecione o tipo de curso para formação técnica'); return
+    }
+
+    if (isTipoComEtapa) {
+      if (carregandoEstrutura) {
+        toast.error('Aguarde o carregamento da estrutura acadêmica.'); return
+      }
+      if (erroEstrutura) {
+        toast.error(erroEstrutura); return
+      }
+
+      const componentesParaValidar = form.multietapa ? componentesSelecionadas : []
+      const idsPermitidosValidacao = form.multietapa
+        ? componentesSelecionadas
+        : principalId
+          ? [principalId]
+          : []
+
+      const subetapasPorEtapaValidacao: Record<string, string[]> = {}
+      const disciplinasPorEtapaValidacao: Record<string, string[]> = {}
+      for (const etapaId of idsPermitidosValidacao) {
+        const subs = subetapasPorEtapa[etapaId] ?? []
+        if (subs.length > 0) subetapasPorEtapaValidacao[etapaId] = subs
+        if (showDisciplinas) {
+          const disponiveis = new Set((estruturaPorEtapa[etapaId]?.disciplinas ?? []).map(item => item.id))
+          const discs = (disciplinasPorEtapa[etapaId] ?? []).filter(id => disponiveis.has(id))
+          if (discs.length > 0) disciplinasPorEtapaValidacao[etapaId] = discs
+        }
+      }
+      if (subetapasOrfasIds.length > 0) subetapasPorEtapaValidacao.__orfas__ = subetapasOrfasIds
+      if (showDisciplinas && disciplinasOrfasIds.length > 0) {
+        disciplinasPorEtapaValidacao.__orfas__ = disciplinasOrfasIds
+      }
+
+      const selecao: SelecaoComposicaoTurma = {
+        multietapa: form.multietapa,
+        etapaPrincipalId: principalId,
+        componentesIds: componentesParaValidar,
+        subetapasPorEtapa: subetapasPorEtapaValidacao,
+        disciplinasPorEtapa: disciplinasPorEtapaValidacao,
+      }
+      const erros = validarComposicaoTurma(selecao, {
+        estruturaPorEtapa,
+        exigirDisciplinas: calcularExigirDisciplinas(form.tipos_turma, etapaCodigoNum),
+      })
+      if (erros.length > 0) {
+        setErrosComposicao(erros)
+        toast.error(erros[0].mensagem)
+        return
+      }
+      setErrosComposicao([])
     }
 
     const resultadoHorarios = montarCamposHorarioTurma({
@@ -519,19 +914,40 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
           ? (atividadesSelecionadas[i - 1] || null)
           : null
       }
+      const idsComposicaoPayload = isTipoComEtapa
+        ? form.multietapa
+          ? componentesSelecionadas
+          : principalId
+            ? [principalId]
+            : []
+        : []
+      const subetapasPayloadMap: Record<string, string[]> = {}
+      const disciplinasPayloadMap: Record<string, string[]> = {}
+      for (const etapaId of idsComposicaoPayload) {
+        const subs = subetapasPorEtapa[etapaId] ?? []
+        if (subs.length > 0) subetapasPayloadMap[etapaId] = subs
+        if (showDisciplinas) {
+          const disponiveis = new Set((estruturaPorEtapa[etapaId]?.disciplinas ?? []).map(item => item.id))
+          const discs = (disciplinasPorEtapa[etapaId] ?? []).filter(id => disponiveis.has(id))
+          if (discs.length > 0) disciplinasPayloadMap[etapaId] = discs
+        }
+      }
+
       const { horarios_por_dia: _horariosPorDia, ...formBase } = form
       void _horariosPorDia
       const payload = {
         ...formBase,
         ...resultadoHorarios.campos,
         // Fora de Curricular/tipo 9 a etapa é sempre nula, inclusive p/ o Censo (FR-006)
+        multietapa: isTipoComEtapa ? form.multietapa : false,
         etapa_agregada: isTipoComEtapa ? form.etapa_agregada : null,
         etapa_codigo: isTipoComEtapa ? form.etapa_codigo : null,
         etapa_ensino_id: isTipoComEtapa ? form.etapa_ensino_id : null,
         ...atividadesPayload,
         turma_especial: form.turma_especial ? '1' : '0',
-        disciplinas: showDisciplinas ? selectedDisciplinas : [],
-        multietapa_etapas: form.multietapa ? multietapaEtapas : [],
+        disciplinas: isTipoComEtapa && showDisciplinas ? achatarDisciplinasPorEtapa(disciplinasPayloadMap) : [],
+        multietapa_etapas: isTipoComEtapa && form.multietapa ? componentesSelecionadas : [],
+        multietapa_subetapas_ids: isTipoComEtapa ? achatarSubetapasPorEtapa(subetapasPayloadMap) : [],
       }
 
       if (editId) {
@@ -735,6 +1151,19 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
       </div>
     )
   }
+
+  const disciplinasUnicas =
+    principalId && !form.multietapa ? (estruturaPorEtapa[principalId]?.disciplinas ?? []) : []
+  const disciplinasSelecionadasUnicas =
+    principalId && !form.multietapa ? (disciplinasPorEtapa[principalId] ?? []) : []
+  const estruturaUnicaCarregada = !principalId || Boolean(estruturaPorEtapa[principalId])
+  const todasDisciplinasUnicasMarcadas =
+    disciplinasUnicas.length > 0 &&
+    disciplinasUnicas.every(item => disciplinasSelecionadasUnicas.includes(item.id))
+  const erroDisciplinasUnica =
+    errosComposicao.find(
+      erro => erro.campo === 'disciplinas' && (!erro.etapaId || erro.etapaId === principalId)
+    )?.mensagem ?? null
 
   const turnoAtual = form.turnos[0]
   const erroTurnoInline = turnoAtual?.turno
@@ -1055,6 +1484,107 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
           </div>
         )}
 
+        {/* Card: Configurações */}
+        <div className="border border-border rounded-lg p-5 bg-muted/40 space-y-4">
+          <h3 className="font-semibold text-base flex items-center gap-2">
+            <GraduationCap className="h-4 w-4 text-primary" />
+            Configurações
+          </h3>
+
+          {/* Multietapa */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <button
+              type="button"
+              aria-pressed={form.multietapa}
+              onClick={handleToggleMultietapa}
+              className={cn(
+                'rounded-md border px-3.5 py-2 text-[13px] font-medium transition cursor-pointer h-9 w-full',
+                form.multietapa
+                  ? 'border-primary bg-primary text-primary-foreground shadow-xs'
+                  : 'border-border bg-card text-foreground hover:border-primary/60'
+              )}
+            >
+              Multietapa
+            </button>
+          </div>
+
+          {/* Etapa Agregada + Etapa de Ensino */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+            <div className="space-y-1.5">
+              <Label>Etapa Agregada *</Label>
+              <Select
+                value={form.etapa_agregada || ''}
+                onValueChange={handleEtapaAgregadaChange}
+                disabled={form.multietapa || !isTipoComEtapa}
+              >
+                <SelectTrigger><SelectValue placeholder={isTipoComEtapa ? 'Selecione' : 'Não se aplica a este tipo de turma'} /></SelectTrigger>
+                <SelectContent>
+                  {agregadasDisponiveis.map(a => <SelectItem key={a.codigo} value={String(a.codigo)}>{a.nome}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              {!isTipoComEtapa && (
+                <p className="text-[13px] text-muted-foreground">Etapa nula para este tipo de turma (inclusive no Censo)</p>
+              )}
+              {form.multietapa && (
+                <p className="text-[13px] text-muted-foreground">Determinada automaticamente pela etapa multietapa selecionada</p>
+              )}
+            </div>
+            <div className="space-y-1.5">
+              <Label>Etapa de Ensino *</Label>
+              <Select
+                value={form.etapa_ensino_id}
+                onValueChange={handleEtapaEnsinoChange}
+                disabled={!form.etapa_agregada && !form.multietapa}
+              >
+                <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
+                <SelectContent>
+                  {etapasFiltradas.map(e => <SelectItem key={e.id} value={e.id}>{e.etapa_nome}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              {!form.etapa_agregada && !form.multietapa && isTipoComEtapa && (
+                <p className="text-[13px] text-muted-foreground">Selecione a etapa agregada antes</p>
+              )}
+            </div>
+          </div>
+
+          {/* Subetapas da etapa única */}
+          {!form.multietapa && form.etapa_ensino_id && (mostrarSubetapasUnica || (carregandoEstrutura && !estruturaPrincipal)) && (
+            <SubetapasEtapaSelector
+              etapaNome={etapaSelecionada?.etapa_nome || 'Etapa de Ensino'}
+              subetapas={subetapasPrincipal}
+              selecionadas={subetapasSelecionadasPrincipal}
+              onToggle={handleToggleSubetapaUnica}
+              erro={erroSubetapasUnica}
+              carregando={carregandoEstrutura && !estruturaPrincipal}
+            />
+          )}
+          {!form.multietapa &&
+            form.etapa_ensino_id &&
+            !mostrarSubetapasUnica &&
+            !(carregandoEstrutura && !estruturaPrincipal) &&
+            erroSubetapasUnica && (
+              <p role="alert" className="text-[13px] text-destructive">
+                {erroSubetapasUnica}
+              </p>
+            )}
+        </div>
+
+        {/* Composição multietapa */}
+        {showComposicaoMultietapa && (
+          <ComposicaoEtapasCard
+            etapasComponentes={etapasComponentesOpcoes}
+            selecionadas={componentesSelecionadas}
+            estruturaPorEtapa={estruturaPorEtapa}
+            subetapasPorEtapa={subetapasPorEtapa}
+            onToggleEtapa={handleToggleComponente}
+            onToggleSubetapa={handleToggleSubetapaEtapa}
+            errosPorEtapa={errosComposicaoPorEtapa}
+            erroGeral={erroGeralComposicao}
+            carregando={carregandoEstrutura}
+            erroCarregamento={erroEstrutura}
+          />
+        )}
+
         {/* Organização Curricular (conditional) */}
         {showOrganizacaoCurricular && (
           <div className="border border-border rounded-lg p-5 bg-muted/40 space-y-3">
@@ -1121,79 +1651,6 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
           </div>
         )}
 
-        {/* Card: Configurações */}
-        <div className="border border-border rounded-lg p-5 bg-muted/40 space-y-4">
-          <h3 className="font-semibold text-base flex items-center gap-2">
-            <GraduationCap className="h-4 w-4 text-primary" />
-            Configurações
-          </h3>
-
-          {/* Etapa Agregada + Etapa de Ensino */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
-            <div className="space-y-1.5">
-              <Label>Etapa Agregada *</Label>
-              <Select
-                value={form.etapa_agregada || ''}
-                onValueChange={handleEtapaAgregadaChange}
-                disabled={form.multietapa || !isTipoComEtapa}
-              >
-                <SelectTrigger><SelectValue placeholder={isTipoComEtapa ? 'Selecione' : 'Não se aplica a este tipo de turma'} /></SelectTrigger>
-                <SelectContent>
-                  {agregadasDisponiveis.map(a => <SelectItem key={a.codigo} value={String(a.codigo)}>{a.nome}</SelectItem>)}
-                </SelectContent>
-              </Select>
-              {!isTipoComEtapa && (
-                <p className="text-xs text-muted-foreground">Etapa nula para este tipo de turma (inclusive no Censo)</p>
-              )}
-              {form.multietapa && (
-                <p className="text-xs text-muted-foreground">Determinada automaticamente pela etapa multietapa selecionada</p>
-              )}
-            </div>
-            <div className="space-y-1.5">
-              <Label>Etapa de Ensino *</Label>
-              <Select
-                value={form.etapa_ensino_id}
-                onValueChange={handleEtapaEnsinoChange}
-                disabled={!form.etapa_agregada && !form.multietapa}
-              >
-                <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
-                <SelectContent>
-                  {etapasFiltradas.map(e => <SelectItem key={e.id} value={e.id}>{e.etapa_nome}</SelectItem>)}
-                </SelectContent>
-              </Select>
-              {!form.etapa_agregada && !form.multietapa && isTipoComEtapa && (
-                <p className="text-xs text-muted-foreground">Selecione a etapa agregada antes</p>
-              )}
-            </div>
-          </div>
-
-          {/* Multietapa */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <button
-              type="button"
-              onClick={() => {
-                const newVal = !form.multietapa
-                updateForm('multietapa', newVal)
-                if (!newVal) {
-                  updateForm('etapa_ensino_id', '')
-                  setSubetapasDisponiveis([])
-                  updateForm('multietapa_subetapas_ids', [])
-                } else {
-                  updateForm('etapa_ensino_id', '')
-                }
-              }}
-              className={cn(
-                'rounded-md border px-3.5 py-2 text-[13px] font-medium transition cursor-pointer h-9 w-full',
-                form.multietapa
-                  ? 'border-primary bg-primary text-primary-foreground shadow-xs'
-                  : 'border-border bg-card text-foreground hover:border-primary/60'
-              )}
-            >
-              Multietapa
-            </button>
-          </div>
-        </div>
-
         {/* Formas de Organização */}
         {showFormasOrganizacao && formasDisponiveis.length > 0 && (
           <div className="border border-border rounded-lg p-5 bg-muted/40 space-y-3">
@@ -1207,66 +1664,75 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
           </div>
         )}
 
-        {/* Multietapa Subetapas (conditional) */}
-        {showMultietapaSubetapas && (
-          <div className="border border-border rounded-lg p-5 bg-muted/40 space-y-3">
-            <h3 className="font-semibold text-base">Etapas de Ensino da Turma Multietapa</h3>
-            <p className="text-xs text-muted-foreground">
-              Selecione as subetapas configuradas para esta etapa.
-            </p>
-            {subetapasDisponiveis.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nenhuma subetapa configurada para esta etapa na Estrutura Acadêmica.</p>
-            ) : (
-              <PillToggleGroup
-                options={subetapasDisponiveis.map(s => ({ value: s.id, label: s.nome }))}
-                selectedValues={form.multietapa_subetapas_ids}
-                onToggleValue={handleToggleSubetapa}
-                multiple
-              />
-            )}
-          </div>
-        )}
-
         {/* Card: Disciplinas (conditional) */}
-        {showDisciplinas && (
+        {showDisciplinas && !form.multietapa && (
           <div className="border border-border rounded-lg p-5 bg-muted/40 space-y-3">
             <div className="flex items-center justify-between gap-4">
               <h3 className="font-semibold text-base flex items-center gap-2">
                 <BookOpen className="h-4 w-4 text-primary" />
                 Disciplinas
               </h3>
-              {disciplinasDisponiveis.length > 0 && (
+              {estruturaUnicaCarregada && disciplinasUnicas.length > 0 && (
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => {
-                    const todas = disciplinasDisponiveis.map(d => d.id)
-                    const todasMarcadas = todas.every(id => selectedDisciplinas.includes(id))
-                    setSelectedDisciplinas(todasMarcadas ? [] : todas)
-                  }}
+                  onClick={() => principalId && handleToggleTodasDisciplinasEtapa(principalId)}
                 >
-                  {disciplinasDisponiveis.every(d => selectedDisciplinas.includes(d.id))
-                    ? 'Limpar Todas'
-                    : 'Selecionar Todas'}
+                  {todasDisciplinasUnicasMarcadas ? 'Limpar Todas' : 'Selecionar Todas'}
                 </Button>
               )}
             </div>
-            {disciplinasDisponiveis.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                Nenhuma disciplina encontrada na matriz curricular para a etapa selecionada.
+            {!estruturaUnicaCarregada ? (
+              <p className="text-[13px] text-muted-foreground" aria-live="polite">
+                Carregando disciplinas da etapa...
+              </p>
+            ) : disciplinasUnicas.length === 0 ? (
+              <p className="text-[13px] text-muted-foreground">
+                {estruturaPrincipal?.temMatrizAtiva === false
+                  ? 'Não há matriz curricular ativa para esta etapa.'
+                  : 'Nenhuma disciplina encontrada na matriz curricular para a etapa selecionada.'}
               </p>
             ) : (
-              <PillToggleGroup
-                options={disciplinasDisponiveis.map(d => ({ value: d.id, label: d.academico_disciplinas?.nome || 'Disciplina' }))}
-                selectedValues={selectedDisciplinas}
-                onToggleValue={handleToggleDisciplina}
-                multiple
-                size="sm"
-                className="grid grid-cols-2 md:grid-cols-4"
-              />
+              <div role="group" aria-label="Disciplinas da etapa">
+                <PillToggleGroup
+                  options={disciplinasUnicas.map(item => ({ value: item.id, label: item.nome }))}
+                  selectedValues={disciplinasSelecionadasUnicas}
+                  onToggleValue={disciplinaId => principalId && handleToggleDisciplinaEtapa(principalId, disciplinaId)}
+                  multiple
+                  size="sm"
+                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 [&>button]:whitespace-normal [&>button]:text-left"
+                />
+              </div>
+            )}
+            {erroDisciplinasUnica && (
+              <p role="alert" className="text-[13px] text-destructive">
+                {erroDisciplinasUnica}
+              </p>
             )}
           </div>
+        )}
+
+        {showDisciplinas && form.multietapa && componentesSelecionadas.length > 0 && (
+          carregandoEstrutura ||
+          !etapasComponentesSelecionadasOpcoes.every(etapa => Boolean(estruturaPorEtapa[etapa.id])) ? (
+            <div className="border border-border rounded-lg p-5 bg-muted/40 space-y-3">
+              <h3 className="font-semibold text-base flex items-center gap-2">
+                <BookOpen className="h-4 w-4 text-primary" />
+                Disciplinas
+              </h3>
+              <p className="text-[13px] text-muted-foreground" aria-live="polite">
+                Carregando disciplinas por etapa...
+              </p>
+            </div>
+          ) : (
+            <DisciplinasPorEtapaCard
+              grupos={gruposDisciplinas}
+              onToggle={handleToggleDisciplinaEtapa}
+              onToggleTodas={handleToggleTodasDisciplinasEtapa}
+              erroGeral={erroGeralDisciplinas}
+            />
+          )
         )}
 
         {/* Card: Profissionais */}
@@ -1320,10 +1786,10 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
                     {Array.isArray(p.disciplinas_ids) && p.disciplinas_ids.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 mt-1.5">
                         {p.disciplinas_ids.map((dId: string) => {
-                          const disc = disciplinasDisponiveis.find(d => d.id === dId)
+                          const disc = disciplinasSelecionadasRotuladas.find(d => d.id === dId)
                           return disc ? (
                             <span key={dId} className="text-[11px] font-medium text-primary bg-primary/10 px-2 py-0.5 rounded-sm">
-                              {disc.academico_disciplinas?.nome || 'Disciplina'}
+                              {disc.label}
                             </span>
                           ) : null
                         })}
@@ -1501,29 +1967,57 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-4">
                 <Label>Disciplinas do Profissional</Label>
-                {selectedDisciplinas.length > 0 && (
+                {itensDisciplinasSelecionadas.length > 0 && (
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
                     onClick={() => {
-                      const todasMarcadas = selectedDisciplinas.every(id => profFormDisciplinas.includes(id))
-                      setProfFormDisciplinas(todasMarcadas ? [] : [...selectedDisciplinas])
+                      const ids = itensDisciplinasSelecionadas.map(item => item.id)
+                      const todasMarcadas = ids.every(id => profFormDisciplinas.includes(id))
+                      setProfFormDisciplinas(todasMarcadas ? [] : ids)
                     }}
                   >
-                    {selectedDisciplinas.every(id => profFormDisciplinas.includes(id))
+                    {itensDisciplinasSelecionadas.every(item => profFormDisciplinas.includes(item.id))
                       ? 'Limpar Todas'
                       : 'Selecionar Todas'}
                   </Button>
                 )}
               </div>
-              {selectedDisciplinas.length === 0 ? (
+              {form.multietapa && (
+                <p className="text-[13px] text-muted-foreground">
+                  Selecione as disciplinas por Etapa de Ensino.
+                </p>
+              )}
+              {itensDisciplinasSelecionadas.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Nenhuma disciplina selecionada na turma.</p>
+              ) : form.multietapa ? (
+                <div className="space-y-3">
+                  {gruposDisciplinasProfissional.map(grupo => (
+                    <div key={grupo.etapaId} className="space-y-1.5">
+                      <p className="text-[13px] font-semibold text-foreground">{grupo.etapaNome}</p>
+                      <div role="group" aria-label={`Disciplinas de ${grupo.etapaNome}`}>
+                        <PillToggleGroup
+                          options={grupo.disciplinas.map(item => ({ value: item.id, label: item.nome }))}
+                          selectedValues={profFormDisciplinas}
+                          onToggleValue={(val) => {
+                            setProfFormDisciplinas(prev =>
+                              prev.includes(val)
+                                ? prev.filter(id => id !== val)
+                                : [...prev, val]
+                            )
+                          }}
+                          multiple
+                          size="sm"
+                          className="grid grid-cols-2 sm:grid-cols-4 max-h-40 overflow-y-auto [&>button]:whitespace-normal [&>button]:text-left"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
               ) : (
                 <PillToggleGroup
-                  options={disciplinasDisponiveis
-                    .filter(d => selectedDisciplinas.includes(d.id))
-                    .map(d => ({ value: d.id, label: d.academico_disciplinas?.nome || 'Disciplina' }))}
+                  options={itensDisciplinasSelecionadas.map(item => ({ value: item.id, label: item.nome }))}
                   selectedValues={profFormDisciplinas}
                   onToggleValue={(val) => {
                     setProfFormDisciplinas(prev =>
@@ -1534,7 +2028,7 @@ export function TurmaForm({ schoolId, anoLetivo, etapas, editId, pessoaId, onSav
                   }}
                   multiple
                   size="sm"
-                  className="max-h-40 overflow-y-auto"
+                  className="grid grid-cols-2 sm:grid-cols-4 max-h-40 overflow-y-auto [&>button]:whitespace-normal [&>button]:text-left"
                 />
               )}
             </div>
