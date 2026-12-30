@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { useTabActive, useTabSearchParams } from '@/lib/tab-params'
+import { useTabSearchParams } from '@/lib/tab-params'
 import type { DashboardAba } from '@/lib/actions/dashboard'
 import {
   AlertTriangle,
@@ -38,9 +38,11 @@ import AlunosPorTurnoChart from '@/components/dashboard/alunos-por-turno-chart'
 import { RiscoEvasaoTable } from '@/components/dashboard/risco-evasao-table'
 import { TurmasSemProfessorList } from '@/components/dashboard/turmas-sem-professor-list'
 import {
+  getDashboardAbas,
   getDashboardData,
   type DashboardData,
 } from '@/lib/actions/dashboard'
+import { carregarFinanceiroInicial } from '@/lib/financeiro-cache-cliente'
 import {
   DASHBOARD_TABS,
   DASHBOARD_VISUALIZATIONS,
@@ -301,13 +303,14 @@ export default function DashboardPage() {
     abaUrl === 'academico' || abaUrl === 'alertas' || abaUrl === 'financeiro' || abaUrl === 'visao-geral'
       ? abaUrl
       : 'visao-geral'
-  const tabAtiva = useTabActive()
   const [activeTab, setActiveTab] = useState<DashboardAba>(abaInicial)
+  const activeTabRef = useRef<DashboardAba>(activeTab)
+  useEffect(() => {
+    activeTabRef.current = activeTab
+  }, [activeTab])
   const [dadosPorAba, setDadosPorAba] = useState<Partial<Record<DashboardAba, DashboardData>>>({})
   const [errosPorAba, setErrosPorAba] = useState<Partial<Record<DashboardAba, string>>>({})
   const prefetchSeqRef = useRef(0)
-  const carregadasRef = useRef<Set<string>>(new Set())
-  const carregandoRef = useRef<Set<string>>(new Set())
   const [preferenciasSalvas, setPreferenciasSalvas] = useState<{
     pessoaId: string | null
     mapa: Record<string, boolean>
@@ -325,44 +328,93 @@ export default function DashboardPage() {
   const pessoaParaDados = pessoaPermissaoId ?? pessoaId
 
   useEffect(() => {
-    // Contexto mudou (escola/usuário): descarta cache e invalida buscas em voo.
-    prefetchSeqRef.current += 1
-    carregadasRef.current.clear()
-    carregandoRef.current.clear()
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset de cache ao trocar de contexto
+    if (!user || !effectiveSchoolId || !permissoesLoaded) return
+
+    const seq = ++prefetchSeqRef.current
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- limpa o cache visual ao trocar escola/usuário antes do carregamento
     setDadosPorAba({})
     setErrosPorAba({})
-  }, [effectiveSchoolId, pessoaParaDados])
 
-  useEffect(() => {
-    if (!user || !tabAtiva || !effectiveSchoolId || !permissoesLoaded) return
-    const chave = `${effectiveSchoolId}|${pessoaParaDados ?? ''}|${activeTab}`
-    if (carregadasRef.current.has(chave) || carregandoRef.current.has(chave)) return
+    let cancelado = false
+    const carregar = async () => {
+      const ativa = activeTabRef.current
+      try {
+        // Primeiro a aba ativa (resposta rápida para o usuário).
+        const dadosAtiva = await getDashboardData(effectiveSchoolId, pessoaParaDados, ativa)
+        if (cancelado || seq !== prefetchSeqRef.current) return
+        setDadosPorAba((anterior) => ({ ...anterior, [ativa]: dadosAtiva }))
 
-    carregandoRef.current.add(chave)
-    const seq = prefetchSeqRef.current
-    getDashboardData(effectiveSchoolId, pessoaParaDados, activeTab)
-      .then((resultado) => {
-        carregandoRef.current.delete(chave)
-        if (seq !== prefetchSeqRef.current) return
-        carregadasRef.current.add(chave)
-        setDadosPorAba((anterior) => ({ ...anterior, [activeTab]: resultado }))
-        setErrosPorAba((anterior) => {
-          if (!anterior[activeTab]) return anterior
-          const proximo = { ...anterior }
-          delete proximo[activeTab]
-          return proximo
-        })
-      })
-      .catch((err) => {
-        carregandoRef.current.delete(chave)
-        if (seq !== prefetchSeqRef.current) return
+        // Depois as demais abas em UMA única Server Action (consultas em
+        // paralelo no servidor), sem competir com a ação da aba ativa.
+        if (cancelado || seq !== prefetchSeqRef.current) return
+        // Se a aba ativa é Financeiro, dá uma pequena janela para os filtros
+        // dos cards dele não ficarem atrás do prefetch das outras abas.
+        if (activeTabRef.current === 'financeiro') {
+          await new Promise((resolve) => setTimeout(resolve, 700))
+          if (cancelado || seq !== prefetchSeqRef.current) return
+        }
+
+        const restantes = (
+          ['visao-geral', 'academico', 'alertas', 'financeiro'] as DashboardAba[]
+        ).filter((aba) => aba !== ativa)
+        // Primeiro as abas leves; Financeiro (compartilha cache/promessa com a
+        // aba) em seguida; Alertas (risco de evasão) por último para não
+        // atrasar as demais e ainda carregar o badge em segundo plano.
+        const leves = restantes.filter((aba) => aba !== 'alertas' && aba !== 'financeiro')
+
+        const carregarGrupo = async (grupo: DashboardAba[]) => {
+          if (grupo.length === 0) return
+          try {
+            const demais = await getDashboardAbas(effectiveSchoolId, pessoaParaDados, grupo)
+            if (cancelado || seq !== prefetchSeqRef.current) return
+            setDadosPorAba((anterior) => ({ ...anterior, ...demais.dados }))
+            if (Object.keys(demais.erros).length > 0) {
+              setErrosPorAba((anterior) => ({ ...anterior, ...demais.erros }))
+            }
+          } catch (err) {
+            if (cancelado || seq !== prefetchSeqRef.current) return
+            const mensagem =
+              err instanceof Error ? err.message : 'Erro ao carregar dados do dashboard'
+            setErrosPorAba((anterior) => {
+              const proximo = { ...anterior }
+              for (const aba of grupo) proximo[aba] = mensagem
+              return proximo
+            })
+          }
+        }
+
+        await carregarGrupo(leves)
+        if (cancelado || seq !== prefetchSeqRef.current) return
+
+        try {
+          await carregarFinanceiroInicial(effectiveSchoolId, pessoaParaDados)
+        } catch {
+          /* a própria aba Financeiro trata o erro ao montar */
+        }
+        if (cancelado || seq !== prefetchSeqRef.current) return
+
+        if (restantes.includes('alertas')) {
+          await carregarGrupo(['alertas'])
+        }
+      } catch (err) {
+        if (cancelado || seq !== prefetchSeqRef.current) return
+        const mensagem =
+          err instanceof Error ? err.message : 'Erro ao carregar dados do dashboard'
         setErrosPorAba((anterior) => ({
           ...anterior,
-          [activeTab]: err instanceof Error ? err.message : 'Erro ao carregar dados do dashboard',
+          'visao-geral': mensagem,
+          academico: mensagem,
+          alertas: mensagem,
+          financeiro: mensagem,
         }))
-      })
-  }, [user, tabAtiva, effectiveSchoolId, pessoaParaDados, permissoesLoaded, activeTab])
+      }
+    }
+    void carregar()
+
+    return () => {
+      cancelado = true
+    }
+  }, [user, effectiveSchoolId, pessoaParaDados, permissoesLoaded])
 
   const dataAtiva = dadosPorAba[activeTab] ?? null
   const dataExibido = effectiveSchoolId ? dataAtiva : null

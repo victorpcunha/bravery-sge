@@ -734,6 +734,40 @@ export async function getDashboardData(
   }
 }
 
+/**
+ * Carrega um conjunto de abas do Dashboard em UMA única Server Action.
+ * As consultas internas rodam em paralelo; evita o enfileiramento de uma
+ * Server Action por aba no cliente (o Next serializa chamadas de action).
+ */
+export async function getDashboardAbas(
+  schoolId: string | null,
+  pessoaId: string | null,
+  abas: DashboardAba[]
+): Promise<{
+  dados: Partial<Record<DashboardAba, DashboardData>>
+  erros: Partial<Record<DashboardAba, string>>
+}> {
+  await exigirSessaoInterna({ tocarPresenca: false })
+  const unicas = Array.from(new Set(abas))
+  const resultados = await Promise.allSettled(
+    unicas.map(async (aba) => [aba, await getDashboardData(schoolId, pessoaId, aba)] as const)
+  )
+  const dados: Partial<Record<DashboardAba, DashboardData>> = {}
+  const erros: Partial<Record<DashboardAba, string>> = {}
+  resultados.forEach((resultado, indice) => {
+    const aba = unicas[indice]
+    if (resultado.status === 'fulfilled') {
+      dados[aba] = resultado.value[1]
+    } else {
+      erros[aba] =
+        resultado.reason instanceof Error
+          ? resultado.reason.message
+          : 'Erro ao carregar dados do dashboard'
+    }
+  })
+  return { dados, erros }
+}
+
 export async function getDashboardPreferencias(
   pessoaId: string | null
 ): Promise<Record<string, boolean>> {

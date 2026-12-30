@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { AlertTriangle, Settings2, School } from 'lucide-react'
 import { useAuth } from '@/components/providers/auth-provider'
@@ -15,8 +15,10 @@ import { FinanceiroVencidasCard } from '@/components/dashboard/financeiro/financ
 import { FinanceiroProximosCard } from '@/components/dashboard/financeiro/financeiro-proximos-card'
 import { DASHBOARD_TABS, DASHBOARD_VISUALIZATIONS } from '@/lib/dashboard-config'
 import { useFinanceiroBloco } from '@/hooks/use-financeiro-dashboard'
-import { getDashboardFinanceiro } from '@/lib/actions/dashboard-financeiro'
-import type { BlocoFinanceiro } from '@/lib/faturamento-periodo'
+import {
+  carregarFinanceiroInicial,
+  lerFinanceiroInicialCache,
+} from '@/lib/financeiro-cache-cliente'
 import type { DashboardFinanceiroData } from '@/lib/faturamento-tipos'
 
 export type FinanceiroTabProps = {
@@ -63,38 +65,34 @@ function escolherAnos(...listas: DashboardFinanceiroData['anosLetivos'][]): Dash
   return listas.find((lista) => lista.length > 0) || []
 }
 
-const TODOS_BLOCOS: BlocoFinanceiro[] = [
-  'kpis',
-  'serieMensal',
-  'visaoGlobal',
-  'vencidas',
-  'proximosVencimentos',
-  'pendenciaResponsavelFinanceiro',
-]
-
 /**
  * Carrega todos os blocos em UMA única Server Action (uma RPC agregada) e só
  * depois monta os cards. As ações de Server Actions do Next são enfileiradas,
  * então seis chamadas independentes no mount geravam carregamento em cascata.
+ * O prefetch do Dashboard compartilha o cache/promessa para a aba já abrir
+ * com os dados prontos.
  */
 export function FinanceiroTab(props: FinanceiroTabProps) {
   const { schoolId, pessoaId, visivel, onOpenConfig } = props
   const algumaVisivel = FINANCEIRO_IDS.some((id) => visivel(id))
   const habilitado = Boolean(schoolId && pessoaId && algumaVisivel)
-  const [inicial, setInicial] = useState<DashboardFinanceiroData | null>(null)
+  const [inicial, setInicial] = useState<DashboardFinanceiroData | null>(() =>
+    lerFinanceiroInicialCache(schoolId, pessoaId)
+  )
+  const jaCarregouRef = useRef(Boolean(inicial))
   const [erroInicial, setErroInicial] = useState<string | null>(null)
   const [tentativa, setTentativa] = useState(0)
 
   useEffect(() => {
     if (!habilitado || !schoolId || !pessoaId) return
+    if (tentativa === 0 && jaCarregouRef.current) return
     let cancelado = false
-    getDashboardFinanceiro(schoolId, pessoaId, {
-      periodo: 'ano',
-      tipo: 'todas',
-      blocos: TODOS_BLOCOS,
-    })
+    carregarFinanceiroInicial(schoolId, pessoaId, { forcar: tentativa > 0 })
       .then((resultado) => {
-        if (!cancelado) setInicial(resultado)
+        if (cancelado) return
+        jaCarregouRef.current = true
+        setInicial(resultado)
+        setErroInicial(null)
       })
       .catch((err) => {
         if (!cancelado) {
